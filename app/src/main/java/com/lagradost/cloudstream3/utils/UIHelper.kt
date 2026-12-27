@@ -455,21 +455,22 @@ object UIHelper {
                 val base = child.basePaddingForInsets()
                 child.updatePadding(bottom = base[3] + clearance)
                 (child as? ViewGroup)?.clipToPadding = false
+                // Its descendants are card contents, not page-level controls.
+                continue
             }
 
             val params = child.layoutParams
             val bottomAnchored = when (params) {
                 is FrameLayout.LayoutParams ->
-                    params.gravity and Gravity.BOTTOM == Gravity.BOTTOM
+                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is ConstraintLayout.LayoutParams ->
                     params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET ||
                         params.bottomToTop != ConstraintLayout.LayoutParams.UNSET
                 is CoordinatorLayout.LayoutParams ->
-                    params.anchorId != View.NO_ID ||
-                        params.gravity and Gravity.BOTTOM == Gravity.BOTTOM ||
-                        params.anchorGravity and Gravity.BOTTOM == Gravity.BOTTOM
+                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM ||
+                        (params.anchorGravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is android.widget.LinearLayout.LayoutParams ->
-                    params.gravity and Gravity.BOTTOM == Gravity.BOTTOM
+                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 else -> false
             }
 
@@ -522,13 +523,14 @@ object UIHelper {
 
             // Keep lists drawing under the dock while letting their final rows scroll above it.
             // Bottom-anchored actions are lifted clear of the dock/system gesture region.
-            (view as? ViewGroup)?.applyBottomClearanceToChildren(bottomClearance)
             if (view is RecyclerView || view is AbsListView ||
                 view is ScrollView || view is NestedScrollView
             ) {
                 val original = view.basePaddingForInsets()
                 view.updatePadding(bottom = original[3] + bottomClearance)
                 (view as? ViewGroup)?.clipToPadding = false
+            } else {
+                (view as? ViewGroup)?.applyBottomClearanceToChildren(bottomClearance)
             }
 
             heightResId?.let {
