@@ -476,11 +476,13 @@ object UIHelper {
                     params.gravity != -1 &&
                         (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is ConstraintLayout.LayoutParams ->
-                    params.bottomToBottom != -1 || params.bottomToTop != -1
+                    params.bottomToBottom == 0
                 is CoordinatorLayout.LayoutParams ->
-                    (params.gravity != Gravity.NO_GRAVITY &&
+                    (params.gravity != -1 &&
+                        params.gravity != Gravity.NO_GRAVITY &&
                         (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM) ||
-                        (params.anchorGravity and Gravity.BOTTOM) == Gravity.BOTTOM
+                        (params.anchorGravity != -1 &&
+                            (params.anchorGravity and Gravity.BOTTOM) == Gravity.BOTTOM)
                 is android.widget.LinearLayout.LayoutParams ->
                     params.gravity != -1 &&
                         (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
