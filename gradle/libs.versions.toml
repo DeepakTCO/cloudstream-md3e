@@ -2,6 +2,7 @@
 # https://docs.gradle.org/current/userguide/dependency_versions.html#sec:strict-version
 [versions]
 activity = "1.13.0"
+asgard = "2.1.1"
 androidGradlePlugin = "9.5.3"
 animeDb = "1.0.2"
 annotation = "1.10.0"
@@ -78,6 +79,7 @@ activity-ktx = { module = "androidx.activity:activity-ktx", version.ref = "activ
 anime-db = { module = "com.github.recloudstream:anime-db", version.ref = "animeDb" }
 annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+asgard = { module = "com.trinadhthatakula:asgard", version.ref = "asgard" }
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }

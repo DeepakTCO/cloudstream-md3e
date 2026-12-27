@@ -100,7 +100,12 @@ android {
         }
     }
 
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    // Asgard 2.1.1 publishes against Android API 37 minor level 2.
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.materialstream.app"
@@ -292,6 +297,7 @@ dependencies {
 
     implementation(libs.bundles.compose)
     implementation(libs.activity.compose)
+    implementation(libs.asgard)
     implementation(libs.kotlinx.io.core) // Logcat parser
 
     // Subtitle styling

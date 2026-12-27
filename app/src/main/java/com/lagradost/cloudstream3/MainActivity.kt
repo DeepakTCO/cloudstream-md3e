@@ -29,6 +29,9 @@ import androidx.annotation.IdRes
 import androidx.annotation.MainThread
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.cardview.widget.CardView
 import androidx.core.content.edit
 import androidx.core.content.ContextCompat
@@ -127,6 +130,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
 import com.lagradost.cloudstream3.ui.navigation.NavigationMotion
+import com.lagradost.cloudstream3.ui.navigation.MaterialStreamNavigationOverlay
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
 import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
 import com.lagradost.cloudstream3.ui.setup.SetupFragmentExtensions
@@ -202,6 +206,9 @@ import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
+    private val navigationSelectedDestination = mutableIntStateOf(R.id.navigation_home)
+    private val navigationBarVisible = mutableStateOf(false)
+    private val navigationPresentation = mutableStateOf<CloudStreamNavigationPreferences?>(null)
     companion object {
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -504,72 +511,28 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
      * Applies navigation presentation preferences only; CloudStream retains all destination,
      * selection, focus, long-press and back-stack behaviour.
      */
+    /**
+     * Updates Asgard's presentation and mirrors its measured geometry into the hidden legacy
+     * BottomNavigationView. The legacy menu remains the bridge to CloudStream's existing actions.
+     */
     fun applyNavigationPreferences() {
         val preferences = CloudStreamNavigationPreferences.read(this)
+        navigationPresentation.value = preferences
 
-        fun labelMode(): Int = when {
-            !preferences.showIcons -> BottomNavigationView.LABEL_VISIBILITY_LABELED
-            else -> when (preferences.labels) {
-                0 -> BottomNavigationView.LABEL_VISIBILITY_AUTO
-                1 -> BottomNavigationView.LABEL_VISIBILITY_SELECTED
-                2 -> BottomNavigationView.LABEL_VISIBILITY_LABELED
-                else -> BottomNavigationView.LABEL_VISIBILITY_UNLABELED
-            }
-        }
-
-        fun indicatorShape(): ShapeAppearanceModel {
-            val radius = when (preferences.indicatorShape) {
-                1 -> 1000f
-                2 -> 10.toPx.toFloat()
-                3 -> 0f
-                else -> 16.toPx.toFloat()
-            }
-            return ShapeAppearanceModel.builder().setAllCornerSizes(radius).build()
-        }
-
-        binding?.navView?.let { bar ->
-            val floating = preferences.placement == 1
-            val barHeight = resources.getDimension(R.dimen.nav_view_height)
-            val radius = when (preferences.containerShape) {
-                1 -> barHeight / 2f
-                2 -> 20.toPx.toFloat()
-                3 -> 0f
-                else -> if (floating) 28.toPx.toFloat() else 0f
-            }
-
-            bar.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radius
-                setColor(getResourceColor(R.attr.primaryGrayBackground, 1f))
-            }
-            bar.clipToOutline = radius > 0f
-            bar.elevation = if (floating) preferences.elevation.toPx.toFloat() else 0f
-            bar.setItemHorizontalTranslationEnabled(preferences.appearance == 0)
-            bar.labelVisibilityMode = labelMode()
-            bar.setItemActiveIndicatorEnabled(preferences.appearance != 2)
-            bar.setItemActiveIndicatorShapeAppearance(indicatorShape())
-            bar.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
-            bar.itemPaddingTop = preferences.contentPadding.toPx
-            bar.itemPaddingBottom = preferences.contentPadding.toPx
-            bar.itemIconTintList = if (preferences.showIcons) {
-                ContextCompat.getColorStateList(this, R.color.item_select_color)
-            } else {
-                ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
-            }
-            bar.itemTextColor = ContextCompat.getColorStateList(this, R.color.item_select_color)
-
-            val params = bar.layoutParams
+        binding?.navView?.let { placeholder ->
+            placeholder.background = android.graphics.drawable.ColorDrawable(
+                android.graphics.Color.TRANSPARENT
+            )
+            placeholder.elevation = 0f
+            placeholder.visibility = if (navigationBarVisible.value) View.INVISIBLE else View.GONE
+            val params = placeholder.layoutParams
             if (params is ViewGroup.MarginLayoutParams) {
-                val margin = if (floating) preferences.floatingMargin.toPx else 0
-                params.setMarginStart(margin)
-                params.setMarginEnd(margin)
-                params.bottomMargin = margin
-                bar.layoutParams = params
+                params.setMargins(0, 0, 0, 0)
+                placeholder.layoutParams = params
             }
         }
 
-        // The adaptive rail keeps CloudStream's TV menu/focus actions, while mirroring the
-        // same floating/docked surface options on wide layouts.
+        // Preserve the existing adaptive TV rail and its D-pad focus model.
         binding?.navRailView?.let { rail ->
             val floating = preferences.placement == 1
             val radius = when (preferences.containerShape) {
@@ -594,19 +557,60 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 railParams.setMarginEnd(0)
                 rail.layoutParams = railParams
             }
-            rail.labelVisibilityMode = labelMode()
+            rail.labelVisibilityMode = NavigationRailView.LABEL_VISIBILITY_UNLABELED
             rail.setItemActiveIndicatorEnabled(preferences.appearance != 2)
-            rail.setItemActiveIndicatorShapeAppearance(indicatorShape())
             rail.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
             rail.itemPaddingTop = preferences.contentPadding.toPx
             rail.itemPaddingBottom = preferences.contentPadding.toPx
             rail.itemSpacing = preferences.spacing.toPx
-            rail.itemIconTintList = if (preferences.showIcons) {
-                ContextCompat.getColorStateList(this, R.color.item_select_color)
-            } else {
-                ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
-            }
+            rail.itemIconTintList = ContextCompat.getColorStateList(this, R.color.item_select_color)
             rail.itemTextColor = ContextCompat.getColorStateList(this, R.color.item_select_color)
+        }
+    }
+
+    private fun handleNavigationItemLongClick(itemId: Int): Boolean {
+        return when (itemId) {
+            R.id.navigation_home -> {
+                val recycler = binding?.root?.findViewById<RecyclerView?>(R.id.home_master_recycler)
+                recycler?.smoothScrollToPosition(0)
+                recycler != null
+            }
+            R.id.navigation_library -> {
+                val viewPager = binding?.root?.findViewById<ViewPager2?>(R.id.viewpager)
+                    ?: return false
+                try {
+                    val children = (viewPager[0] as? RecyclerView)?.children ?: return false
+                    for (child in children) {
+                        child.findViewById<RecyclerView?>(R.id.page_recyclerview)
+                            ?.smoothScrollToPosition(0)
+                    }
+                } catch (_: IndexOutOfBoundsException) {
+                    return false
+                } catch (t: Throwable) {
+                    logError(t)
+                    return false
+                }
+                true
+            }
+            R.id.navigation_search -> {
+                for (recyclerId in arrayOf(
+                    R.id.search_master_recycler,
+                    R.id.search_autofit_results,
+                    R.id.search_history_recycler
+                )) {
+                    val recycler = binding?.root?.findViewById<RecyclerView?>(recyclerId)
+                        ?: return false
+                    recycler.smoothScrollToPosition(0)
+                }
+                true
+            }
+            R.id.navigation_downloads -> {
+                val recycler: RecyclerView? = binding?.root?.findViewById(R.id.download_list)
+                    ?: binding?.root?.findViewById(R.id.download_child_list)
+                recycler?.smoothScrollToPosition(0)
+                recycler != null
+            }
+            else -> false
         }
     }
 
@@ -693,9 +697,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             layoutParams = params
         }*/
 
+        val showBottomNavigation = isNavVisible && !isLandscape()
+        navigationBarVisible.value = showBottomNavigation
+
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.isVisible = isNavVisible && !isLandscape()
+            navView.visibility = if (showBottomNavigation) View.INVISIBLE else View.GONE
+            navigationComposeView.isVisible = showBottomNavigation
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -718,6 +726,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ) -> {
                     navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
                     navView.menu.findItem(R.id.navigation_downloads).isChecked = true
+                    navigationSelectedDestination.intValue = R.id.navigation_downloads
                 }
 
                 in listOf(
@@ -736,7 +745,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 ) -> {
                     navRailView.menu.findItem(R.id.navigation_settings).isChecked = true
                     navView.menu.findItem(R.id.navigation_settings).isChecked = true
+                    navigationSelectedDestination.intValue = R.id.navigation_settings
                 }
+                in listOf(
+                    R.id.navigation_home,
+                    R.id.navigation_search,
+                    R.id.navigation_library,
+                    R.id.navigation_downloads,
+                    R.id.navigation_settings
+                ) -> navigationSelectedDestination.intValue = destination.id
             }
         }
     }
@@ -1424,13 +1441,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         binding?.apply {
             fixSystemBarsPadding(
-                navView,
-                heightResId = R.dimen.nav_view_height,
-                padTop = false,
-                overlayCutout = false
-            )
-
-            fixSystemBarsPadding(
                 navRailView,
                 widthResId = R.dimen.nav_rail_view_width,
                 padRight = false,
@@ -1451,6 +1461,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            run {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+        }
 
         /** Biometric stuff for users without accounts **/
         val noAccounts = settingsManager.getBoolean(
@@ -1818,6 +1837,36 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         val navController = navHostFragment.navController
+
+        binding?.navigationComposeView?.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val preferences = navigationPresentation.value
+                    ?: CloudStreamNavigationPreferences.read(this@MainActivity)
+                CloudStreamThemeAppSettings {
+                    MaterialStreamNavigationOverlay(
+                        visible = navigationBarVisible.value,
+                        selectedDestination = navigationSelectedDestination.intValue,
+                        preferences = preferences,
+                        onDestinationSelected = { destinationId ->
+                            binding?.navView?.menu?.findItem(destinationId)?.let { item ->
+                                navigateToPrimaryDestination(item, navController)
+                            }
+                        },
+                        onDestinationLongPress = ::handleNavigationItemLongClick,
+                        onHeightChanged = { height ->
+                            binding?.navView?.let { placeholder ->
+                                val params = placeholder.layoutParams
+                                if (params.height != height) {
+                                    params.height = height
+                                    placeholder.layoutParams = params
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
 
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
             // Intercept search and add a query
