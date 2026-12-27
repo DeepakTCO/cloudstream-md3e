@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.navigation
 
+import com.lagradost.cloudstream3.R
+
 import android.content.Context
 import androidx.navigation.NavController
 import androidx.navigation.NavOptions
@@ -50,7 +52,7 @@ object NavigationMotion {
             if (source.popUpToId > 0) {
                 builder.setPopUpTo(
                     source.popUpToId,
-                    source.isPopUpToInclusive,
+                    source.isPopUpToInclusive(),
                     source.shouldPopUpToSaveState(),
                 )
             }
