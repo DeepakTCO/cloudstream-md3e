@@ -256,6 +256,18 @@ object SettingsUIScreen : SearchableSettings {
                         }
                     ),
                     Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.navigationContentPadding,
+                        title = stringResource(R.string.navigation_content_padding),
+                        subtitle = stringResource(R.string.navigation_content_padding_desc),
+                        valueRange = 0..24,
+                        icon = painterResource(R.drawable.arrows_input_24px),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationContentPadding.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SliderPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
                         preference = settings.ui.navigationFloatingMargin,
                         title = stringResource(R.string.navigation_floating_margin),
                         subtitle = stringResource(R.string.navigation_floating_margin_desc),
@@ -275,18 +287,6 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.ic_baseline_tune_24),
                         onValueChanged = { newValue ->
                             settings.ui.navigationElevation.set(newValue)
-                            (activity as? MainActivity)?.applyNavigationPreferences()
-                            return@SliderPreference false
-                        }
-                    ),
-                    Preference.PreferenceItem.SliderPreference(
-                        preference = settings.ui.navigationContentPadding,
-                        title = stringResource(R.string.navigation_content_padding),
-                        subtitle = stringResource(R.string.navigation_content_padding_desc),
-                        valueRange = 0..24,
-                        icon = painterResource(R.drawable.arrows_input_24px),
-                        onValueChanged = { newValue ->
-                            settings.ui.navigationContentPadding.set(newValue)
                             (activity as? MainActivity)?.applyNavigationPreferences()
                             return@SliderPreference false
                         }

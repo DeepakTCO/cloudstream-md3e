@@ -115,8 +115,8 @@ fun MaterialStreamNavigationOverlay(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .onSizeChanged { onHeightChanged(it.height) },
+                    .onSizeChanged { onHeightChanged(it.height) }
+                    .navigationBarsPadding(),
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 NavigationItems(

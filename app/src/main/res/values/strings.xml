@@ -867,7 +867,7 @@
     <string name="navigation_content_padding">Content padding</string>
     <string name="navigation_content_padding_desc">Adjust the space around navigation icons and labels.</string>
     <string name="navigation_animation_intensity">Animation intensity</string>
-    <string name="navigation_animation_intensity_desc">Choose the motion used when switching tabs and settings pages.</string>
+    <string name="navigation_animation_intensity_desc">Adjust page-transition motion when switching tabs and opening settings pages. The Asgard selection-pill animation remains native to the navigation component.</string>
     <string name="navigation_animation_low">Low</string>
     <string name="navigation_animation_medium">Medium</string>
     <string name="navigation_animation_high">High</string>
