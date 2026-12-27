@@ -1,179 +1,75 @@
-# CloudStream MD3E
+# Material Stream
 
-**A full-app Material 3 Expressive redesign of CloudStream.**
+**A complete Material 3 Expressive visual redesign of CloudStream.**
 
-CloudStream MD3E is an independent UI and experience project built on the open-source [CloudStream](https://github.com/recloudstream/cloudstream) codebase. The goal is to evolve the entire app into a polished, cinematic and expressive media centre—not simply reskin one screen.
+Material Stream is an independent Android app and open-source fork of [CloudStream](https://github.com/recloudstream/cloudstream). The goal is to give the entire application a cohesive, polished, modern Material 3 Expressive interface while preserving the capabilities and behaviour that make CloudStream useful.
 
-The project combines a modern Android experience with the flexibility that makes CloudStream powerful: its extension-based provider system, playback engine, library, watch history and existing integrations.
+This is a visual redesign—not a rewrite of the media application.
 
-> **Project status:** This repository is in active development/planning. The features and screens described below are the target direction, not a claim that every feature is already implemented. Builds are intentionally manual while the redesign is underway.
+## Our non-negotiable goal
 
----
+**Change how the app looks and feels. Do not change what the app can do.**
 
-## Vision
+Existing CloudStream functionality must remain available and work as before. In particular, changes must not remove, disable, replace, or simplify:
 
-Create a premium entertainment experience with the visual quality and interaction design of a modern streaming app, while retaining CloudStream's open, configurable and extension-driven foundation.
+- Playback, player controls, supported media formats and playback integrations.
+- Extensions, providers, repositories and their compatibility.
+- Search, browsing, content details, seasons and episodes.
+- Watch history, continue watching, favourites, bookmarks and user library.
+- Downloads and their existing management behaviour.
+- Settings, preferences, profiles, storage and existing user data.
+- Casting, external players, subtitles, audio tracks and other existing integrations.
 
-The design direction is **Material 3 Expressive (M3E / MD3E)**:
+When redesigning a screen, preserve its state, actions, navigation destinations and business logic. If a visual change risks breaking an existing capability, preserve the capability and choose a safer design.
 
-- Strong visual hierarchy, expressive typography and generous spacing.
-- Rounded, tactile surfaces and artwork-led layouts.
-- Dynamic colour where supported, with carefully designed light and dark themes.
-- Fluid, meaningful transitions and motion.
-- Expressive bottom navigation and adaptive layouts.
-- Consistent components and interaction patterns across the whole app.
+## Design direction: Material 3 Expressive
 
-The interface should feel cohesive from the first launch to browsing, playback, managing extensions and changing advanced settings.
+The entire app should feel like one thoughtfully designed product—not a redesigned home screen surrounded by unrelated legacy screens.
 
-## Product principles
+The visual language should use:
 
-1. **Redesign the whole experience.** Every major screen should belong to the same design system; the home screen must not be the only redesigned area.
-2. **Preserve CloudStream's capabilities.** Do not sacrifice existing functionality for visual changes.
-3. **Keep the core reliable.** Reuse and protect the existing media engine, provider/extension system, playback behaviour and integrations wherever practical.
-4. **Make it adaptive.** Design for phones, tablets and TV-sized screens rather than stretching a phone layout.
-5. **Make motion purposeful.** Animations should feel smooth and responsive, including on high-refresh-rate displays, without compromising performance.
-6. **Stay maintainable.** Prefer shared components, a central theme and clear state-driven UI over duplicated screen-specific implementations.
-7. **Keep upstream in view.** Track useful upstream CloudStream fixes and improvements and integrate them where compatible with this fork's direction.
+- Material 3 Expressive components, shapes and interaction patterns.
+- Clear typography, deliberate hierarchy and comfortable spacing.
+- Refined surfaces, cards, buttons, chips, dialogs and bottom sheets.
+- Cohesive light and dark themes, with dynamic colour where appropriate.
+- Expressive but restrained navigation and meaningful transitions.
+- Consistent icons, artwork presentation, loading states and feedback.
+- Adaptive layouts that respect different screen sizes and orientations.
+- Smooth, efficient motion that respects accessibility and reduced-motion preferences.
 
-## Target experience
+The design should be modern, distinctive and cohesive without adding visual clutter.
 
-The following is the intended product scope. Items are planned unless explicitly marked as implemented in the code.
+## Engineering principles
 
-### 1. Home and discovery
+1. **Visual layer first.** Prefer theme, styling, layout and component changes. Do not modify core behaviour to achieve a visual effect.
+2. **Preserve existing architecture.** Reuse CloudStream's established state, events, navigation, services and data flows.
+3. **No feature regressions by design.** Every existing action and screen must remain reachable and functional after its visual redesign.
+4. **Work incrementally.** Audit a screen and its dependencies before changing it; avoid broad rewrites.
+5. **Respect compatibility.** Keep existing extension/provider APIs, integrations and stored user data compatible.
+6. **Keep the code maintainable.** Use shared design tokens and reusable components rather than one-off styling.
+7. **Verify changes honestly.** Run relevant compilation, lint and regression checks when authorised. Never mark work complete merely because code was edited.
 
-- Artwork-first home screen with a prominent, full-width featured title.
-- Clear content sections and expressive horizontal carousels.
-- Continue Watching and recently watched content.
-- Personal watchlist and saved content.
-- Discover and browse content from installed extensions.
-- Loading, empty, error and offline states designed as part of the experience.
+UI patterns from other open-source projects may be studied or adapted where their licences permit it. Any adaptation must retain CloudStream's existing functionality and include required attribution and licence notices.
 
-### 2. Search and browsing
+## Current work
 
-- Dedicated search experience with useful filters and content categories.
-- Clear separation between search results, providers and content details.
-- Fast navigation between results without losing the user's place.
-- Consistent poster, landscape and backdrop artwork treatments.
+The repository is being developed in stages. The current work includes a Thor-inspired navigation and settings presentation, configurable navigation appearance and motion intensity, and the Material Stream application identity and launcher icon.
 
-### 3. Media details
+These changes are under development and must be build-verified and tested on a device before being considered complete. The wider app redesign is not yet complete.
 
-- Immersive backdrop and poster presentation.
-- Prominent Play / Watch actions and Watchlist controls.
-- Clear metadata chips, synopsis and supporting information.
-- Cast and related information where supplied by the provider.
-- Season and episode browsing for series.
-- Recommendations and related titles.
-- Proper loading, unavailable-source and provider-error states.
+## Build policy
 
-### 4. Playback experience
+- APK builds are **manual only**.
+- Pushing commits must not trigger an APK build.
+- Do not dispatch a build unless the project owner explicitly requests it.
+- Review the build logs and resolve failures before treating a build as successful.
 
-- A redesigned, expressive player that keeps playback controls easy to reach.
-- Animated seeking and clear playback progress.
-- Brightness and volume gestures where supported.
-- Dedicated subtitle and audio-track selection sheets.
-- Playback speed and track controls.
-- Next-episode flow and episode information.
-- Picture-in-picture and landscape support.
-- Preserve the existing playback engine and supported playback capabilities.
+## Upstream and licensing
 
-### 5. Live TV and guide
+Material Stream is an independent fork based on [reCloudStream / CloudStream](https://github.com/recloudstream/cloudstream). It is not the official upstream CloudStream project.
 
-- A dedicated Live TV browsing experience.
-- Channel discovery and channel-focused playback.
-- Electronic Programme Guide (EPG) where source data is available.
-- Clear current/next programme information and navigation.
-
-### 6. Library and personal activity
-
-- A unified library for saved and bookmarked content.
-- Continue Watching and watch-history views.
-- Calendar-style view for episode or release activity where data is available.
-- Preserve existing watch history and user data during UI migration.
-
-### 7. Downloads
-
-- A dedicated downloads area.
-- Download progress, status and storage information.
-- Clear actions for managing completed, active and failed downloads.
-- Retain existing download behaviour and constraints.
-
-### 8. Extensions and providers
-
-- A first-class extension/add-on management experience.
-- Browse, install, update and remove extensions.
-- Clear provider/source information and error states.
-- Preserve compatibility with CloudStream's existing extension ecosystem and repository configuration.
-
-### 9. Profiles and integrations
-
-- Profile selection and profile-aware experiences.
-- Preserve existing profile data and behaviour.
-- Keep supported integrations, casting and external playback options accessible.
-- Make integration status and configuration understandable.
-
-### 10. Settings
-
-- A reorganised settings experience with clear categories.
-- Preserve existing settings and advanced configuration options.
-- Consistent controls, descriptions and feedback.
-- Theme, appearance, playback, subtitles, downloads, extensions and integration settings should feel like parts of one system.
-
-## Design system
-
-The app should use a shared Material 3 Expressive design foundation rather than styling each screen independently.
-
-- **Theme:** centralised colour schemes, typography, shapes and component defaults.
-- **Dynamic colour:** support Material You dynamic colours where available, with intentional fallback palettes.
-- **Light and dark:** both modes should be designed and maintained.
-- **Components:** reusable cards, buttons, chips, sheets, dialogs, navigation elements and media artwork components.
-- **Motion:** consistent transitions, gestures and animation guidelines.
-- **Responsive layouts:** adaptive navigation and content arrangements for phones, tablets and TV.
-- **Performance:** prioritise smooth scrolling and transitions on 60 Hz, 90 Hz and 120 Hz displays, while respecting device capabilities and accessibility settings.
-
-## Engineering direction
-
-The redesign should be built incrementally on top of the existing CloudStream project.
-
-- Keep the existing playback and media infrastructure working.
-- Preserve extension APIs and compatibility wherever possible.
-- Preserve settings, profiles, bookmarks, watch history and other user data.
-- Prefer state-driven UI and reusable Compose components for redesigned surfaces.
-- Keep UI changes separated from core playback/provider logic where practical.
-- Avoid unnecessary rewrites of stable systems.
-- Review upstream changes regularly and selectively bring in compatible fixes and improvements.
-
-A visual redesign is not complete if it breaks a feature that existed before it.
-
-## Development roadmap
-
-The work will proceed in stages so that the app remains usable and regressions can be caught early.
-
-- [ ] Establish the MD3E theme, typography, colour, shape and motion foundations.
-- [ ] Build shared navigation and reusable UI components.
-- [ ] Redesign the home, discovery and search experience.
-- [ ] Redesign media details, seasons and episode browsing.
-- [ ] Redesign the playback interface without replacing the media engine.
-- [ ] Bring the library, watch history and downloads into the new design.
-- [ ] Redesign extensions, providers and repository management.
-- [ ] Redesign profiles, integrations and settings.
-- [ ] Refine Live TV and EPG experiences.
-- [ ] Test adaptive layouts, accessibility, performance and feature parity.
-- [ ] Review and integrate compatible upstream improvements.
-
-Progress should be reflected in the code and verified builds; roadmap checkboxes should only be marked complete when the corresponding work is actually implemented and tested.
-
-## Building
-
-This is an Android/Kotlin Gradle project.
-
-The repository includes a GitHub Actions workflow for a prerelease debug APK. Automatic builds on pushes are currently disabled while development is in progress. A build can be started manually from the repository's **Actions** tab when a checkpoint is ready.
-
-## Upstream project and licensing
-
-CloudStream MD3E is based on [reCloudStream / CloudStream](https://github.com/recloudstream/cloudstream). This fork is an independent redesign effort and is not the official upstream CloudStream project.
-
-Please review the repository's [LICENSE](LICENSE) and upstream licensing terms when using, modifying or redistributing the code.
+This repository retains upstream code and licences. Review the repository's [LICENSE](LICENSE), applicable third-party notices and upstream licensing terms before redistributing modified builds.
 
 ---
 
-**The goal:** keep everything that makes CloudStream capable, and give the entire app a coherent, modern Material 3 Expressive experience.
+**The promise of Material Stream:** the same CloudStream capabilities, presented through a complete, consistent Material 3 Expressive experience.
