@@ -599,16 +599,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             window.isNavigationBarContrastEnforced = false
         }
 
-        // Match icon contrast to the active app theme (not the device's system theme).
-        val lightTheme = android.util.TypedValue()
-        val hasLightThemeFlag = theme.resolveAttribute(R.attr.isLightTheme, lightTheme, true)
-        val lightSystemBarIcons = if (hasLightThemeFlag) {
-            lightTheme.data != 0
-        } else {
-            val textColor = android.util.TypedValue()
-            theme.resolveAttribute(R.attr.textColor, textColor, true)
+        // A dark theme text colour indicates a light surface (and needs dark system
+        // bar icons); a light text colour indicates a dark surface.
+        val textColor = android.util.TypedValue()
+        val hasTextColor = theme.resolveAttribute(R.attr.textColor, textColor, true)
+        val lightSystemBarIcons = hasTextColor &&
             android.graphics.Color.luminance(textColor.data) < 0.5f
-        }
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = lightSystemBarIcons
             isAppearanceLightNavigationBars = lightSystemBarIcons
