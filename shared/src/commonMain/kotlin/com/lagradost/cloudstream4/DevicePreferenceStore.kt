@@ -71,6 +71,19 @@ class UIPreferences(preferences: PreferenceStore) {
     val layout = preferences.getInt(
         "app_layout_key", -1
     )
+
+    // Thor-inspired navigation presentation settings, persisted through CloudStream's existing store.
+    val navigationPlacement = preferences.getInt("cs_nav_placement", 1)
+    val navigationAppearance = preferences.getInt("cs_nav_appearance", 0)
+    val navigationLabels = preferences.getInt("cs_nav_labels", 3)
+    val navigationShowIcons = preferences.getBoolean("cs_nav_show_icons", true)
+    val navigationContainerShape = preferences.getInt("cs_nav_container_shape", 0)
+    val navigationIndicatorShape = preferences.getInt("cs_nav_indicator_shape", 0)
+    val navigationSpacing = preferences.getInt("cs_nav_spacing", 4)
+    val navigationFloatingMargin = preferences.getInt("cs_nav_floating_margin", 12)
+    val navigationElevation = preferences.getInt("cs_nav_elevation", 6)
+    val navigationContentPadding = preferences.getInt("cs_nav_content_padding", 8)
+    val navigationAnimationIntensity = preferences.getInt("cs_nav_animation_intensity", 1)
     val bottomTitle = preferences.getBoolean(
         "bottom_title_key", true
     )

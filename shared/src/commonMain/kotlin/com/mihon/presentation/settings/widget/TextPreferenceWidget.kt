@@ -1,6 +1,8 @@
 package com.mihon.presentation.settings.widget
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -9,6 +11,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -25,7 +29,7 @@ fun TextPreferenceWidget(
     title: String? = null,
     subtitle: String? = null,
     icon: Painter? = null,
-    iconTint: Color = MaterialTheme.colorScheme.onBackground,
+    iconTint: Color = Color.Unspecified,
     widget: @Composable (() -> Unit)? = null,
     onPreferenceClick: (() -> Unit)? = null,
 ) {
@@ -48,12 +52,20 @@ fun TextPreferenceWidget(
         },
         icon = if (icon != null) {
             {
-                Icon(
-                    painter = icon,
-                    modifier = Modifier.size(24.dp),
-                    tint = iconTint,
-                    contentDescription = null,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    Icon(
+                        painter = icon,
+                        modifier = Modifier.size(20.dp),
+                        tint = if (iconTint == Color.Unspecified) MaterialTheme.colorScheme.primary else iconTint,
+                        contentDescription = null,
+                    )
+                }
             }
         } else {
             null

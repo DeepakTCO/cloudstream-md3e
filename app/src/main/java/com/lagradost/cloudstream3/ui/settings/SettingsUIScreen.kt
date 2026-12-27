@@ -150,6 +150,162 @@ object SettingsUIScreen : SearchableSettings {
             ),
 
             Preference.PreferenceGroup(
+                title = stringResource(R.string.navigation_bar_customization),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationPlacement,
+                        title = stringResource(R.string.navigation_placement),
+                        subtitle = stringResource(R.string.navigation_placement_desc),
+                        icon = painterResource(R.drawable.responsive_layout_24px),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_docked),
+                            1 to stringResource(R.string.navigation_floating),
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationPlacement.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@ListPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationAppearance,
+                        title = stringResource(R.string.navigation_appearance),
+                        subtitle = stringResource(R.string.navigation_appearance_desc),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_expanding),
+                            1 to stringResource(R.string.navigation_segmented),
+                            2 to stringResource(R.string.navigation_standard),
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationAppearance.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@ListPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationLabels,
+                        title = stringResource(R.string.navigation_labels),
+                        subtitle = stringResource(R.string.navigation_labels_desc),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_automatic),
+                            1 to stringResource(R.string.navigation_selected),
+                            2 to stringResource(R.string.navigation_always),
+                            3 to stringResource(R.string.navigation_hidden),
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationLabels.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@ListPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.navigationShowIcons,
+                        title = stringResource(R.string.navigation_show_icons),
+                        subtitle = stringResource(R.string.navigation_show_icons_desc),
+                        icon = painterResource(R.drawable.ic_outline_settings_24),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationShowIcons.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SwitchPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationContainerShape,
+                        title = stringResource(R.string.navigation_container_shape),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_shape_default),
+                            1 to stringResource(R.string.navigation_shape_round),
+                            2 to stringResource(R.string.navigation_shape_soft),
+                            3 to stringResource(R.string.navigation_shape_square),
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationContainerShape.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@ListPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationIndicatorShape,
+                        title = stringResource(R.string.navigation_indicator_shape),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_shape_default),
+                            1 to stringResource(R.string.navigation_shape_round),
+                            2 to stringResource(R.string.navigation_shape_soft),
+                            3 to stringResource(R.string.navigation_shape_square),
+                        ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationIndicatorShape.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@ListPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.navigationSpacing,
+                        title = stringResource(R.string.navigation_spacing),
+                        subtitle = stringResource(R.string.navigation_spacing_desc),
+                        valueRange = 0..16,
+                        icon = painterResource(R.drawable.arrows_input_24px),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationSpacing.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SliderPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.navigationFloatingMargin,
+                        title = stringResource(R.string.navigation_floating_margin),
+                        subtitle = stringResource(R.string.navigation_floating_margin_desc),
+                        valueRange = 0..32,
+                        icon = painterResource(R.drawable.arrows_input_24px),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationFloatingMargin.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SliderPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.navigationElevation,
+                        title = stringResource(R.string.navigation_elevation),
+                        subtitle = stringResource(R.string.navigation_elevation_desc),
+                        valueRange = 0..16,
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationElevation.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SliderPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        preference = settings.ui.navigationContentPadding,
+                        title = stringResource(R.string.navigation_content_padding),
+                        subtitle = stringResource(R.string.navigation_content_padding_desc),
+                        valueRange = 0..24,
+                        icon = painterResource(R.drawable.arrows_input_24px),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationContentPadding.set(newValue)
+                            (activity as? MainActivity)?.applyNavigationPreferences()
+                            return@SliderPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.ui.navigationAnimationIntensity,
+                        title = stringResource(R.string.navigation_animation_intensity),
+                        subtitle = stringResource(R.string.navigation_animation_intensity_desc),
+                        icon = painterResource(R.drawable.ic_baseline_tune_24),
+                        entries = mapOf(
+                            0 to stringResource(R.string.navigation_animation_low),
+                            1 to stringResource(R.string.navigation_animation_medium),
+                            2 to stringResource(R.string.navigation_animation_high),
+                        ),
+                    )
+                )
+            ),
+
+            Preference.PreferenceGroup(
                 title = stringResource(R.string.pref_category_ui_features),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SliderPreference(

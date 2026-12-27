@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.AttributeSet
 import android.util.Log
@@ -30,6 +31,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.core.content.edit
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.children
 import androidx.core.view.get
@@ -58,6 +60,7 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
+import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.snackbar.Snackbar
 import com.google.common.collect.Comparators.min
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
@@ -122,6 +125,8 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
+import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
+import com.lagradost.cloudstream3.ui.navigation.NavigationMotion
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral
 import com.lagradost.cloudstream3.ui.setup.HAS_DONE_SETUP_KEY
 import com.lagradost.cloudstream3.ui.setup.SetupFragmentExtensions
@@ -493,6 +498,133 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
+    }
+
+    /**
+     * Applies navigation presentation preferences only; CloudStream retains all destination,
+     * selection, focus, long-press and back-stack behaviour.
+     */
+    fun applyNavigationPreferences() {
+        val preferences = CloudStreamNavigationPreferences.read(this)
+
+        fun labelMode(): Int = when {
+            !preferences.showIcons -> BottomNavigationView.LABEL_VISIBILITY_LABELED
+            else -> when (preferences.labels) {
+                0 -> BottomNavigationView.LABEL_VISIBILITY_AUTO
+                1 -> BottomNavigationView.LABEL_VISIBILITY_SELECTED
+                2 -> BottomNavigationView.LABEL_VISIBILITY_LABELED
+                else -> BottomNavigationView.LABEL_VISIBILITY_UNLABELED
+            }
+        }
+
+        fun indicatorShape(): ShapeAppearanceModel {
+            val radius = when (preferences.indicatorShape) {
+                1 -> 1000f
+                2 -> 10.toPx.toFloat()
+                3 -> 0f
+                else -> 16.toPx.toFloat()
+            }
+            return ShapeAppearanceModel.builder().setAllCornerSizes(radius).build()
+        }
+
+        binding?.navView?.let { bar ->
+            val floating = preferences.placement == 1
+            val barHeight = resources.getDimension(R.dimen.nav_view_height)
+            val radius = when (preferences.containerShape) {
+                1 -> barHeight / 2f
+                2 -> 20.toPx.toFloat()
+                3 -> 0f
+                else -> if (floating) 28.toPx.toFloat() else 0f
+            }
+
+            bar.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(getResourceColor(R.attr.primaryGrayBackground, 1f))
+            }
+            bar.clipToOutline = radius > 0f
+            bar.elevation = if (floating) preferences.elevation.toPx.toFloat() else 0f
+            bar.itemHorizontalTranslationEnabled = preferences.appearance == 0
+            bar.labelVisibilityMode = labelMode()
+            bar.itemActiveIndicatorEnabled = preferences.appearance != 2
+            bar.setItemActiveIndicatorShapeAppearance(indicatorShape())
+            bar.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
+            bar.itemPaddingTop = preferences.contentPadding.toPx
+            bar.itemPaddingBottom = preferences.contentPadding.toPx
+            bar.itemIconTintList = if (preferences.showIcons) {
+                ContextCompat.getColorStateList(this, R.color.item_select_color)
+            } else {
+                ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            }
+            bar.itemTextColor = ContextCompat.getColorStateList(this, R.color.item_select_color)
+
+            val params = bar.layoutParams
+            if (params is ViewGroup.MarginLayoutParams) {
+                val margin = if (floating) preferences.floatingMargin.toPx else 0
+                params.setMarginStart(margin)
+                params.setMarginEnd(margin)
+                params.bottomMargin = margin
+                bar.layoutParams = params
+            }
+        }
+
+        // The adaptive rail keeps CloudStream's TV menu/focus actions, while mirroring the
+        // same floating/docked surface options on wide layouts.
+        binding?.navRailView?.let { rail ->
+            val floating = preferences.placement == 1
+            val radius = when (preferences.containerShape) {
+                1 -> 1000f
+                2 -> 20.toPx.toFloat()
+                3 -> 0f
+                else -> if (floating) 28.toPx.toFloat() else 0f
+            }
+            rail.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(getResourceColor(R.attr.primaryGrayBackground, 1f))
+            }
+            rail.clipToOutline = radius > 0f
+            rail.elevation = if (floating) preferences.elevation.toPx.toFloat() else 0f
+            val railParams = rail.layoutParams
+            if (railParams is ViewGroup.MarginLayoutParams) {
+                val margin = if (floating) preferences.floatingMargin.toPx else 0
+                railParams.topMargin = margin
+                railParams.bottomMargin = margin
+                railParams.setMarginStart(margin)
+                railParams.setMarginEnd(0)
+                rail.layoutParams = railParams
+            }
+            rail.labelVisibilityMode = labelMode()
+            rail.itemActiveIndicatorEnabled = preferences.appearance != 2
+            rail.setItemActiveIndicatorShapeAppearance(indicatorShape())
+            rail.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
+            rail.itemPaddingTop = preferences.contentPadding.toPx
+            rail.itemPaddingBottom = preferences.contentPadding.toPx
+            rail.itemSpacing = preferences.spacing.toPx
+            rail.itemIconTintList = if (preferences.showIcons) {
+                ContextCompat.getColorStateList(this, R.color.item_select_color)
+            } else {
+                ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            }
+            rail.itemTextColor = ContextCompat.getColorStateList(this, R.color.item_select_color)
+        }
+    }
+
+    private fun navigateToPrimaryDestination(
+        item: MenuItem,
+        navController: NavController,
+    ): Boolean {
+        return try {
+            navController.navigate(
+                item.itemId,
+                null,
+                NavigationMotion.topLevelOptions(this, navController),
+            )
+            true
+        } catch (t: Throwable) {
+            logError(t)
+            false
+        }
     }
 
     private fun updateNavBar(destination: NavDestination) {
@@ -1721,10 +1853,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             itemActiveIndicatorColor = rippleColor
             setupWithNavController(navController)
             setOnItemSelectedListener { item ->
-                onNavDestinationSelected(
-                    item,
-                    navController
-                )
+                navigateToPrimaryDestination(item, navController)
             }
 
         }
@@ -1749,10 +1878,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }*/
 
             setOnItemSelectedListener { item ->
-                onNavDestinationSelected(
-                    item,
-                    navController
-                )
+                navigateToPrimaryDestination(item, navController)
             }
 
 
@@ -1793,6 +1919,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 navProfileRoot.isGone = true
             }
         }
+
+        applyNavigationPreferences()
 
         val rail = binding?.navRailView
         if (rail != null) {

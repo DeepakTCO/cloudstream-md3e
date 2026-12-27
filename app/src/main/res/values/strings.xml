@@ -833,4 +833,43 @@
     <string name="installed_plugins">Installed plugins</string>
     <string name="tunneled_playback">Tunneled playback</string>
     <string name="tunneled_playback_desc">Tunneled playback may improve stuttering on 4k videos, but may also cause playback issues on unsupported devices</string>
+
+    <string name="navigation_bar_customization">Navigation bar</string>
+    <string name="navigation_placement">Placement</string>
+    <string name="navigation_placement_desc">Choose whether the phone navigation sits against the edge or floats above it.</string>
+    <string name="navigation_docked">Docked</string>
+    <string name="navigation_floating">Floating</string>
+    <string name="navigation_appearance">Appearance</string>
+    <string name="navigation_appearance_desc">Choose how the selected destination is presented.</string>
+    <string name="navigation_expanding">Expanding</string>
+    <string name="navigation_segmented">Segmented</string>
+    <string name="navigation_standard">Standard</string>
+    <string name="navigation_labels">Labels</string>
+    <string name="navigation_labels_desc">Choose when destination names are shown.</string>
+    <string name="navigation_automatic">Automatic</string>
+    <string name="navigation_selected">Selected only</string>
+    <string name="navigation_always">Always</string>
+    <string name="navigation_hidden">Hidden</string>
+    <string name="navigation_show_icons">Show icons</string>
+    <string name="navigation_show_icons_desc">Keep destination icons visible in the navigation bar.</string>
+    <string name="navigation_container_shape">Bar shape</string>
+    <string name="navigation_indicator_shape">Selection indicator shape</string>
+    <string name="navigation_shape_default">Default</string>
+    <string name="navigation_shape_round">Round</string>
+    <string name="navigation_shape_soft">Soft</string>
+    <string name="navigation_shape_square">Square</string>
+    <string name="navigation_spacing">Item spacing</string>
+    <string name="navigation_spacing_desc">Adjust the gap around each selected destination.</string>
+    <string name="navigation_floating_margin">Floating margin</string>
+    <string name="navigation_floating_margin_desc">Set the outside margin of the floating navigation bar.</string>
+    <string name="navigation_elevation">Elevation</string>
+    <string name="navigation_elevation_desc">Adjust the floating navigation bar's shadow depth.</string>
+    <string name="navigation_content_padding">Content padding</string>
+    <string name="navigation_content_padding_desc">Adjust the space around navigation icons and labels.</string>
+    <string name="navigation_animation_intensity">Animation intensity</string>
+    <string name="navigation_animation_intensity_desc">Choose the motion used when switching tabs and settings pages.</string>
+    <string name="navigation_animation_low">Low</string>
+    <string name="navigation_animation_medium">Medium</string>
+    <string name="navigation_animation_high">High</string>
+
 </resources>

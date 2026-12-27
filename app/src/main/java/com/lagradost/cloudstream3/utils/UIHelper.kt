@@ -75,6 +75,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.navigation.NavigationMotion
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -253,7 +254,16 @@ object UIHelper {
                     val navHostFragment =
                         supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
                     Log.i(tag, "Navigating to fragment: $navigationId")
-                    navHostFragment?.navController?.navigate(navigationId, args, navOptions)
+                    navHostFragment?.navController?.let { controller ->
+                        val actionOptions = controller.currentDestination
+                            ?.getAction(navigationId)
+                            ?.navOptions
+                        val animatedOptions = NavigationMotion.withAnimations(
+                            this,
+                            navOptions ?: actionOptions,
+                        )
+                        controller.navigate(navigationId, args, animatedOptions)
+                    }
                 }
             } catch (t: Throwable) {
                 logError(t)
