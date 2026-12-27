@@ -65,17 +65,6 @@ object SettingsUIScreen : SearchableSettings {
     }
 
     @Composable
-    fun RoundColor(color: Color) {
-        Box(
-            modifier = Modifier
-                .padding(start = 15.dp)
-                .size(20.dp)
-                .border(width = 1.5.dp, shape = CircleShape, color = MaterialTheme.colorScheme.onBackground)
-                .background(color, CircleShape)
-        )
-    }
-
-    @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
 
@@ -84,53 +73,42 @@ object SettingsUIScreen : SearchableSettings {
                 title = stringResource(R.string.pref_category_looks),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.ListPreference(
-                        preference = settings.ui.primaryColor,
-                        icon = painterResource(R.drawable.colors_24px),
-                        title = stringResource(R.string.primary_color_settings),
-                        entries = stringArrayResource(R.array.themes_overlay_names_values).zip(
-                            stringArrayResource(R.array.themes_overlay_names)
-                        ).toMap().toPersistentMap().mutate { map ->
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { // remove monet on android 11 and less
-                                map.remove("Monet")
-                                map.remove("Monet2")
-                            }
-                        },
-                        iconProvider = { k, _ ->
-                            val color = perfToColor(k)
-                            RoundColor(color.color)
-                        },
-                        onValueChanged = { newValue ->
-                            settings.ui.primaryColor.set(newValue) // We need to set before we recreate
-                            safe {
-                                activity?.recreate()
-                            }
-                            return@ListPreference false
-                        }),
-                    Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.theme,
                         icon = painterResource(R.drawable.palette_24px),
                         title = stringResource(R.string.app_theme_settings),
-                        entries = stringArrayResource(R.array.themes_names_values).zip(
-                            stringArrayResource(R.array.themes_names)
-                        ).toMap().toPersistentMap().mutate { map ->
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { // remove monet on android 11 and less
-                                map.remove("Monet")
-                            }
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { // Remove system on android 9 and less
-                                map.remove("System")
-                            }
-                        },
-                        iconProvider = { k, _ ->
-                            val theme = modeToTheme(perfToMode(k), CloudStreamPrimaryColor.NORMAL)
-                            RoundColor(theme.background)
-                        },
+                        entries = mapOf(
+                            "System" to "Follow system",
+                            "Light" to "Light",
+                            "Dark" to "Dark",
+                        ).toPersistentMap(),
                         onValueChanged = { newValue ->
-                            settings.ui.theme.set(newValue) // We need to set before we recreate
-                            safe {
-                                activity?.recreate()
-                            }
+                            settings.ui.theme.set(newValue)
+                            safe { activity?.recreate() }
                             return@ListPreference false
-                        }),
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.dynamicColors,
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Dynamic colour",
+                        subtitle = "Use colours from your system wallpaper",
+                        onValueChanged = { newValue ->
+                            settings.ui.dynamicColors.set(newValue)
+                            safe { activity?.recreate() }
+                            return@SwitchPreference false
+                        }
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.amoledDark,
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "AMOLED dark",
+                        subtitle = "Use black backgrounds when the system is in dark mode",
+                        onValueChanged = { newValue ->
+                            settings.ui.amoledDark.set(newValue)
+                            safe { activity?.recreate() }
+                            return@SwitchPreference false
+                        }
+                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.layout,
                         icon = painterResource(R.drawable.responsive_layout_24px),
