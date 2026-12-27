@@ -38,6 +38,7 @@ class CloudStreamColorScheme(
     primary: Color,
     ongoing: Color,
     isLight: Boolean,
+    onPrimary: Color = Color.White,
 ) {
     /** primaryBlackBackground */
     var background by mutableStateOf(background)
@@ -66,6 +67,7 @@ class CloudStreamColorScheme(
     /** colorOngoing */
     var ongoing by mutableStateOf(ongoing)
     var isLight by mutableStateOf(isLight)
+    var onPrimary by mutableStateOf(onPrimary)
 
     fun copy(
         background: Color = this.background,
@@ -78,9 +80,10 @@ class CloudStreamColorScheme(
         primary: Color = this.primary,
         ongoing: Color = this.ongoing,
         isLight: Boolean = this.isLight,
+        onPrimary: Color = this.onPrimary,
     ) = CloudStreamColorScheme(
         background, surfaceVariant, surface, surfaceContainer,
-        onBackground, onSurfaceVariant, icon, primary, ongoing, isLight,
+        onBackground, onSurfaceVariant, icon, primary, ongoing, isLight, onPrimary,
     )
 }
 

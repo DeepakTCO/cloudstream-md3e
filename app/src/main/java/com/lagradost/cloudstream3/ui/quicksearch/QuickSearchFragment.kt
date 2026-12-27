@@ -94,7 +94,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
     private var bottomSheetDialog: BottomSheetDialog? = null
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view, padTop = false)
+        fixSystemBarsPadding(view, padTop = true, padBottom = true)
 
         // Fix grid
         HomeFragment.currentSpan = view.context.getSpanCount()

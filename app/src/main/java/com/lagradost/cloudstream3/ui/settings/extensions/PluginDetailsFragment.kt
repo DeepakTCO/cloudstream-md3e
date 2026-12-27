@@ -48,8 +48,8 @@ class PluginDetailsFragment(val data: PluginViewData) : BaseBottomSheetDialogFra
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padTop = false,
-            padBottom = isLandscape(),
+            padTop = true,
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
     }

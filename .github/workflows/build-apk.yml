@@ -25,6 +25,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: material-stream-debug-keystore-v1-${{ github.ref_name }}
+
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 

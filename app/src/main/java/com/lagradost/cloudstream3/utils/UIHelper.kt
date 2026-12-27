@@ -28,6 +28,13 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
+import android.widget.AbsListView
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.RecyclerView
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.ListAdapter
@@ -429,6 +436,56 @@ object UIHelper {
         v.layoutParams = params
     }
 
+    private fun View.basePaddingForInsets(): IntArray {
+        (getTag(R.id.edge_to_edge_base_padding) as? IntArray)?.let { return it }
+        return intArrayOf(paddingLeft, paddingTop, paddingRight, paddingBottom).also {
+            setTag(R.id.edge_to_edge_base_padding, it)
+        }
+    }
+
+    private fun ViewGroup.applyBottomClearanceToChildren(clearance: Int) {
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            val isScrollable = child is RecyclerView ||
+                child is AbsListView ||
+                child is ScrollView ||
+                child is NestedScrollView
+
+            if (isScrollable) {
+                val base = child.basePaddingForInsets()
+                child.updatePadding(bottom = base[3] + clearance)
+                (child as? ViewGroup)?.clipToPadding = false
+            }
+
+            val params = child.layoutParams
+            val bottomAnchored = when (params) {
+                is FrameLayout.LayoutParams ->
+                    params.gravity and Gravity.BOTTOM == Gravity.BOTTOM
+                is ConstraintLayout.LayoutParams ->
+                    params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET ||
+                        params.bottomToTop != ConstraintLayout.LayoutParams.UNSET
+                is CoordinatorLayout.LayoutParams ->
+                    params.anchorId != View.NO_ID ||
+                        params.gravity and Gravity.BOTTOM == Gravity.BOTTOM ||
+                        params.anchorGravity and Gravity.BOTTOM == Gravity.BOTTOM
+                is android.widget.LinearLayout.LayoutParams ->
+                    params.gravity and Gravity.BOTTOM == Gravity.BOTTOM
+                else -> false
+            }
+
+            if (bottomAnchored && params is MarginLayoutParams) {
+                val baseMargin = child.getTag(R.id.edge_to_edge_base_bottom_margin) as? Int
+                    ?: params.bottomMargin.also {
+                        child.setTag(R.id.edge_to_edge_base_bottom_margin, it)
+                    }
+                params.bottomMargin = baseMargin + clearance
+                child.layoutParams = params
+            }
+
+            if (child is ViewGroup) child.applyBottomClearanceToChildren(clearance)
+        }
+    }
+
     fun fixSystemBarsPadding(
         v: View,
         @DimenRes heightResId: Int? = null,
@@ -440,38 +497,43 @@ object UIHelper {
         overlayCutout: Boolean = true,
         fixIme: Boolean = false
     ) {
-        // edge-to-edge is very buggy on earlier versions so we just
-        // handle the status bar here instead.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            if (padTop) {
-                val ctx = v.context ?: return
-                v.updatePadding(top = ctx.getStatusBarHeight())
-            }
-            return
-        }
-
+        // WindowInsetsCompat supports edge-to-edge on all supported Android versions.
         ViewCompat.setOnApplyWindowInsetsListener(v) { view, windowInsets ->
             val leftCheck = if (view.isRtl()) padRight else padLeft
             val rightCheck = if (view.isRtl()) padLeft else padRight
-
             val insetTypes = WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or
                 if (fixIme) WindowInsetsCompat.Type.ime() else 0
-
             val insets = windowInsets.getInsets(insetTypes)
+            val base = view.basePaddingForInsets()
+            val homeRoot = view.rootView.findViewById<View>(R.id.homeRoot)
+            val dockObstruction = homeRoot?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int ?: 0
+            val bottomClearance = when {
+                dockObstruction < 0 -> 0
+                dockObstruction > 0 -> dockObstruction
+                else -> insets.bottom
+            }
 
             view.updatePadding(
-                left = if (leftCheck) insets.left else view.paddingLeft,
-                right = if (rightCheck) insets.right else view.paddingRight,
-                bottom = if (padBottom) insets.bottom else view.paddingBottom,
-                top = if (padTop) insets.top else view.paddingTop
+                left = base[0] + (if (leftCheck) insets.left else 0),
+                top = base[1] + (if (padTop) insets.top else 0),
+                right = base[2] + (if (rightCheck) insets.right else 0),
             )
+
+            // Keep lists drawing under the dock while letting their final rows scroll above it.
+            // Bottom-anchored actions are lifted clear of the dock/system gesture region.
+            (view as? ViewGroup)?.applyBottomClearanceToChildren(bottomClearance)
+            if (view is RecyclerView || view is AbsListView ||
+                view is ScrollView || view is NestedScrollView
+            ) {
+                val original = view.basePaddingForInsets()
+                view.updatePadding(bottom = original[3] + bottomClearance)
+                (view as? ViewGroup)?.clipToPadding = false
+            }
 
             heightResId?.let {
                 val heightPx = view.resources.getDimensionPixelSize(it)
-                view.updateLayoutParams {
-                    height = heightPx + insets.bottom
-                }
+                view.updateLayoutParams { height = heightPx + if (padBottom) bottomClearance else 0 }
             }
 
             widthResId?.let {
@@ -483,9 +545,6 @@ object UIHelper {
             }
 
             if (overlayCutout && isLayout(PHONE)) {
-                // Draw a black overlay over the cutout. We do this so that
-                // it doesn't use the fragment background. We want it to
-                // appear as if the screen actually ends at cutout.
                 val cutout = windowInsets.displayCutout
                 if (cutout != null) {
                     val left = if (!leftCheck) 0 else cutout.safeInsetLeft
@@ -493,18 +552,14 @@ object UIHelper {
                     view.overlay.clear()
                     if (left > 0 || right > 0) {
                         view.overlay.add(
-                            CutoutOverlayDrawable(
-                                view,
-                                leftCutout = left,
-                                rightCutout = right
-                            )
+                            CutoutOverlayDrawable(view, leftCutout = left, rightCutout = right)
                         )
                     }
                 }
             }
-
             WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.requestApplyInsets(v)
     }
 
     fun Context.getNavigationBarHeight(): Int {

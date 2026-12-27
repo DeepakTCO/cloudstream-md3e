@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material You palette from the wallpaper. Applied after the base light/dark theme. -->
+    <style name="DynamicLightMode">
+        <item name="colorPrimary">@android:color/system_accent1_600</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_700</item>
+        <item name="colorAccent">@android:color/system_accent1_600</item>
+        <item name="android:colorPrimary">@android:color/system_accent1_600</item>
+        <item name="android:colorAccent">@android:color/system_accent1_600</item>
+        <item name="colorOnPrimary">@android:color/system_neutral1_10</item>
+        <item name="primaryBlackBackground">@android:color/system_neutral1_10</item>
+        <item name="primaryGrayBackground">@android:color/system_neutral1_50</item>
+        <item name="iconGrayBackground">@android:color/system_neutral1_100</item>
+        <item name="boxItemBackground">@android:color/system_neutral1_50</item>
+        <item name="textColor">@android:color/system_neutral1_900</item>
+        <item name="grayTextColor">@android:color/system_neutral2_600</item>
+        <item name="iconColor">@android:color/system_neutral2_700</item>
+        <item name="white">@android:color/system_neutral1_10</item>
+        <item name="black">@android:color/system_neutral1_900</item>
+        <item name="account_unselected_stroke">@android:color/system_neutral2_400</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="DynamicDarkMode">
+        <item name="colorPrimary">@android:color/system_accent1_200</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_300</item>
+        <item name="colorAccent">@android:color/system_accent1_200</item>
+        <item name="android:colorPrimary">@android:color/system_accent1_200</item>
+        <item name="android:colorAccent">@android:color/system_accent1_200</item>
+        <item name="colorOnPrimary">@android:color/system_neutral1_900</item>
+        <item name="primaryBlackBackground">@android:color/system_neutral1_900</item>
+        <item name="primaryGrayBackground">@android:color/system_neutral1_800</item>
+        <item name="iconGrayBackground">@android:color/system_neutral1_700</item>
+        <item name="boxItemBackground">@android:color/system_neutral1_800</item>
+        <item name="textColor">@android:color/system_neutral1_100</item>
+        <item name="grayTextColor">@android:color/system_neutral2_400</item>
+        <item name="iconColor">@android:color/system_neutral2_200</item>
+        <item name="white">@android:color/system_neutral1_100</item>
+        <item name="black">@android:color/system_neutral1_900</item>
+        <item name="account_unselected_stroke">@android:color/system_neutral2_600</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

@@ -62,12 +62,9 @@ class SecurityPreferences(preferences: PreferenceStore) {
 }
 
 class UIPreferences(preferences: PreferenceStore) {
-    val primaryColor = preferences.getString(
-        "primary_color_key", "Normal"
-    )
-    val theme = preferences.getString(
-        "app_theme_key", "AmoledLight"
-    )
+    val theme = preferences.getString("app_theme_key", "System")
+    val dynamicColors = preferences.getBoolean("dynamic_colors_key", false)
+    val amoledDark = preferences.getBoolean("amoled_dark_key", false)
     val layout = preferences.getInt(
         "app_layout_key", -1
     )

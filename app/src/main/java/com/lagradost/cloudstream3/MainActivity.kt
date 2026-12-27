@@ -37,6 +37,7 @@ import androidx.cardview.widget.CardView
 import androidx.core.content.edit
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
 import androidx.core.view.children
 import androidx.core.view.get
 import androidx.core.view.isGone
@@ -742,8 +743,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val showBottomNavigation = isNavVisible && !isLandscape()
         navigationBarVisible.value = showBottomNavigation
+        val navigationPreferences = CloudStreamNavigationPreferences.read(this)
         val reservesBottomNavigationSpace =
-            showBottomNavigation && CloudStreamNavigationPreferences.read(this).placement == 0
+            showBottomNavigation && navigationPreferences.placement == 0
+
+        binding?.homeRoot?.setTag(
+            R.id.edge_to_edge_nav_obstruction,
+            when {
+                !showBottomNavigation -> 0
+                reservesBottomNavigationSpace -> -1
+                else -> 0
+            }
+        )
+        binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
@@ -1900,6 +1912,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                     placeholder.layoutParams = params
                                 }
                             }
+                            binding?.homeRoot?.setTag(
+                                R.id.edge_to_edge_nav_obstruction,
+                                when {
+                                    !navigationBarVisible.value -> 0
+                                    preferences.placement == 0 -> -1
+                                    else -> height + 12.toPx
+                                }
+                            )
+                            binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
                         },
                     )
                 }

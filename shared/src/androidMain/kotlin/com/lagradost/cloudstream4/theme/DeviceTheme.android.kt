@@ -2,52 +2,45 @@ package com.lagradost.cloudstream4.theme
 
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 
 internal actual object DeviceTheme {
     @Composable
     @ReadOnlyComposable
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun buildMonetScheme(): CloudStreamColorScheme {
-        return if (true) { // isSystemInDarkTheme() disabled until everything is Compose, as otherwise you get bugs
-            CloudStreamColorScheme(
-                background = colorResource(android.R.color.system_neutral1_900),
-                surfaceVariant = colorResource(android.R.color.system_neutral1_800),
-                surface = colorResource(android.R.color.system_neutral1_800),
-                surfaceContainer = colorResource(android.R.color.system_neutral1_800),
-                onBackground = colorResource(android.R.color.system_neutral1_100),
-                onSurfaceVariant = colorResource(android.R.color.system_neutral2_400),
-                icon = colorResource(android.R.color.system_neutral1_100),
-                primary = colorResource(android.R.color.system_accent1_200),
-                ongoing = CloudStreamPalette.Ongoing,
-                isLight = false,
-            )
-        } else {
-            CloudStreamColorScheme(
-                background = colorResource(android.R.color.system_neutral1_10),
-                surfaceVariant = colorResource(android.R.color.system_neutral1_100),
-                surface = colorResource(android.R.color.system_neutral1_100),
-                surfaceContainer = colorResource(android.R.color.system_neutral1_100),
-                onBackground = colorResource(android.R.color.system_neutral1_900),
-                onSurfaceVariant = colorResource(android.R.color.system_neutral2_600),
-                icon = colorResource(android.R.color.system_neutral1_900),
-                primary = colorResource(android.R.color.system_accent1_600),
-                ongoing = CloudStreamPalette.Ongoing,
-                isLight = true,
-            )
-        }
+    private fun buildDynamicScheme(darkMode: Boolean): CloudStreamColorScheme {
+        val context = LocalContext.current
+        val scheme = if (darkMode) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        return CloudStreamColorScheme(
+            background = scheme.background,
+            surfaceVariant = scheme.surfaceVariant,
+            surface = scheme.surface,
+            surfaceContainer = scheme.surfaceContainer,
+            onBackground = scheme.onBackground,
+            onSurfaceVariant = scheme.onSurfaceVariant,
+            icon = scheme.onSurface,
+            primary = scheme.primary,
+            ongoing = CloudStreamPalette.Ongoing,
+            isLight = !darkMode,
+            onPrimary = scheme.onPrimary,
+        )
     }
 
     @Composable
     @ReadOnlyComposable
-    actual fun resolveDynamicTheme(): CloudStreamColorScheme {
+    actual fun resolveDynamicTheme(darkMode: Boolean): CloudStreamColorScheme {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            buildMonetScheme()
-        } else {
+            buildDynamicScheme(darkMode)
+        } else if (darkMode) {
             darkScheme()
+        } else {
+            lightScheme()
         }
     }
 

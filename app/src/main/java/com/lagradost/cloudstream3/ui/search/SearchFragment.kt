@@ -222,8 +222,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padTop = false,
-            padBottom = isLandscape(),
+            padTop = true,
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
 

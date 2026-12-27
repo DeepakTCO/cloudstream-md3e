@@ -408,7 +408,15 @@
     <string name="phone_layout">Phone layout</string>
     <string name="emulator_layout">Emulator layout</string>
     <string name="primary_color_settings">Primary color</string>
-    <string name="app_theme_settings">App theme</string>
+    <string name="app_theme_settings">Theme mode</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="dynamic_colors_settings">Dynamic colour</string>
+    <string name="dynamic_colors_settings_des">Use colours generated from your device wallpaper.</string>
+    <string name="dynamic_colors_requires_android12">Dynamic colour requires Android 12 or newer.</string>
+    <string name="amoled_dark_settings">AMOLED dark</string>
+    <string name="amoled_dark_settings_des">Use true-black surfaces whenever Dark mode is active. Dynamic accents are retained.</string>
     <string name="bottom_title_settings">Poster title location</string>
     <string name="bottom_title_settings_des">Put the title under the poster</string>
     <!-- account stuff -->

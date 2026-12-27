@@ -663,7 +663,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         fixSystemBarsPadding(
             view,
             padTop = false,
-            padBottom = isLandscape(),
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
 

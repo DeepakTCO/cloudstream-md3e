@@ -150,7 +150,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                     it,
                     padTop = false,
                     padLeft = isLayout(TV or EMULATOR),
-                    padBottom = isLandscape()
+                    padBottom = true
                 )
             }
         }
@@ -174,7 +174,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
         fixSystemBarsPadding(
             view,
             padTop = false,
-            padBottom = isLandscape(),
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
     }

@@ -7,7 +7,8 @@ import androidx.compose.ui.graphics.Color
 internal actual object DeviceTheme {
     @Composable
     @ReadOnlyComposable
-    actual fun resolveDynamicTheme(): CloudStreamColorScheme = darkScheme()
+    actual fun resolveDynamicTheme(darkMode: Boolean): CloudStreamColorScheme =
+        if (darkMode) darkScheme() else lightScheme()
 
     @Composable
     @ReadOnlyComposable
