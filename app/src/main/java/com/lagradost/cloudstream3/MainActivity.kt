@@ -544,9 +544,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
             bar.clipToOutline = radius > 0f
             bar.elevation = if (floating) preferences.elevation.toPx.toFloat() else 0f
-            bar.itemHorizontalTranslationEnabled = preferences.appearance == 0
+            bar.setItemHorizontalTranslationEnabled(preferences.appearance == 0)
             bar.labelVisibilityMode = labelMode()
-            bar.itemActiveIndicatorEnabled = preferences.appearance != 2
+            bar.setItemActiveIndicatorEnabled(preferences.appearance != 2)
             bar.setItemActiveIndicatorShapeAppearance(indicatorShape())
             bar.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
             bar.itemPaddingTop = preferences.contentPadding.toPx
@@ -595,7 +595,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 rail.layoutParams = railParams
             }
             rail.labelVisibilityMode = labelMode()
-            rail.itemActiveIndicatorEnabled = preferences.appearance != 2
+            rail.setItemActiveIndicatorEnabled(preferences.appearance != 2)
             rail.setItemActiveIndicatorShapeAppearance(indicatorShape())
             rail.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
             rail.itemPaddingTop = preferences.contentPadding.toPx
