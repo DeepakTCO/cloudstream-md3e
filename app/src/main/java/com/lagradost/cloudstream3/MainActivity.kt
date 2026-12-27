@@ -10,6 +10,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.util.AttributeSet
 import android.util.Log
@@ -501,16 +502,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         super.onConfigurationChanged(newConfig)
         updateLocale() // android fucks me by chaining lang when rotating the phone
         updateTheme(this) // Update if system theme
+        applyNavigationSystemBarAppearance()
 
         val navHostFragment =
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
-    /**
-     * Applies navigation presentation preferences only; CloudStream retains all destination,
-     * selection, focus, long-press and back-stack behaviour.
-     */
     /**
      * Updates Asgard's presentation and mirrors its measured geometry into the hidden legacy
      * BottomNavigationView. The legacy menu remains the bridge to CloudStream's existing actions.
@@ -559,12 +557,35 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
             rail.labelVisibilityMode = NavigationRailView.LABEL_VISIBILITY_UNLABELED
             rail.setItemActiveIndicatorEnabled(preferences.appearance != 2)
+            val indicatorRadius = when (preferences.indicatorShape) {
+                1 -> 1000f
+                2 -> 10.toPx.toFloat()
+                3 -> 0f
+                else -> 16.toPx.toFloat()
+            }
+            rail.setItemActiveIndicatorShapeAppearance(
+                ShapeAppearanceModel.builder().setAllCornerSizes(indicatorRadius).build()
+            )
             rail.itemActiveIndicatorMarginHorizontal = preferences.spacing.toPx
             rail.itemPaddingTop = preferences.contentPadding.toPx
             rail.itemPaddingBottom = preferences.contentPadding.toPx
             rail.itemSpacing = preferences.spacing.toPx
-            rail.itemIconTintList = ContextCompat.getColorStateList(this, R.color.item_select_color)
+            rail.itemIconTintList = if (preferences.showIcons) {
+                ContextCompat.getColorStateList(this, R.color.item_select_color)
+            } else {
+                ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            }
             rail.itemTextColor = ContextCompat.getColorStateList(this, R.color.item_select_color)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyNavigationSystemBarAppearance() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
         }
     }
 
@@ -1461,15 +1482,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            @Suppress("DEPRECATION")
-            run {
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-        }
+        applyNavigationSystemBarAppearance()
 
         /** Biometric stuff for users without accounts **/
         val noAccounts = settingsManager.getBoolean(

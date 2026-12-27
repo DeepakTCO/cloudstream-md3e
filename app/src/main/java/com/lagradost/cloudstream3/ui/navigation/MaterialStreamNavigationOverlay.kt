@@ -1,6 +1,6 @@
 package com.lagradost.cloudstream3.ui.navigation
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import android.os.Build
 import android.view.Window
 import androidx.compose.foundation.background
@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
@@ -252,7 +251,7 @@ private fun DockedNavigationBar(
     onHeightChanged: (Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val window = (LocalContext.current as? Activity)?.window
+    val window = LocalActivity.current?.window
     val systemBar = remember(window) { window?.let(::DockedNavigationSystemBar) }
     DisposableEffect(systemBar) {
         onDispose { systemBar?.restore() }
