@@ -1,5 +1,6 @@
 name: Pre-release
 
+# Disabled in this fork: signed release builds require upstream private signing keys.
 on:
   push:
     branches: [ master ]
@@ -17,6 +18,7 @@ permissions:
 
 jobs:
   build:
+    if: false # Disabled: requires recloudstream/secrets keystore and private credentials.
     runs-on: ubuntu-latest
     steps:
     - name: Generate access token
@@ -26,18 +28,14 @@ jobs:
         app_id: ${{ secrets.GH_APP_ID }}
         private_key: ${{ secrets.GH_APP_KEY }}
         repository: "recloudstream/secrets"
-
     - uses: actions/checkout@v6
-
     - name: Set up JDK 17
       uses: actions/setup-java@v5
       with:
         distribution: temurin
         java-version: 17
-
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
-
     - name: Fetch keystore
       id: fetch_keystore
       run: |
@@ -48,12 +46,10 @@ jobs:
         KEY_PWD="$(cat keystore_password.txt)"
         echo "::add-mask::${KEY_PWD}"
         echo "key_pwd=$KEY_PWD" >> $GITHUB_OUTPUT
-
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v5
       with:
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-
     - name: Run Gradle
       run: ./gradlew assemblePrereleaseRelease androidSourcesJar makeJar
       env:
@@ -66,7 +62,6 @@ jobs:
         MDL_API_KEY: ${{ secrets.MDL_API_KEY }}
         MAL_KEY: ${{ secrets.MAL_KEY }}
         ANILIST_KEY: ${{ secrets.ANILIST_KEY }}
-
     - name: Create pre-release
       uses: marvinpinto/action-automatic-releases@latest
       with:
