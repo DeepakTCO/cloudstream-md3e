@@ -747,14 +747,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val reservesBottomNavigationSpace =
             showBottomNavigation && navigationPreferences.placement == 0
 
-        binding?.homeRoot?.setTag(
-            R.id.edge_to_edge_nav_obstruction,
-            when {
-                !showBottomNavigation -> 0
-                reservesBottomNavigationSpace -> -1
-                else -> 0
-            }
-        )
+        val initialDockObstruction = when {
+            !showBottomNavigation -> 0
+            reservesBottomNavigationSpace -> -1
+            else -> 0
+        }
+        binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
+        window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
         binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
 
         binding?.apply {
@@ -1912,13 +1911,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                     placeholder.layoutParams = params
                                 }
                             }
+                            val measuredObstruction = when {
+                                !navigationBarVisible.value -> 0
+                                preferences.placement == 0 -> -1
+                                else -> height + 12.toPx
+                            }
                             binding?.homeRoot?.setTag(
                                 R.id.edge_to_edge_nav_obstruction,
-                                when {
-                                    !navigationBarVisible.value -> 0
-                                    preferences.placement == 0 -> -1
-                                    else -> height + 12.toPx
-                                }
+                                measuredObstruction
+                            )
+                            window.decorView.setTag(
+                                R.id.edge_to_edge_nav_obstruction,
+                                measuredObstruction
                             )
                             binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
                         },

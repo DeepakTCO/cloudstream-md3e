@@ -523,7 +523,10 @@ object UIHelper {
             val insets = windowInsets.getInsets(insetTypes)
             val base = view.basePaddingForInsets()
             val homeRoot = view.rootView.findViewById<View>(R.id.homeRoot)
-            val dockObstruction = homeRoot?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int ?: 0
+            val rootObstruction = homeRoot?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int
+            val activityObstruction = CommonActivity.activity?.window?.decorView
+                ?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int
+            val dockObstruction = rootObstruction ?: activityObstruction ?: 0
             val bottomClearance = when {
                 dockObstruction < 0 -> 0
                 dockObstruction > 0 -> dockObstruction
