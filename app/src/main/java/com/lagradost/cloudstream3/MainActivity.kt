@@ -522,7 +522,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 android.graphics.Color.TRANSPARENT
             )
             placeholder.elevation = 0f
-            placeholder.visibility = if (navigationBarVisible.value) View.INVISIBLE else View.GONE
+            // The invisible legacy view reserves height only for a docked bar. A floating
+            // Asgard bar overlays the page, so its placeholder must not constrain the content.
+            placeholder.visibility =
+                if (navigationBarVisible.value && preferences.placement == 0) {
+                    View.INVISIBLE
+                } else {
+                    View.GONE
+                }
             val params = placeholder.layoutParams
             if (params is ViewGroup.MarginLayoutParams) {
                 params.setMargins(0, 0, 0, 0)
@@ -581,11 +588,30 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     @Suppress("DEPRECATION")
     private fun applyNavigationSystemBarAppearance() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-        }
+        // Draw page content underneath both system bars instead of allowing the theme's
+        // translucent-status flag or system contrast scrims to tint the status-bar area.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        // Match icon contrast to the active app theme (not the device's system theme).
+        val lightTheme = android.util.TypedValue()
+        val hasLightThemeFlag = theme.resolveAttribute(R.attr.isLightTheme, lightTheme, true)
+        val lightSystemBarIcons = if (hasLightThemeFlag) {
+            lightTheme.data != 0
+        } else {
+            val textColor = android.util.TypedValue()
+            theme.resolveAttribute(R.attr.textColor, textColor, true)
+            android.graphics.Color.luminance(textColor.data) < 0.5f
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightSystemBarIcons
+            isAppearanceLightNavigationBars = lightSystemBarIcons
         }
     }
 
@@ -720,10 +746,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val showBottomNavigation = isNavVisible && !isLandscape()
         navigationBarVisible.value = showBottomNavigation
+        val reservesBottomNavigationSpace =
+            showBottomNavigation && CloudStreamNavigationPreferences.read(this).placement == 0
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.visibility = if (showBottomNavigation) View.INVISIBLE else View.GONE
+            navView.visibility =
+                if (reservesBottomNavigationSpace) View.INVISIBLE else View.GONE
             navigationComposeView.isVisible = showBottomNavigation
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
@@ -1373,10 +1402,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         MainAPI.settingsForProvider = settingsForProvider
 
         loadThemes(this)
-        enableEdgeToEdgeCompat()
         setNavigationBarColorCompat(R.attr.primaryGrayBackground)
         updateLocale()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdgeCompat()
         try {
             if (isCastApiAvailable()) {
                 CastContext.getSharedInstance(this) { it.run() }

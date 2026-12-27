@@ -124,6 +124,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
+            padTop = false,
             padBottom = isLandscape(),
             padLeft = !isLayout(PHONE)
         )

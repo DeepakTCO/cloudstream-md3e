@@ -216,7 +216,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     ) {}
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        // Let the detail hero/header draw behind the transparent status bar.
+        fixSystemBarsPadding(view, padTop = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
