@@ -863,7 +863,7 @@
     <string name="navigation_floating_margin">Floating margin</string>
     <string name="navigation_floating_margin_desc">Set the outside margin of the floating navigation bar.</string>
     <string name="navigation_elevation">Elevation</string>
-    <string name="navigation_elevation_desc">Adjust the floating navigation bar's shadow depth.</string>
+    <string name="navigation_elevation_desc">Adjust the floating navigation bar\'s shadow depth.</string>
     <string name="navigation_content_padding">Content padding</string>
     <string name="navigation_content_padding_desc">Adjust the space around navigation icons and labels.</string>
     <string name="navigation_animation_intensity">Animation intensity</string>
