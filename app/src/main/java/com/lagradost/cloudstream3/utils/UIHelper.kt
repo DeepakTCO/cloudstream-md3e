@@ -35,6 +35,8 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.ListAdapter
@@ -443,19 +445,28 @@ object UIHelper {
         }
     }
 
+    private fun View.isVerticalScrollContainer(): Boolean = when (this) {
+        is RecyclerView -> when (val manager = layoutManager) {
+            is LinearLayoutManager -> manager.orientation == RecyclerView.VERTICAL
+            is StaggeredGridLayoutManager -> manager.orientation == RecyclerView.VERTICAL
+            else -> false
+        }
+        is AbsListView, is ScrollView, is NestedScrollView -> true
+        else -> false
+    }
+
     private fun ViewGroup.applyBottomClearanceToChildren(clearance: Int) {
         for (index in 0 until childCount) {
             val child = getChildAt(index)
-            val isScrollable = child is RecyclerView ||
-                child is AbsListView ||
-                child is ScrollView ||
-                child is NestedScrollView
-
-            if (isScrollable) {
-                val base = child.basePaddingForInsets()
-                child.updatePadding(bottom = base[3] + clearance)
-                (child as? ViewGroup)?.clipToPadding = false
-                // Its descendants are card contents, not page-level controls.
+            if (child is RecyclerView || child is AbsListView ||
+                child is ScrollView || child is NestedScrollView
+            ) {
+                if (child.isVerticalScrollContainer()) {
+                    val base = child.basePaddingForInsets()
+                    child.updatePadding(bottom = base[3] + clearance)
+                    (child as? ViewGroup)?.clipToPadding = false
+                }
+                // Never modify individual card/poster descendants inside any scrolling container.
                 continue
             }
 
@@ -465,8 +476,7 @@ object UIHelper {
                     params.gravity != -1 &&
                         (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is ConstraintLayout.LayoutParams ->
-                    params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET ||
-                        params.bottomToTop != ConstraintLayout.LayoutParams.UNSET
+                    params.bottomToBottom != -1 || params.bottomToTop != -1
                 is CoordinatorLayout.LayoutParams ->
                     (params.gravity != Gravity.NO_GRAVITY &&
                         (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM) ||
@@ -526,9 +536,7 @@ object UIHelper {
 
             // Keep lists drawing under the dock while letting their final rows scroll above it.
             // Bottom-anchored actions are lifted clear of the dock/system gesture region.
-            if (view is RecyclerView || view is AbsListView ||
-                view is ScrollView || view is NestedScrollView
-            ) {
+            if (view.isVerticalScrollContainer()) {
                 val original = view.basePaddingForInsets()
                 view.updatePadding(bottom = original[3] + bottomClearance)
                 (view as? ViewGroup)?.clipToPadding = false
