@@ -26,7 +26,7 @@ object NavigationMotion {
             .coerceIn(0, 2)
 
         return when (intensity) {
-            0 -> AnimationSet(0, 0, 0, 0)
+            0 -> AnimationSet(-1, -1, -1, -1)
             2 -> AnimationSet(
                 R.anim.nav_enter_high,
                 R.anim.nav_exit_high,
