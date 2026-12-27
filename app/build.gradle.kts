@@ -210,7 +210,7 @@ android {
 
     packaging {
         jniLibs {
-            // Enables legacy JNI packaging to reduce APK size (similar to builds before minSdk 23).
+            // Enables legacy JNI packaging to reduce APK size.
             // Note: This may increase app startup time slightly.
             useLegacyPackaging = true
         }
