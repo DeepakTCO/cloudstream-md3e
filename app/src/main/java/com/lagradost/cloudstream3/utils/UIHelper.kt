@@ -462,15 +462,18 @@ object UIHelper {
             val params = child.layoutParams
             val bottomAnchored = when (params) {
                 is FrameLayout.LayoutParams ->
-                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
+                    params.gravity != -1 &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is ConstraintLayout.LayoutParams ->
                     params.bottomToBottom != ConstraintLayout.LayoutParams.UNSET ||
                         params.bottomToTop != ConstraintLayout.LayoutParams.UNSET
                 is CoordinatorLayout.LayoutParams ->
-                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM ||
+                    (params.gravity != Gravity.NO_GRAVITY &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM) ||
                         (params.anchorGravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 is android.widget.LinearLayout.LayoutParams ->
-                    (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
+                    params.gravity != -1 &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
                 else -> false
             }
 
