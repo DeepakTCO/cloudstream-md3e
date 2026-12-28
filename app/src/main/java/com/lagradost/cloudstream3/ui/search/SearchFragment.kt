@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.search
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Activity
 import android.content.Intent
 import android.content.DialogInterface
@@ -580,7 +581,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 SEARCH_HISTORY_CLEAR -> {
                     // Show confirmation dialog (from footer button)
                     activity?.let { ctx ->
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
+                        val builder: AlertDialog.Builder = SheetDialogBuilder(ctx)
                         val dialogClickListener =
                             DialogInterface.OnClickListener { _, which ->
                                 when (which) {

@@ -2,6 +2,7 @@
 
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.DialogInterface
@@ -2038,7 +2039,7 @@ class CS3IPlayer : IPlayer {
                         return
                     }
 
-                    val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+                    val builder: AlertDialog.Builder = SheetDialogBuilder(context)
 
                     val dialogClickListener =
                         DialogInterface.OnClickListener { _, which ->

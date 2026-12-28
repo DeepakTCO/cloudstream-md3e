@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.download.queue
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isGone
@@ -48,7 +49,7 @@ class DownloadQueueFragment :
                 }
                 setAppBarNoScrollFlagsOnTV()
                 clearQueueItem?.setOnMenuItemClickListener {
-                        AlertDialog.Builder(context, R.style.AlertDialogCustom)
+                        SheetDialogBuilder(context, R.style.AlertDialogCustom)
                             .setTitle(R.string.cancel_all)
                             .setMessage(R.string.cancel_queue_message)
                             .setPositiveButton(R.string.yes) { _, _ ->

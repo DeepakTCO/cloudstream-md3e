@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.download
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.DialogInterface
 import android.net.Uri
 import androidx.appcompat.app.AlertDialog
@@ -29,7 +30,7 @@ object DownloadButtonSetup {
         when (click.action) {
             DOWNLOAD_ACTION_DELETE_FILE -> {
                 activity?.let { ctx ->
-                    val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
+                    val builder: AlertDialog.Builder = SheetDialogBuilder(ctx)
                     val dialogClickListener =
                         DialogInterface.OnClickListener { _, which ->
                             when (which) {

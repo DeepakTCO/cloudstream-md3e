@@ -1,10 +1,10 @@
 package com.lagradost.cloudstream3.ui.settings.logcat
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,8 +76,7 @@ fun LogcatDialog(dismiss: () -> Unit) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.background,
+    SheetAlertDialog(
         onDismissRequest = dismiss,
         title = {
             Text(text = stringResource(R.string.log_cat))

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.player.source_priority
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Dialog
 import android.content.Context
 import android.view.LayoutInflater
@@ -92,7 +93,7 @@ class SourcePriorityDialog(
             }
 
             helpBtt.setOnClickListener {
-                AlertDialog.Builder(context, R.style.AlertDialogCustom).apply {
+                SheetDialogBuilder(context, R.style.AlertDialogCustom).apply {
                     setMessage(R.string.quality_profile_help)
                 }.show()
             }

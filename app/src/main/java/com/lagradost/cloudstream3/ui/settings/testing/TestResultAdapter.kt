@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.testing
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.AlertDialog
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -100,7 +101,7 @@ class TestResultAdapter() :
 
         logButton.setOnClickListener {
             val builder: AlertDialog.Builder =
-                AlertDialog.Builder(it.context, R.style.AlertDialogCustom)
+                SheetDialogBuilder(it.context, R.style.AlertDialogCustom)
             builder.setMessage(fullLog)
                 .setTitle(R.string.test_log)
                 // Ok button just closes the dialog

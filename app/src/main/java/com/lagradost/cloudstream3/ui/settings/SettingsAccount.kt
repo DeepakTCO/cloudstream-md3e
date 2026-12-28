@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
@@ -85,7 +86,7 @@ class SettingsAccount : BasePreferenceFragmentCompat(), BiometricCallback {
             val binding: AccountManagmentBinding =
                 AccountManagmentBinding.inflate(activity.layoutInflater, null, false)
             val builder =
-                AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                SheetDialogBuilder(activity, R.style.AlertDialogCustom)
                     .setView(binding.root)
             val dialog = builder.show()
 
@@ -127,7 +128,7 @@ class SettingsAccount : BasePreferenceFragmentCompat(), BiometricCallback {
                 AccountSwitchBinding.inflate(activity.layoutInflater, null, false)
 
             val builder =
-                AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                SheetDialogBuilder(activity, R.style.AlertDialogCustom)
                     .setView(binding.root)
             val dialog = builder.show()
 
@@ -158,7 +159,7 @@ class SettingsAccount : BasePreferenceFragmentCompat(), BiometricCallback {
                 DeviceAuthBinding.inflate(activity.layoutInflater, null, false)
 
             val builder =
-                AlertDialog.Builder(activity)
+                SheetDialogBuilder(activity)
                     .setView(binding.root)
 
             builder.apply {
@@ -277,7 +278,7 @@ class SettingsAccount : BasePreferenceFragmentCompat(), BiometricCallback {
             val binding: AddAccountInputBinding =
                 AddAccountInputBinding.inflate(activity.layoutInflater, null, false)
             val builder =
-                AlertDialog.Builder(activity, R.style.AlertDialogCustom)
+                SheetDialogBuilder(activity, R.style.AlertDialogCustom)
                     .setView(binding.root)
             val dialog = builder.show()
             val req =

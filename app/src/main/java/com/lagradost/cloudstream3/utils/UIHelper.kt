@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import android.content.ContextWrapper
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -731,8 +733,22 @@ object UIHelper {
             true
         }
 
-        popup.show()
+        showAsSheet(popup, onMenuItemClick)
         return popup
+    }
+
+    private fun View.showAsSheet(popup: PopupMenu, onMenuItemClick: MenuItem.() -> Unit) {
+        var owner = context
+        while (owner is ContextWrapper && owner !is Activity) owner = owner.baseContext
+        val activity = owner as? Activity ?: CommonActivity.activity
+        if (activity == null || isLayout(TV)) {
+            popup.show()
+            return
+        }
+        val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
+        activity.showBottomDialog(
+            items.map { it.title.toString() }, -1, "", false, {}
+        ) { items[it].onMenuItemClick() }
     }
 
     /**id, string */
@@ -761,7 +777,7 @@ object UIHelper {
             true
         }
 
-        popup.show()
+        showAsSheet(popup, onMenuItemClick)
         return popup
     }
 }

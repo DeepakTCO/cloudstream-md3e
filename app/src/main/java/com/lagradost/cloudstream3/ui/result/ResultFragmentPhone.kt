@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
@@ -868,7 +869,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             episodeRange
                         ).asString(view.context)
 
-                        AlertDialog.Builder(view.context, R.style.AlertDialogCustom)
+                        SheetDialogBuilder(view.context, R.style.AlertDialogCustom)
                             .setTitle(R.string.download_all)
                             .setMessage(rangeMessage)
                             .setPositiveButton(R.string.yes) { _, _ ->

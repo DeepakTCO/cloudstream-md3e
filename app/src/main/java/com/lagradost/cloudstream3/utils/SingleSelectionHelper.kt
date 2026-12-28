@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import android.view.ViewOutlineProvider
+import android.graphics.Outline
 import android.app.Activity
 import android.app.Dialog
 import android.text.Spanned
@@ -60,7 +64,7 @@ object SingleSelectionHelper {
         // This was temporarily removed until better UI is made
         /*if (isLayout(TV or EMULATOR)) {
             val binding = OptionsPopupTvBinding.inflate(layoutInflater)
-            val dialog = AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            val dialog = SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
                 .create()
 
@@ -135,6 +139,13 @@ object SingleSelectionHelper {
         arrayAdapter.addAll(items)
 
         listView.adapter = arrayAdapter
+        // Round the outer corners of the group, like Material 3 Expressive lists.
+        listView.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 24.toPx.toFloat())
+            }
+        }
+        listView.clipToOutline = true
         if (isMultiSelect) {
             listView.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
         } else {
@@ -236,7 +247,7 @@ object SingleSelectionHelper {
             LayoutInflater.from(this)
         )
         val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
 
         val dialog = builder.create()
@@ -268,7 +279,7 @@ object SingleSelectionHelper {
             LayoutInflater.from(this)
         )
         val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
 
         val dialog = builder.create()

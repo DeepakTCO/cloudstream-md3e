@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.expandTall
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -1032,15 +1034,15 @@ class GeneratorPlayer : FullScreenPlayer() {
                 player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
                 val currentSubtitles = sortSubs(viewModel.state.subtitles)
 
-                val sourceDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val sourceDialog = BottomSheetDialog(ctx)
                 val binding =
                     PlayerSelectSourceAndSubsBinding.inflate(LayoutInflater.from(ctx), null, false)
                 sourceDialog.setContentView(binding.root)
 
-                fixSystemBarsPadding(binding.root)
                 selectSourceDialog = sourceDialog
 
                 sourceDialog.show()
+                sourceDialog.expandTall()
                 val providerList = binding.sortProviders
                 val subtitleList = binding.sortSubtitles
                 val subtitleOptionList = binding.sortSubtitlesOptions
@@ -1435,12 +1437,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val currentAudioTracks = tracks.allAudioTracks
                 val binding: PlayerSelectTracksBinding =
                     PlayerSelectTracksBinding.inflate(LayoutInflater.from(ctx), null, false)
-                val trackDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val trackDialog = BottomSheetDialog(ctx)
                 this.selectTrackDialog = trackDialog
                 trackDialog.setContentView(binding.root)
                 trackDialog.show()
-
-                fixSystemBarsPadding(binding.root)
+                trackDialog.expandTall()
 
                 // selectTracksDialog = tracksDialog
 

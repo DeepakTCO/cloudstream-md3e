@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import com.mihon.presentation.settings.LocalBottomObstruction
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
@@ -41,7 +42,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -882,8 +882,7 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 confirmButton(Modifier)
@@ -956,8 +955,7 @@ object ExtensionsScreen : Screen {
                 }
             }
 
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.background,
+            SheetAlertDialog(
                 onDismissRequest = {
                     extendedDialog = false
                 },
@@ -1367,8 +1365,7 @@ object ExtensionsScreen : Screen {
         }
         val finished = dialog.progress >= dialog.total
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = {
                 onAction(CancelPluginsUpdate)
             },
@@ -1421,8 +1418,7 @@ object ExtensionsScreen : Screen {
 
         val nextFocusRequester = remember { FocusRequester() }
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = {
                 onAction(SetRepositoryDialog(null))
             },
@@ -1558,7 +1554,6 @@ object ExtensionsScreen : Screen {
         val scope = rememberCoroutineScope()
 
         ExtendedFloatingActionButton(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onBackground,
             elevation = FloatingActionButtonDefaults.elevation(
                 defaultElevation = 0.dp,

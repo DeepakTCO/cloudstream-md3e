@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream4.compose
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -53,8 +57,7 @@ fun ActionDialog(
     dismiss: () -> Unit,
     confirm: () -> Unit
 ) {
-    AlertDialog(
-        containerColor = MaterialTheme.colorScheme.background,
+    SheetAlertDialog(
         onDismissRequest = dismiss,
         title = {
             if (icon == null) {
@@ -142,18 +145,13 @@ fun <T> SingleSelectDialog(
     val selectedPainter = painterResource(Res.drawable.check)
     val (dismissFocus, confirmFocus) = remember { FocusRequester.createRefs() }
 
-    AlertDialog(
-        properties = properties,
-        tonalElevation = tonalElevation,
+    SheetAlertDialog(
         modifier = modifier,
         icon = icon,
-        shape = shape,
-        iconContentColor = iconContentColor,
-        containerColor = containerColor,
         onDismissRequest = dismiss,
         title = title?.let { { Text(text = it) } },
         text = {
-            LazyColumn {
+            LazyColumn(modifier = Modifier.clip(RoundedCornerShape(24.dp))) {
                 entries.forEach { (key, value) ->
                     item(key = key) {
                         val isSelected = selected == key
@@ -222,18 +220,13 @@ fun <T> SinglePairSelectDialog(
 ) {
     val selected = remember { mutableStateOf(selectedKey) }
 
-    AlertDialog(
-        properties = properties,
-        tonalElevation = tonalElevation,
+    SheetAlertDialog(
         modifier = modifier,
         icon = icon,
-        shape = shape,
-        iconContentColor = iconContentColor,
-        containerColor = containerColor,
         onDismissRequest = dismiss,
         title = title?.let { { Text(text = it) } },
         text = {
-            LazyColumn {
+            LazyColumn(modifier = Modifier.clip(RoundedCornerShape(24.dp))) {
                 entries.forEach { (keyPair, value) ->
                     item(key = keyPair) {
                         val (a, b) = keyPair
@@ -295,37 +288,31 @@ fun <T> SingleSelectionItem(
     selectedPainter: Painter,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .rounded()
-            .clickable(
-                onClick = onClick,
-            ),
+            .padding(vertical = 1.dp)
+            .clip(RoundedCornerShape(if (isSelected) 32.dp else 6.dp))
+            .background(if (isSelected) colors.primaryContainer else colors.surfaceContainerHighest)
+            .clickable(onClick = onClick)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        iconProvider?.invoke(key, text)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+        )
         if (isSelected) {
             Icon(
                 painter = selectedPainter,
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onBackground
-            )
-            iconProvider?.invoke(key, text)
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(15.dp)
-            )
-        } else {
-            Spacer(modifier = Modifier.size(24.dp))
-            iconProvider?.invoke(key, text)
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(15.dp)
+                tint = colors.onPrimaryContainer
             )
         }
     }
@@ -361,14 +348,9 @@ fun <T> MultiSelectDialog(
     val selectedPainter = painterResource(Res.drawable.check)
     val (dismissFocus, confirmFocus) = remember { FocusRequester.createRefs() }
 
-    AlertDialog(
-        properties = properties,
-        tonalElevation = tonalElevation,
+    SheetAlertDialog(
         modifier = modifier,
         icon = icon,
-        shape = shape,
-        iconContentColor = iconContentColor,
-        containerColor = containerColor,
         onDismissRequest = {
             if (confirmText == null) {
                 confirm(selected.toSet())
@@ -378,7 +360,7 @@ fun <T> MultiSelectDialog(
         },
         title = title?.let { { Text(text = it) } },
         text = {
-            LazyColumn {
+            LazyColumn(modifier = Modifier.clip(RoundedCornerShape(24.dp))) {
                 entries.forEach { (key, value) ->
                     item(key = key) {
                         val isSelected = selected.contains(key)

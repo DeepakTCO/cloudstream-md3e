@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.account
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
@@ -55,7 +56,7 @@ object AccountHelper {
         accountDeleteCallback: (DataStoreHelper.Account) -> Unit
     ) {
         val binding = AccountEditDialogBinding.inflate(LayoutInflater.from(context), null, false)
-        val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
+        val builder = SheetDialogBuilder(context, R.style.AlertDialogCustom)
             .setView(binding.root)
 
         var currentEditAccount = account
@@ -91,7 +92,7 @@ object AccountHelper {
             }
 
             try {
-                AlertDialog.Builder(context).setTitle(R.string.delete).setMessage(
+                SheetDialogBuilder(context).setTitle(R.string.delete).setMessage(
                     context.getString(R.string.delete_message).format(
                         currentEditAccount.name
                     )
@@ -177,7 +178,7 @@ object AccountHelper {
         canSetPin = true
 
         binding.editProfilePhotoButtonHolder.setOnClickListener {
-            val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
+            val builder = SheetDialogBuilder(context, R.style.AlertDialogCustom)
             val sheetBinding = BottomInputDialogBinding.inflate(LayoutInflater.from(context))
             builder.setView(sheetBinding.root)
             val dialog = builder.create()
@@ -257,7 +258,7 @@ object AccountHelper {
 
         var isPinValid = false
 
-        val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
+        val builder = SheetDialogBuilder(context, R.style.AlertDialogCustom)
             .setView(binding.root)
             .setTitle(titleRes)
             .setNegativeButton(R.string.cancel) { _, _ ->

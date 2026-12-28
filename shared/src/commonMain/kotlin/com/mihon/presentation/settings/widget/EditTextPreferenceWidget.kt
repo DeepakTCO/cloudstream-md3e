@@ -1,7 +1,7 @@
 package com.mihon.presentation.settings.widget
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,7 +49,7 @@ fun EditTextPreferenceWidget(
         var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
             mutableStateOf(TextFieldValue(value))
         }
-        AlertDialog(
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },
             text = {

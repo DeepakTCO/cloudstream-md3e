@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -40,7 +41,7 @@ object BatteryOptimizationChecker {
     fun Context.showBatteryOptimizationDialog() {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
         try {
-            AlertDialog.Builder(this)
+            SheetDialogBuilder(this)
                 .setTitle(R.string.battery_dialog_title)
                 .setIcon(R.drawable.ic_battery)
                 .setMessage(R.string.battery_dialog_message)

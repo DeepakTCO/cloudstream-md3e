@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import com.lagradost.cloudstream3.utils.DockClearance
 import com.lagradost.cloudstream4.compose.DockInsets
 import android.animation.ValueAnimator
@@ -913,7 +914,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val dialogView = layoutInflater.inflate(R.layout.confirm_exit_dialog, null)
         val dontShowAgainCheck: CheckBox = dialogView.findViewById(R.id.checkboxDontShowAgain)
-        val builder: AlertDialog.Builder = AlertDialog.Builder(this)
+        val builder: AlertDialog.Builder = SheetDialogBuilder(this)
         builder.setView(dialogView)
             .setTitle(R.string.confirm_exit_dialog)
             .setNegativeButton(R.string.no) { _, _ -> /*NO-OP*/ }
@@ -1621,12 +1622,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
             }
         } else {
-            val builder: AlertDialog.Builder = AlertDialog.Builder(this)
+            val builder: AlertDialog.Builder = SheetDialogBuilder(this)
             builder.setTitle(R.string.safe_mode_title)
             builder.setMessage(R.string.safe_mode_description)
             builder.apply {
                 setPositiveButton(R.string.safe_mode_crash_info) { _, _ ->
-                    val tbBuilder: AlertDialog.Builder = AlertDialog.Builder(context)
+                    val tbBuilder: AlertDialog.Builder = SheetDialogBuilder(context)
                     tbBuilder.setTitle(R.string.safe_mode_title)
                     tbBuilder.setMessage(lastError)
                     tbBuilder.show()
@@ -1826,7 +1827,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             resultviewPreviewDescription.setOnClickListener { view ->
                                 view.context?.let { ctx ->
                                     val builder: AlertDialog.Builder =
-                                        AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
+                                        SheetDialogBuilder(ctx, R.style.AlertDialogCustom)
                                     builder.setMessage(d.plotText.asString(ctx).html())
                                         .setTitle(d.plotHeaderText.asString(ctx))
                                         .show()

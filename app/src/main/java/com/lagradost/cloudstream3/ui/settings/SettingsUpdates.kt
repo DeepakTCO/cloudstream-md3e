@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -142,7 +143,7 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
         }
 
         getPref(R.string.show_logcat_key)?.setOnPreferenceClickListener { pref ->
-            val builder = AlertDialog.Builder(pref.context, R.style.AlertDialogCustom)
+            val builder = SheetDialogBuilder(pref.context, R.style.AlertDialogCustom)
 
             val binding = LogcatBinding.inflate(layoutInflater, null, false)
             builder.setView(binding.root)

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.Context
 import android.os.Bundle
 import android.os.Parcelable
@@ -169,7 +170,7 @@ class HomeParentItemAdapterPreview(
                 try {
                     val context = v.context ?: return@ResumeItemAdapter
                     val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(context)
+                        SheetDialogBuilder(context)
                     // Copy pasted from https://github.com/recloudstream/cloudstream/pull/1658/files
                     builder.apply {
                         setTitle(R.string.clear_history)

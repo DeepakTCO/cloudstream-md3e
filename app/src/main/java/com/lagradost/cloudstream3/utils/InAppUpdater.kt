@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -279,7 +280,7 @@ object InAppUpdater {
                     packageManager.getPackageInfo(it, 0)
                 }
 
-                val builder = AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                val builder = SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 builder.setTitle(
                     getString(R.string.new_update_format).format(
                         currentVersion?.versionName, update.updateVersion

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.account
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -325,8 +325,7 @@ object AccountScreen {
         }
 
         val isTv = isLayout(TV)
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             confirmButton = {
                 if (exists) {
                     WhiteButton(text = stringResource(R.string.delete)) {
@@ -563,8 +562,7 @@ object AccountScreen {
 
     @Composable
     fun EnterPinDialog(expected: String, onDismissRequest: (() -> Unit), onCorrect: (() -> Unit)) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {},
             dismissButton = {
@@ -604,8 +602,7 @@ object AccountScreen {
     @Composable
     fun SetPinDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
         var inputText by remember { mutableStateOf("") }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 if (inputText.length == 4) {
@@ -650,8 +647,7 @@ object AccountScreen {
     @Composable
     fun SetUrlDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
         var inputText by remember { mutableStateOf("") }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 WhiteButton(
@@ -684,9 +680,8 @@ object AccountScreen {
         onDismissRequest: (() -> Unit),
         onSet: ((Int) -> Unit)
     ) {
-        AlertDialog(
+        SheetAlertDialog(
             properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = onDismissRequest,
             confirmButton = { },
             dismissButton = {

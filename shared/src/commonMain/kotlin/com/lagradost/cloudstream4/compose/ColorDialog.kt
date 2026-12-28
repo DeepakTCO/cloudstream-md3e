@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.compose
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,9 +92,8 @@ fun ColorDialog(
     val renderedColor = selectedColor.toColor().copy(alpha = alpha)
     var colorWheel by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    SheetAlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        containerColor = MaterialTheme.colorScheme.background,
         onDismissRequest = dismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -705,7 +706,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         //    builder.show()
         //} else {
         val builder =
-            AlertDialog.Builder(act, R.style.AlertDialogCustom)
+            SheetDialogBuilder(act, R.style.AlertDialogCustom)
                 .setView(binding.root)
         builder.setOnDismissListener(dismiss)
         val dialog = builder.create()
@@ -935,7 +936,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
         // ── Dialog lifecycle ───────────────────────────────────────────────
-        val dialog = AlertDialog.Builder(act, R.style.AlertDialogCustom)
+        val dialog = SheetDialogBuilder(act, R.style.AlertDialogCustom)
             .setView(binding.root)
             .setOnDismissListener {
                 activity?.hideSystemUI()

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -181,7 +182,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (deleteCallback != null) {
                 binding.homeExpandedDelete.setOnClickListener {
                     try {
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+                        val builder: AlertDialog.Builder = SheetDialogBuilder(context)
                         val dialogClickListener =
                             DialogInterface.OnClickListener { _, which ->
                                 when (which) {
@@ -386,7 +387,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
-            //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
+            //val builder: AlertDialog.Builder = SheetDialogBuilder(this)
             //builder.setView(R.layout.home_select_mainpage)
             val builder =
                 BottomSheetDialog(this)
