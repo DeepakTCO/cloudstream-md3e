@@ -1,7 +1,7 @@
 package com.lagradost.cloudstream3.ui.settings.testing
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
