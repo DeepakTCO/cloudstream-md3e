@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
-import com.lagradost.cloudstream3.utils.expandTall
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -402,7 +401,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             builder.setContentView(binding.root)
             builder.show()
-            builder.expandTall()
             builder.let { dialog ->
                 val isMultiLang = getApiProviderLangSettings().let { set ->
                     set.size > 1 || set.contains(AllLanguagesName)

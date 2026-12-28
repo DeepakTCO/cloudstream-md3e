@@ -1,6 +1,9 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import android.view.ViewOutlineProvider
+import android.graphics.Outline
 import android.app.Activity
 import android.app.Dialog
 import android.text.Spanned
@@ -136,6 +139,13 @@ object SingleSelectionHelper {
         arrayAdapter.addAll(items)
 
         listView.adapter = arrayAdapter
+        // Round the outer corners of the group, like Material 3 Expressive lists.
+        listView.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 24.toPx.toFloat())
+            }
+        }
+        listView.clipToOutline = true
         if (isMultiSelect) {
             listView.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
         } else {
