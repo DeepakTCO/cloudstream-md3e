@@ -3,10 +3,14 @@ package com.lagradost.cloudstream3.utils
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Outline
 import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.WindowInsets
+import android.widget.ListView
 import android.view.Window
 import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
@@ -21,6 +25,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 /** An [AlertDialog] presented as a card sliding up from the bottom. TV keeps centred dialogs. */
 class SheetDialogBuilder : AlertDialog.Builder {
@@ -32,6 +37,11 @@ class SheetDialogBuilder : AlertDialog.Builder {
         if (isLayout(TV)) return dialog
         val window = dialog.window ?: return dialog
         window.setGravity(Gravity.BOTTOM)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                fitInsetsTypes = WindowInsets.Type.statusBars()
+            }
+        }
         window.setWindowAnimations(com.google.android.material.R.style.Animation_Design_BottomSheetDialog)
         window.setBackgroundDrawableResource(R.drawable.rounded_dialog)
         val content = window.decorView.findViewById<View>(android.R.id.content) ?: window.decorView
@@ -55,7 +65,6 @@ private fun configureSheetWindow(
     context: Context,
     window: Window,
     insetTarget: View,
-    baseSheetHeightPx: Int? = null,
 ) {
     val bottomSheet = window.decorView.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
     val shapeColor = (bottomSheet?.background as? MaterialShapeDrawable)?.fillColor?.defaultColor
@@ -72,14 +81,6 @@ private fun configureSheetWindow(
         attributes.recycle()
     }
     val surfaceColor = shapeColor ?: tintColor ?: themeColor
-
-    // Preserve BottomSheetBehavior's listener on the sheet container itself.
-    val sheetView = window.decorView.findViewById<View>(
-        com.google.android.material.R.id.design_bottom_sheet
-    )
-    val contentInsetTarget =
-        if (sheetView is ViewGroup && sheetView.childCount > 0) sheetView.getChildAt(0)
-        else insetTarget
 
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -99,51 +100,98 @@ private fun configureSheetWindow(
     updateNavigationBar()
     window.decorView.post { updateNavigationBar() }
 
-    val left = contentInsetTarget.paddingLeft
-    val top = contentInsetTarget.paddingTop
-    val right = contentInsetTarget.paddingRight
-    val bottom = contentInsetTarget.paddingBottom
-    ViewCompat.setOnApplyWindowInsetsListener(contentInsetTarget) { view, insets ->
+    val left = insetTarget.paddingLeft
+    val top = insetTarget.paddingTop
+    val right = insetTarget.paddingRight
+    val bottom = insetTarget.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { view, insets ->
         val navigationBottom =
             insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        if (baseSheetHeightPx != null) {
-            val params = sheetView?.layoutParams
-            val expectedHeight = baseSheetHeightPx + navigationBottom
-            if (params != null && params.height != expectedHeight) {
-                params.height = expectedHeight
-                sheetView.layoutParams = params
-            }
-        }
         view.setPadding(left, top, right, maxOf(bottom, navigationBottom))
         insets
     }
-    ViewCompat.requestApplyInsets(contentInsetTarget)
+    ViewCompat.requestApplyInsets(insetTarget)
 }
 
-/** Apply sheet-colored system navigation and safe content insets without forcing a tall layout. */
+/**
+ * The sheet theme already draws the sheet underneath a transparent navigation bar and pads it.
+ * This keeps the bar icons readable and the content centred when a cutout is on one side only.
+ */
+@Suppress("DEPRECATION")
 fun BottomSheetDialog.applySheetNavigationBarInsets() {
-    val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
-    window?.let { configureSheetWindow(context, it, sheet) }
+    val sheet = findViewById<ViewGroup>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+    val window = window ?: return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+    val attributes = context.obtainStyledAttributes(intArrayOf(R.attr.primaryBlackBackground))
+    val surfaceColor = try {
+        attributes.getColor(0, Color.BLACK)
+    } finally {
+        attributes.recycle()
+    }
+    window.decorView.post {
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars =
+            ColorUtils.calculateLuminance(surfaceColor) > 0.5
+    }
+
+    val content = sheet.getChildAt(0) ?: return
+    val left = content.paddingLeft
+    val top = content.paddingTop
+    val right = content.paddingRight
+    val bottom = content.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+        val sides = insets.getInsets(
+            WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val side = maxOf(sides.left, sides.right)
+        view.setPadding(left + side, top, right + side, bottom)
+        insets
+    }
+    ViewCompat.requestApplyInsets(content)
 }
 
 /** Opens the sheet fully at [fraction] of the screen height, for popups with their own lists. */
 fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
     val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+    applySheetNavigationBarInsets()
     val metrics = context.resources.displayMetrics
-    val baseHeight = (metrics.heightPixels * fraction).toInt()
-    window?.let { configureSheetWindow(context, it, sheet, baseHeight) }
-    val navigationBottom = ViewCompat.getRootWindowInsets(sheet)
-        ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-    // The app window can stop above the gesture area; extend the sheet surface underneath it.
-    sheet.layoutParams = sheet.layoutParams.apply { height = baseHeight + navigationBottom }
+    sheet.layoutParams = sheet.layoutParams.apply { height = (metrics.heightPixels * fraction).toInt() }
     behavior.maxWidth = metrics.widthPixels
     behavior.skipCollapsed = true
     behavior.state = BottomSheetBehavior.STATE_EXPANDED
 
-    // Lets lists scroll without dragging the sheet closed.
-    fun enableNestedScrolling(view: View) {
-        if (view is android.widget.AbsListView) view.isNestedScrollingEnabled = true
-        if (view is ViewGroup) for (i in 0 until view.childCount) enableNestedScrolling(view.getChildAt(i))
+    // Lets lists scroll without dragging the sheet closed, and rounds each group of options.
+    fun prepareLists(view: View) {
+        if (view is ListView) {
+            view.isNestedScrollingEnabled = true
+            view.roundAsGroup()
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) prepareLists(view.getChildAt(i))
     }
-    enableNestedScrolling(sheet)
+    prepareLists(sheet)
+}
+
+/** Rounds the outer corners of the visible options, like Material 3 Expressive lists. */
+fun ListView.roundAsGroup() {
+    outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            val first = getChildAt(0)
+            val last = getChildAt(childCount - 1)
+            val top = if (first != null && firstVisiblePosition == 0) maxOf(0, first.top) else 0
+            val bottom =
+                if (last != null && lastVisiblePosition == count - 1) minOf(height, last.bottom)
+                else height
+            outline.setRoundRect(0, top, width, bottom, 24.toPx.toFloat())
+        }
+    }
+    clipToOutline = true
+    viewTreeObserver.addOnPreDrawListener {
+        invalidateOutline()
+        true
+    }
 }

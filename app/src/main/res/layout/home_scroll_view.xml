@@ -1,40 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:background="?attr/primaryGrayBackground"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/home_scroll_preview"
+    <androidx.cardview.widget.CardView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        tools:src="@drawable/example_poster" />
+        android:layout_marginHorizontal="12dp"
+        app:cardBackgroundColor="?attr/primaryGrayBackground"
+        app:cardCornerRadius="28dp"
+        app:cardElevation="0dp">
 
-    <View
-        android:id="@+id/title_shadow_top"
-        android:layout_width="match_parent"
-        android:layout_height="150dp"
-        android:layout_gravity="top"
-        android:alpha="1"
-        android:background="@drawable/background_shadow"
-        android:rotation="180"
-        android:visibility="visible" />
+        <ImageView
+            android:id="@+id/home_scroll_preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            tools:src="@drawable/example_poster" />
+    </androidx.cardview.widget.CardView>
 
-    <View
-        android:id="@+id/title_shadow"
-        android:layout_width="match_parent"
-        android:layout_height="300dp"
-        android:layout_gravity="bottom"
-        android:background="@drawable/background_shadow" />
-
+    <!-- Not shown: the banner is artwork only. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal|bottom"
-        android:layout_marginBottom="100dp"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:visibility="gone">
 
         <ImageView
             android:id="@+id/home_preview_logo"
@@ -79,5 +72,4 @@
             android:textSize="14sp"
             tools:text="Hello • World • Tags" />
     </LinearLayout>
-
 </FrameLayout>

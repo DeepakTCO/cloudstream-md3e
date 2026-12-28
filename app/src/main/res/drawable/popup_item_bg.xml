@@ -3,7 +3,7 @@
     <item android:state_activated="true">
         <inset android:insetTop="1dp" android:insetBottom="1dp">
             <shape android:shape="rectangle">
-                <solid android:color="@color/popup_item_selected" />
+                <solid android:color="?attr/popupItemSelectedColor" />
                 <corners android:radius="32dp" />
             </shape>
         </inset>
@@ -11,8 +11,8 @@
     <item>
         <inset android:insetTop="1dp" android:insetBottom="1dp">
             <shape android:shape="rectangle">
-                <solid android:color="?attr/boxItemBackground" />
-                <corners android:radius="20dp" />
+                <solid android:color="?attr/popupItemColor" />
+                <corners android:radius="6dp" />
             </shape>
         </inset>
     </item>

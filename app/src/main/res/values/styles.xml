@@ -61,6 +61,9 @@
         <item name="iconGrayBackground">@color/iconGrayBackground</item>
         <item name="boxItemBackground">@color/boxItemBackground</item>
         <item name="iconColor">@color/iconColor</item>
+        <item name="popupItemColor">@color/popup_item_dark</item>
+        <item name="popupItemSelectedColor">@color/popup_item_selected</item>
+        <item name="popupItemOnSelected">?attr/textColor</item>
         <item name="white">@color/white</item>
         <item name="black">@color/black</item>
         <item name="account_unselected_stroke">@color/grayTextColor</item>
@@ -178,6 +181,9 @@
     </style>
 
     <style name="LightMode">
+        <item name="popupItemColor">#E6E0E9</item>
+        <item name="popupItemSelectedColor">#EADDFF</item>
+        <item name="popupItemOnSelected">#21005D</item>
         <item name="primaryGrayBackground">@color/lightPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/lightBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/lightGrayBackground</item>
@@ -219,6 +225,9 @@
     </style>
 
     <style name="LavenderMode">
+        <item name="popupItemColor">#E6E0E9</item>
+        <item name="popupItemSelectedColor">#EADDFF</item>
+        <item name="popupItemOnSelected">#21005D</item>
         <item name="primaryGrayBackground">@color/LavenderPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/LavenderBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/LavenderGrayBackground</item>
@@ -481,11 +490,23 @@
         <item name="closeIcon">@drawable/ic_baseline_close_24</item>
     </style>
 
+    <style name="SettingsTitle" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <style name="AppBottomSheetDialogTheme">
-        <item name="android:windowIsFloating">true</item>
+        <!-- Not floating, so the sheet reaches the bottom edge under a transparent navigation bar. -->
+        <item name="android:windowIsFloating">false</item>
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
         <!-- To remove the background dim of bottom sheets use android:backgroundDimEnabled -->
         <!-- <item name="android:backgroundDimEnabled">false</item> -->
-        <item name="android:navigationBarColor">?attr/boxItemBackground</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowCloseOnTouchOutside">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@style/Animation.Design.BottomSheetDialog</item>
@@ -501,6 +522,7 @@
         <item name="backgroundTint">?attr/primaryBlackBackground</item>
         <item name="android:background">@drawable/rounded_dialog</item>
         <item name="behavior_peekHeight">512dp</item>
+        <item name="paddingBottomSystemWindowInsets">true</item>
     </style>
 
     <style name="PreferenceTheme" parent="@style/AppTheme" />

@@ -11,5 +11,7 @@
     android:paddingTop="12dp"
     android:paddingEnd="20dp"
     android:paddingBottom="12dp"
-    android:textColor="?attr/textColor"
+    android:textColor="@color/popup_item_text"
+    android:textStyle="normal"
+    android:drawableEnd="@drawable/popup_item_check"
     tools:text="hello" />

@@ -11,11 +11,12 @@
         android:id="@+id/text1"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        style="@style/CheckLabel"
+        style="@style/NoCheckLabel"
+        android:textStyle="normal"
         android:layout_gravity="center"
         android:paddingStart="20dp"
-        android:paddingEnd="64dp"
-        android:textColor="?attr/textColor"
+        android:paddingEnd="108dp"
+        android:textColor="@color/popup_item_text"
         android:foreground="@null"
         tools:text="hello" />
     <LinearLayout
@@ -34,6 +35,15 @@
             android:visibility="gone"
             tools:visibility="visible"
             android:contentDescription="@string/title_settings" />
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginHorizontal="8dp"
+            android:duplicateParentState="true"
+            android:src="@drawable/popup_item_check"
+            android:importantForAccessibility="no" />
 
         <ImageView
             android:id="@+id/pinicon"

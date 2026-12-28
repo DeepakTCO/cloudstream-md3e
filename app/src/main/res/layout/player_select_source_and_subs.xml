@@ -30,7 +30,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:focusable="true"
-                android:background="@drawable/popup_item_bg"
                 android:foreground="@drawable/popup_item_ripple"
                 android:clipToOutline="true"
                 android:gravity="center_vertical"
@@ -163,6 +162,7 @@
 
                 <ListView
                     android:id="@+id/sort_subtitles_options"
+                    android:layout_marginStart="12dp"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
@@ -184,11 +184,9 @@
     <LinearLayout
         android:id="@+id/apply_btt_holder"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
+        android:layout_height="wrap_content"
+        android:layout_margin="16dp"
         android:layout_gravity="bottom"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
         android:gravity="center_vertical|end"
         android:orientation="horizontal">
 

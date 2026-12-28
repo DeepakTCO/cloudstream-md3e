@@ -18,13 +18,14 @@
             android:id="@+id/settings_toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/primaryGrayBackground"
+            android:background="?attr/primaryBlackBackground"
             android:paddingTop="@dimen/navbar_height"
             app:layout_scrollFlags="scroll|enterAlways"
             app:menu="@menu/repository"
             app:navigationIconTint="?attr/iconColor"
             app:titleTextColor="?attr/textColor"
-            tools:title="Overlord" />
+            tools:title="Overlord"
+            app:titleTextAppearance="@style/SettingsTitle" />
 
         <FrameLayout
             android:layout_width="match_parent"

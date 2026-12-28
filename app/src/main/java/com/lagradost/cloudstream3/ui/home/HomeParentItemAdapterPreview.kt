@@ -13,6 +13,10 @@ import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
@@ -341,7 +345,32 @@ class HomeParentItemAdapterPreview(
 
         private val homeNonePadding: View = itemView.findViewById(R.id.home_none_padding)
 
+        private fun updateDots() {
+            itemView.findViewById<PageDotsView>(R.id.home_preview_dots)
+                ?.setPage(previewViewpager.currentItem, previewAdapter.itemCount)
+        }
+
+        /** Phone only: a 2:3 poster card below the search bar, with the page dots under it. */
+        private fun sizeBanner() {
+            val phone = binding as? FragmentHomeHeadBinding ?: return
+            val context = itemView.context
+            val metrics = context.resources.displayMetrics
+            val top = context.getStatusBarHeight() + 50.toPx
+            val card = minOf((metrics.widthPixels - 24.toPx) * 3 / 2, metrics.heightPixels * 3 / 4)
+            val bottom = 32.toPx
+            phone.homePreviewViewpager.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = top
+                bottomMargin = bottom
+            }
+            phone.homePreviewViewpagerText.updateLayoutParams<ViewGroup.LayoutParams> {
+                height = top + card + bottom
+            }
+            phone.homeSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_button)
+                ?.setColorFilter(context.colorFromAttribute(R.attr.textColor))
+        }
+
         fun onSelect(item: LoadResponse, position: Int) {
+            updateDots()
             (binding as? FragmentHomeHeadTvBinding)?.apply {
                 homePreviewDescription.isGone = item.plot.isNullOrBlank()
                 homePreviewDescription.text = item.plot?.html() ?: ""
@@ -668,7 +697,7 @@ class HomeParentItemAdapterPreview(
                 is Resource.Success -> {
                     homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
-                    previewAdapter.submitList(preview.value.second)
+                    previewAdapter.submitList(preview.value.second) { updateDots() }
                     previewAdapter.hasMoreItems = preview.value.first
                     /*if (!.setItems(
                             preview.value.second,
@@ -687,6 +716,7 @@ class HomeParentItemAdapterPreview(
 
                     previewViewpager.isVisible = true
                     previewViewpagerText.isVisible = true
+                    sizeBanner()
                     alternativeAccountPadding?.isVisible = false
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
