@@ -1622,7 +1622,7 @@ object ExtensionsScreen : Screen {
                         openInstalledPlugins()
                     })
                 .padding(MaterialTheme.padding.small)
-                .padding(bottom = com.lagradost.cloudstream4.compose.LocalBottomObstruction.current)
+                .padding(bottom = com.mihon.presentation.settings.LocalBottomObstruction.current)
         ) {
             Text(stringResource(R.string.extensions))
             Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
