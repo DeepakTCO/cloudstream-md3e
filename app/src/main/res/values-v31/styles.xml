@@ -15,8 +15,9 @@
         <item name="textColor">@android:color/system_neutral1_900</item>
         <item name="grayTextColor">@android:color/system_neutral2_600</item>
         <item name="iconColor">@android:color/system_neutral2_700</item>
-        <item name="white">@android:color/system_neutral1_10</item>
-        <item name="black">@android:color/system_neutral1_900</item>
+        <!-- "white" means foreground and "black" background, so they flip in light mode. -->
+        <item name="white">@android:color/system_neutral1_900</item>
+        <item name="black">@android:color/system_neutral1_10</item>
         <item name="account_unselected_stroke">@android:color/system_neutral2_400</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

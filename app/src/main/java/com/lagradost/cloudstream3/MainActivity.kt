@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3
 
+import com.lagradost.cloudstream3.utils.DockClearance
 import com.lagradost.cloudstream4.compose.DockInsets
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -511,7 +512,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
-    private var dockObstructionPx = 0
+    private var dockHeightPx = 0
 
     /**
      * Updates Asgard's presentation and mirrors its measured geometry into the hidden legacy
@@ -753,10 +754,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val initialDockObstruction = when {
             !showBottomNavigation -> 0
             reservesBottomNavigationSpace -> -1
-            // Keep the measured dock height: it is only reported again when its size changes.
-            else -> dockObstructionPx
+            else -> 0
         }
-        DockInsets.heightPx = initialDockObstruction.coerceAtLeast(0)
+        // The measured height is kept: it is only reported again when the dock changes size.
+        DockInsets.heightPx =
+            if (showBottomNavigation && !reservesBottomNavigationSpace) dockHeightPx else 0
+        binding?.homeRoot?.requestLayout()
         binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
         window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
         binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
@@ -1916,25 +1919,31 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                     placeholder.layoutParams = params
                                 }
                             }
-                            val measuredObstruction = when {
-                                !navigationBarVisible.value -> 0
-                                preferences.placement == 0 -> -1
-                                else -> height + 12.toPx
-                            }
-                            if (measuredObstruction > 0) dockObstructionPx = measuredObstruction
-                            DockInsets.heightPx = measuredObstruction.coerceAtLeast(0)
-                            binding?.homeRoot?.setTag(
-                                R.id.edge_to_edge_nav_obstruction,
-                                measuredObstruction
-                            )
-                            window.decorView.setTag(
-                                R.id.edge_to_edge_nav_obstruction,
-                                measuredObstruction
-                            )
+                            val floatingDock =
+                                navigationBarVisible.value && preferences.placement != 0
+                            if (floatingDock) dockHeightPx = height
+                            DockInsets.heightPx = if (floatingDock) height else 0
+                            val obstruction =
+                                if (navigationBarVisible.value && !floatingDock) -1 else 0
+                            binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
+                            window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
                             binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
+                            binding?.homeRoot?.requestLayout()
                         },
                     )
                 }
+            }
+        }
+
+        binding?.homeRoot?.let { root ->
+            // Runs after every layout so late content (pages, buttons) is covered too.
+            root.viewTreeObserver.addOnGlobalLayoutListener {
+                val page = binding?.navHostFragment ?: return@addOnGlobalLayoutListener
+                val dock = DockInsets.heightPx
+                val location = IntArray(2)
+                root.getLocationInWindow(location)
+                val dockTop = if (dock > 0) location[1] + root.height - dock else Int.MAX_VALUE
+                DockClearance.apply(page, dockTop, 8.toPx)
             }
         }
 

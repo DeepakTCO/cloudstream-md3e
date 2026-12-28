@@ -116,8 +116,8 @@
         <item name="chipBackgroundColor">@color/transparent</item>
         <item name="chipSurfaceColor">#33FFFFFF</item>
         <item name="backgroundColor">@color/transparent</item>
-        <item name="android:textColor">@color/textColor</item>
-        <item name="textColor">@color/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
+        <item name="textColor">?attr/textColor</item>
     </style>
 
     <style name="ChipParent">

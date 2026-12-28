@@ -530,11 +530,8 @@ object UIHelper {
             val activityObstruction = CommonActivity.activity?.window?.decorView
                 ?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int
             val dockObstruction = rootObstruction ?: activityObstruction ?: 0
-            val bottomClearance = when {
-                dockObstruction < 0 -> 0
-                dockObstruction > 0 -> dockObstruction
-                else -> insets.bottom
-            }
+            // A docked bar already reserves its space. A floating dock is handled by DockClearance.
+            val bottomClearance = if (dockObstruction < 0) 0 else insets.bottom
 
             view.updatePadding(
                 left = base[0] + (if (leftCheck) insets.left else 0),

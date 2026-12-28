@@ -1,7 +1,5 @@
 package com.lagradost.cloudstream3.ui.library
 
-import com.lagradost.cloudstream4.compose.DockInsets
-import androidx.core.view.updatePadding
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
@@ -78,11 +76,6 @@ class ViewpagerAdapter(
 
         binding.pageRecyclerview.tag = position
         binding.pageRecyclerview.apply {
-            // Pages are inflated after window insets are applied, so clear the dock here.
-            val basePadding = getTag(R.id.edge_to_edge_base_padding) as? Int
-                ?: paddingBottom.also { setTag(R.id.edge_to_edge_base_padding, it) }
-            clipToPadding = false
-            updatePadding(bottom = basePadding + DockInsets.heightPx)
             spanCount = binding.root.context.getSpanCount()
             if (adapter == null) { //  || rebind
                 // Only add the items after it has been attached since the items rely on ItemWidth
