@@ -2033,12 +2033,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             itemActiveIndicatorColor = rippleColor
             setupWithNavController(navController)
             setOnItemSelectedListener { item ->
-                if (item.itemId == R.id.navigation_search) {
-                    openProviderSearch(navController)
-                    true
-                } else {
-                    navigateToPrimaryDestination(item, navController)
-                }
+                navigateToPrimaryDestination(item, navController)
             }
 
         }
@@ -2063,12 +2058,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }*/
 
             setOnItemSelectedListener { item ->
-                if (item.itemId == R.id.navigation_search) {
-                    openProviderSearch(navController)
-                    true
-                } else {
-                    navigateToPrimaryDestination(item, navController)
-                }
+                navigateToPrimaryDestination(item, navController)
             }
 
 
