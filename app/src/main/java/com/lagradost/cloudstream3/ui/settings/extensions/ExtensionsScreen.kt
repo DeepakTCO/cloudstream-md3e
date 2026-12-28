@@ -1,7 +1,7 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
 import com.lagradost.cloudstream4.compose.SheetAlertDialog
-import com.mihon.presentation.settings.LocalBottomObstruction
+import com.lagradost.cloudstream4.compose.DockInsets
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.util.Log
@@ -279,6 +279,7 @@ object ExtensionsScreen : Screen {
     ) {
         val (topFocusRequester, bottomFocusRequester) = remember { FocusRequester.createRefs() }
         val fabExpanded = remember { mutableStateOf(true) }
+        val dockObstruction = with(LocalDensity.current) { DockInsets.heightPx.toDp() }
 
         com.mihon.material.Scaffold(
             // TODO @WindowInsets remove this when we have converted everything to compose
@@ -307,7 +308,11 @@ object ExtensionsScreen : Screen {
                 )
             },
             bottomBar = {
-                BottomBar(state = state, onAction = onAction)
+                BottomBar(
+                    state = state,
+                    onAction = onAction,
+                    dockObstruction = dockObstruction
+                )
             },
             floatingActionButton = {
                 if (isLayout(PHONE) && !state.searchPlugins) {
@@ -321,6 +326,7 @@ object ExtensionsScreen : Screen {
                     onAction = onAction,
                     highLightState = highLightState,
                     fabExpanded = fabExpanded,
+                    dockObstruction = dockObstruction,
                     focusRequester = bottomFocusRequester,
                     topBarFocusRequester = topFocusRequester
                 )
@@ -537,6 +543,7 @@ object ExtensionsScreen : Screen {
         onAction: (ExtensionsAction) -> Unit,
         highLightState: MutableState<Uuid?>,
         fabExpanded: MutableState<Boolean>,
+        dockObstruction: Dp,
         topBarFocusRequester: FocusRequester,
         focusRequester: FocusRequester,
     ) {
@@ -608,7 +615,7 @@ object ExtensionsScreen : Screen {
             state = lazyState,
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + LocalBottomObstruction.current,
+                bottom = contentPadding.calculateBottomPadding(),
             ),
             modifier = Modifier
                 .fillMaxSize()
@@ -1610,12 +1617,15 @@ object ExtensionsScreen : Screen {
     @Composable
     fun BottomBar(
         state: ExtensionsState,
-        onAction: (ExtensionsAction) -> Unit
+        onAction: (ExtensionsAction) -> Unit,
+        dockObstruction: Dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                // Keep the status surface under the dock while moving its content above it.
+                .padding(bottom = dockObstruction)
                 .clickable(
                     enabled = isLayout(PHONE),
                     onClick = {

@@ -719,7 +719,18 @@
         <item name="android:tag">@string/tv_no_focus_tag</item>
     </style>
 
-    <style name="WhiteButton" parent="NiceButton">
+    <style name="ExpressiveButton" parent="Widget.Material3Expressive.Button">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">5dp</item>
+        <item name="android:layout_marginEnd">5dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:tag">@string/tv_no_focus_tag</item>
+    </style>
+
+    <style name="WhiteButton" parent="ExpressiveButton">
         <item name="strokeColor">?attr/iconGrayBackground</item>
         <item name="backgroundTint">?attr/textColor</item>
         <item name="iconTint">?attr/iconGrayBackground</item>
@@ -783,7 +794,7 @@
         <item name="expandedActiveIndicatorPaddingBottom">0dp</item>
     </style>
 
-    <style name="BlackButton" parent="NiceButton">
+    <style name="BlackButton" parent="ExpressiveButton">
         <item name="strokeColor">?attr/textColor</item>
         <item name="backgroundTint">?attr/iconGrayBackground</item>
         <item name="iconTint">?attr/textColor</item>

@@ -30,6 +30,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_rowWeight="1"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="60dp"
         android:nextFocusLeft="@id/skip_btt"
         android:nextFocusRight="@id/next_btt"
@@ -44,7 +45,8 @@
         android:layout_gravity="bottom"
         android:layout_marginTop="-60dp"
         android:gravity="bottom|end"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:layout_marginHorizontal="16dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/next_btt"

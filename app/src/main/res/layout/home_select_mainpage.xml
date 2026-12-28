@@ -12,6 +12,7 @@
         android:layout_height="wrap_content"
         android:layout_rowWeight="1"
         android:layout_marginTop="10dp"
+        android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="60dp"
         android:clipToPadding="false"
         android:minHeight="0dp"
@@ -35,7 +36,8 @@
             android:layout_gravity="bottom"
             android:gravity="bottom|end"
             android:orientation="horizontal"
-            android:visibility="gone">
+            android:visibility="gone"
+            android:layout_marginHorizontal="16dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/apply_btt"

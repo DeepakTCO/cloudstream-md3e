@@ -33,11 +33,13 @@ fun SheetAlertDialog(
     // Accepted so existing callers compile; window options don't apply to a sheet.
     @Suppress("UNUSED_PARAMETER") properties: DialogProperties? = null,
 ) {
+    val sheetColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ConfigureSheetNavigationBar(sheetColor)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = sheetColor,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {

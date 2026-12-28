@@ -330,8 +330,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerMetadataScrim.animateY(1f)
 
-            val playerBarMove = if (isShowing) 0f else 50.toPx.toFloat()
-            bottomPlayerBar.animateY(playerBarMove)
+            // Fade the bottom controls without pushing them below the visible player area.
+            bottomPlayerBar.animateY(0f)
 
             if (isLayout(PHONE)) {
                 playerEpisodesButton.animateX(if (isShowing) 0f else 50.toPx.toFloat())
