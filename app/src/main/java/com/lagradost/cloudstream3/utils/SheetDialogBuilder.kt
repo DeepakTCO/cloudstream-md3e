@@ -71,6 +71,14 @@ private fun configureSheetWindow(
     }
     val surfaceColor = shapeColor ?: tintColor ?: themeColor
 
+    // Preserve BottomSheetBehavior's listener on the sheet container itself.
+    val sheetView = window.decorView.findViewById<View>(
+        com.google.android.material.R.id.design_bottom_sheet
+    )
+    val contentInsetTarget =
+        if (sheetView is ViewGroup && sheetView.childCount > 0) sheetView.getChildAt(0)
+        else insetTarget
+
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     WindowCompat.setDecorFitsSystemWindows(window, false)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -89,25 +97,25 @@ private fun configureSheetWindow(
     updateNavigationBar()
     window.decorView.post { updateNavigationBar() }
 
-    val left = insetTarget.paddingLeft
-    val top = insetTarget.paddingTop
-    val right = insetTarget.paddingRight
-    val bottom = insetTarget.paddingBottom
-    ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { view, insets ->
+    val left = contentInsetTarget.paddingLeft
+    val top = contentInsetTarget.paddingTop
+    val right = contentInsetTarget.paddingRight
+    val bottom = contentInsetTarget.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(contentInsetTarget) { view, insets ->
         val navigationBottom =
             insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
         if (baseSheetHeightPx != null) {
-            val params = view.layoutParams
+            val params = sheetView?.layoutParams
             val expectedHeight = baseSheetHeightPx + navigationBottom
             if (params != null && params.height != expectedHeight) {
                 params.height = expectedHeight
-                view.layoutParams = params
+                sheetView.layoutParams = params
             }
         }
         view.setPadding(left, top, right, maxOf(bottom, navigationBottom))
         insets
     }
-    ViewCompat.requestApplyInsets(insetTarget)
+    ViewCompat.requestApplyInsets(contentInsetTarget)
 }
 
 /** Apply sheet-colored system navigation and safe content insets without forcing a tall layout. */
