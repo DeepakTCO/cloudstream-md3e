@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
@@ -64,6 +65,7 @@ private fun configureSheetWindow(
     val attributes = context.obtainStyledAttributes(
         intArrayOf(R.attr.boxItemBackground, R.attr.primaryBlackBackground)
     )
+    @SuppressLint("ResourceType")
     val themeColor = try {
         attributes.getColor(0, attributes.getColor(1, Color.BLACK))
     } finally {
