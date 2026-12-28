@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
+import com.mihon.presentation.settings.LocalBottomObstruction
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.util.Log
@@ -605,7 +606,10 @@ object ExtensionsScreen : Screen {
 
         LazyColumn(
             state = lazyState,
-            contentPadding = contentPadding,
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding() + LocalBottomObstruction.current,
+            ),
             modifier = Modifier
                 .fillMaxSize()
                 .focusGroup()

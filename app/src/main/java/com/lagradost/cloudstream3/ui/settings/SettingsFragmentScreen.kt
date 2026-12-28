@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import com.mihon.presentation.settings.LocalBottomObstruction
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.os.Bundle
@@ -309,6 +310,8 @@ object SettingsFragmentScreen : Screen {
                         }
                     })
 
+                // Lets the last rows scroll above the floating navigation dock.
+                Spacer(modifier = Modifier.height(LocalBottomObstruction.current))
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.theme
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.InfiniteTransition
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -95,6 +96,10 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
         onPrimary = onPrimary,
     )
 } else {
+    // Every container role must be set, otherwise Material's baseline purple-grey leaks through
+    // and cards become the same colour as the page.
+    fun tone(amount: Float) = lerp(background, onBackground, amount)
+    val accentContainer = lerp(background, primary, 0.28f)
     darkColorScheme(
         primary = primary,
         background = background,
@@ -105,6 +110,16 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
         onSurface = onBackground,
         onSurfaceVariant = onSurfaceVariant,
         onPrimary = onPrimary,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = tone(0.06f),
+        surfaceContainerHigh = tone(0.11f),
+        surfaceContainerHighest = tone(0.15f),
+        primaryContainer = accentContainer,
+        onPrimaryContainer = onBackground,
+        secondaryContainer = accentContainer,
+        onSecondaryContainer = onBackground,
+        outline = tone(0.45f),
+        outlineVariant = tone(0.22f),
     )
 }
 

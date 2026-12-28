@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream4.compose
 
+import com.mihon.presentation.settings.LocalBottomObstruction
+import androidx.compose.ui.platform.LocalDensity
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -49,7 +51,8 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
 
         CompositionLocalProvider(
             LocalBackPress provides backDispatcher::onBackPressed,
-            DeviceLayout.LocalLayout provides layoutFlag
+            DeviceLayout.LocalLayout provides layoutFlag,
+            LocalBottomObstruction provides with(LocalDensity.current) { DockInsets.heightPx.toDp() }
         ) {
             content()
         }

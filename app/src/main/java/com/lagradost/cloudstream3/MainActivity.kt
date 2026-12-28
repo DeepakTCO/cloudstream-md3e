@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3
 
+import com.lagradost.cloudstream4.compose.DockInsets
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -510,6 +511,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
+    private var dockObstructionPx = 0
+
     /**
      * Updates Asgard's presentation and mirrors its measured geometry into the hidden legacy
      * BottomNavigationView. The legacy menu remains the bridge to CloudStream's existing actions.
@@ -750,8 +753,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val initialDockObstruction = when {
             !showBottomNavigation -> 0
             reservesBottomNavigationSpace -> -1
-            else -> 0
+            // Keep the measured dock height: it is only reported again when its size changes.
+            else -> dockObstructionPx
         }
+        DockInsets.heightPx = initialDockObstruction.coerceAtLeast(0)
         binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
         window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
         binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
@@ -1916,6 +1921,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                 preferences.placement == 0 -> -1
                                 else -> height + 12.toPx
                             }
+                            if (measuredObstruction > 0) dockObstructionPx = measuredObstruction
+                            DockInsets.heightPx = measuredObstruction.coerceAtLeast(0)
                             binding?.homeRoot?.setTag(
                                 R.id.edge_to_edge_nav_obstruction,
                                 measuredObstruction

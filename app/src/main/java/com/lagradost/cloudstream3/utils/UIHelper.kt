@@ -497,6 +497,8 @@ object UIHelper {
                     }
                 params.bottomMargin = baseMargin + clearance
                 child.layoutParams = params
+                // Its children move with it, so lifting them too would double the gap.
+                continue
             }
 
             if (child is ViewGroup) child.applyBottomClearanceToChildren(clearance)
