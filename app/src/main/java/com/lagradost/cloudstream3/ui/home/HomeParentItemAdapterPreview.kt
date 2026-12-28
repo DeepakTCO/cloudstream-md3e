@@ -1,20 +1,16 @@
 package com.lagradost.cloudstream3.ui.home
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
-import android.content.Context
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import androidx.lifecycle.LifecycleOwner
@@ -40,9 +36,6 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.WatchType
-import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountEditDialog
-import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
-import com.lagradost.cloudstream3.ui.account.AccountViewModel
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
@@ -58,7 +51,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin
@@ -68,8 +60,7 @@ import androidx.core.graphics.toColorInt
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 
 class HomeParentItemAdapterPreview(
-    private val viewModel: HomeViewModel,
-    private val accountViewModel: AccountViewModel
+    private val viewModel: HomeViewModel
 ) : ParentItemAdapter(
     id = "HomeParentItemAdapterPreview".hashCode(),
     clickCallback = {
@@ -109,7 +100,7 @@ class HomeParentItemAdapterPreview(
             )
         }
 
-        return HeaderViewHolder(binding, viewModel, accountViewModel)
+        return HeaderViewHolder(binding, viewModel)
     }
 
     override fun onBindHeader(holder: ViewHolderState<Bundle>) {
@@ -135,7 +126,6 @@ class HomeParentItemAdapterPreview(
     private class HeaderViewHolder(
         val binding: ViewBinding,
         val viewModel: HomeViewModel,
-        accountViewModel: AccountViewModel,
     ) :
         ViewHolderState<Bundle>(binding) {
 
@@ -329,19 +319,7 @@ class HomeParentItemAdapterPreview(
         private val bookmarkRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_bookmarked_child_recyclerview)
 
-        private val headProfilePic: ImageView? = itemView.findViewById(R.id.home_head_profile_pic)
-        private val headProfilePicCard: View? =
-            itemView.findViewById(R.id.home_head_profile_padding)
-
-        private val alternateHeadProfilePic: ImageView? =
-            itemView.findViewById(R.id.alternate_home_head_profile_pic)
-        private val alternateHeadProfilePicCard: View? =
-            itemView.findViewById(R.id.alternate_home_head_profile_padding)
-
         private val topPadding: View? = itemView.findViewById(R.id.home_padding)
-
-        private val alternativeAccountPadding: View? =
-            itemView.findViewById(R.id.alternative_account_padding)
 
         private val homeNonePadding: View = itemView.findViewById(R.id.home_none_padding)
 
@@ -355,7 +333,7 @@ class HomeParentItemAdapterPreview(
             val phone = binding as? FragmentHomeHeadBinding ?: return
             val context = itemView.context
             val metrics = context.resources.displayMetrics
-            val top = context.getStatusBarHeight() + 50.toPx
+            val top = context.getStatusBarHeight()
             val card = minOf((metrics.widthPixels - 24.toPx) * 3 / 2, metrics.heightPixels * 3 / 4)
             val bottom = 32.toPx
             phone.homePreviewViewpager.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -365,8 +343,6 @@ class HomeParentItemAdapterPreview(
             phone.homePreviewViewpagerText.updateLayoutParams<ViewGroup.LayoutParams> {
                 height = top + card + bottom
             }
-            phone.homeSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_button)
-                ?.setColorFilter(context.colorFromAttribute(R.attr.textColor))
         }
 
         fun onSelect(item: LoadResponse, position: Int) {
@@ -572,48 +548,6 @@ class HomeParentItemAdapterPreview(
                 }
             }
 
-            headProfilePicCard?.isGone = isLayout(TV or EMULATOR)
-            alternateHeadProfilePicCard?.isGone = isLayout(TV or EMULATOR)
-
-            (headProfilePic ?: alternateHeadProfilePic)?.observe(viewModel.currentAccount) { currentAccount ->
-                headProfilePic?.loadImage(currentAccount?.image)
-                alternateHeadProfilePic?.loadImage(currentAccount?.image)
-            }
-
-            headProfilePicCard?.setOnClickListener {
-                activity?.showAccountSelectLinear()
-            }
-
-            fun showAccountEditBox(context: Context): Boolean {
-                val currentAccount = DataStoreHelper.getCurrentAccount()
-                return if (currentAccount != null) {
-                    showAccountEditDialog(
-                        context = context,
-                        account = currentAccount,
-                        isNewAccount = false,
-                        accountEditCallback = { accountViewModel.handleAccountUpdate(it, context) },
-                        accountDeleteCallback = {
-                            accountViewModel.handleAccountDelete(
-                                it,
-                                context
-                            )
-                        }
-                    )
-                    true
-                } else false
-            }
-
-            alternateHeadProfilePicCard?.setOnLongClickListener {
-                showAccountEditBox(it.context)
-            }
-            headProfilePicCard?.setOnLongClickListener {
-                showAccountEditBox(it.context)
-            }
-
-            alternateHeadProfilePicCard?.setOnClickListener {
-                activity?.showAccountSelectLinear()
-            }
-
             (binding as? FragmentHomeHeadTvBinding)?.apply {
                 /*homePreviewChangeApi.setOnClickListener { view ->
                     view.context.selectHomepage(viewModel.repo?.name) { api ->
@@ -669,19 +603,6 @@ class HomeParentItemAdapterPreview(
                 }
             }
 
-            (binding as? FragmentHomeHeadBinding)?.apply {
-                homeSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                    override fun onQueryTextSubmit(query: String): Boolean {
-                        viewModel.queryTextSubmit(query)
-                        return true
-                    }
-
-                    override fun onQueryTextChange(newText: String): Boolean {
-                        viewModel.queryTextChange(newText)
-                        return true
-                    }
-                })
-            }
         }
 
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {
@@ -717,8 +638,7 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.isVisible = true
                     previewViewpagerText.isVisible = true
                     sizeBanner()
-                    alternativeAccountPadding?.isVisible = false
-                    (binding as? FragmentHomeHeadTvBinding)?.apply {
+                            (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
                     }
                     // Explicitly bind the current item to ensure instant loading
@@ -743,7 +663,6 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.setCurrentItem(0, false)
                     previewViewpager.isVisible = false
                     previewViewpagerText.isVisible = false
-                    alternativeAccountPadding?.isVisible = true
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = false
                     }

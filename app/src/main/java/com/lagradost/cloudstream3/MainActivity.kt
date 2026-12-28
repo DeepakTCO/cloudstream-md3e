@@ -617,6 +617,45 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    private fun openProviderSearch(navController: NavController) {
+        val selectedSource = ViewModelProvider(this)[HomeViewModel::class.java].apiName.value
+            ?.takeIf {
+                it.isNotBlank() &&
+                    com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(it) != null
+            }
+        val args = Bundle().apply {
+            if (!selectedSource.isNullOrBlank()) {
+                putString(SearchFragment.SEARCH_PROVIDER, selectedSource)
+            }
+        }
+        try {
+            navController.navigate(
+                R.id.navigation_provider_search,
+                args,
+                NavigationMotion.topLevelOptions(this, navController),
+            )
+        } catch (t: Throwable) {
+            logError(t)
+        }
+    }
+
+    private fun openGlobalSearch(): Boolean {
+        val navController = (supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            as? NavHostFragment)?.navController ?: return false
+        if (navController.currentDestination?.id == R.id.navigation_search) return false
+        return try {
+            navController.navigate(
+                R.id.navigation_search,
+                null,
+                NavigationMotion.topLevelOptions(this, navController),
+            )
+            true
+        } catch (t: Throwable) {
+            logError(t)
+            false
+        }
+    }
+
     private fun handleNavigationItemLongClick(itemId: Int): Boolean {
         return when (itemId) {
             R.id.navigation_home -> {
@@ -642,6 +681,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 true
             }
             R.id.navigation_search -> {
+                if (openGlobalSearch()) return true
                 for (recyclerId in arrayOf(
                     R.id.search_master_recycler,
                     R.id.search_autofit_results,
@@ -694,6 +734,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val isNavVisible = listOf(
             R.id.navigation_home,
             R.id.navigation_search,
+            R.id.navigation_provider_search,
             R.id.navigation_library,
             R.id.navigation_downloads,
             R.id.navigation_settings,
@@ -790,9 +831,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_download_child,
                     R.id.navigation_download_queue
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navigationSelectedDestination.intValue = R.id.navigation_downloads
+                    navRailView.menu.findItem(R.id.navigation_library).isChecked = true
+                    navView.menu.findItem(R.id.navigation_library).isChecked = true
+                    navigationSelectedDestination.intValue = R.id.navigation_library
                 }
 
                 in listOf(
@@ -814,10 +855,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     navigationSelectedDestination.intValue = R.id.navigation_settings
                 }
                 in listOf(
-                    R.id.navigation_home,
                     R.id.navigation_search,
+                    R.id.navigation_provider_search
+                ) -> {
+                    navRailView.menu.findItem(R.id.navigation_search).isChecked = true
+                    navView.menu.findItem(R.id.navigation_search).isChecked = true
+                    navigationSelectedDestination.intValue = R.id.navigation_search
+                }
+                in listOf(
+                    R.id.navigation_home,
                     R.id.navigation_library,
-                    R.id.navigation_downloads,
                     R.id.navigation_settings
                 ) -> navigationSelectedDestination.intValue = destination.id
             }
@@ -986,7 +1033,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // when first loading up the app
 
             // R.id.navigation_home -> R.id.home_preview_change_api
-            R.id.navigation_search -> R.id.main_search
+            R.id.navigation_search, R.id.navigation_provider_search -> R.id.main_search
             R.id.navigation_library -> R.id.main_search
             R.id.navigation_downloads -> R.id.download_appbar
             else -> null
@@ -1907,8 +1954,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         selectedDestination = navigationSelectedDestination.intValue,
                         preferences = preferences,
                         onDestinationSelected = { destinationId ->
-                            binding?.navView?.menu?.findItem(destinationId)?.let { item ->
-                                navigateToPrimaryDestination(item, navController)
+                            if (destinationId == R.id.navigation_search) {
+                                openProviderSearch(navController)
+                            } else {
+                                binding?.navView?.menu?.findItem(destinationId)?.let { item ->
+                                    navigateToPrimaryDestination(item, navController)
+                                }
                             }
                         },
                         onDestinationLongPress = ::handleNavigationItemLongClick,
@@ -2068,7 +2119,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 R.id.navigation_home,
                 R.id.navigation_search,
                 R.id.navigation_library,
-                R.id.navigation_downloads,
                 R.id.navigation_settings
             )) {
                 val view = rail.findViewById<View?>(id) ?: continue
@@ -2129,6 +2179,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
 
             view?.findViewById<View?>(R.id.navigation_search)?.setOnLongClickListener {
+                if (openGlobalSearch()) return@setOnLongClickListener true
                 for (recyclerId in arrayOf(
                     R.id.search_master_recycler,
                     R.id.search_autofit_results,
@@ -2141,12 +2192,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 return@setOnLongClickListener true
             }
 
-            view?.findViewById<View?>(R.id.navigation_downloads)?.setOnLongClickListener {
-                val recycler: RecyclerView? = binding?.root?.findViewById(R.id.download_list)
-                    ?: binding?.root?.findViewById(R.id.download_child_list)
-                recycler?.smoothScrollToPosition(0)
-                return@setOnLongClickListener recycler != null
-            }
+
         }
 
         loadCache()

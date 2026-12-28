@@ -569,7 +569,7 @@
            <item name="android:paddingEnd">5dp</item>-->
     </style>
 
-    <style name="AppMaterialButtonStyle" parent="Widget.MaterialComponents.Button">
+    <style name="AppMaterialButtonStyle" parent="Widget.Material3.Button">
         <item name="android:fontFamily">@font/google_sans</item>
     </style>
 
@@ -817,10 +817,11 @@
     </style>
 
     <style name="BlackButton" parent="ExpressiveButton">
-        <item name="strokeColor">?attr/colorSurfaceVariant</item>
-        <item name="backgroundTint">?attr/colorSurfaceVariant</item>
-        <item name="iconTint">?attr/colorOnSurfaceVariant</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="strokeColor">?attr/colorOutline</item>
+        <item name="backgroundTint">@color/transparent</item>
+        <item name="iconTint">?attr/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
+        <item name="strokeWidth">1dp</item>
         <item name="rippleColor">?attr/colorPrimary</item>
     </style>
 
@@ -862,10 +863,10 @@
     <style name="ExtendedFloatingActionButton">
         <item name="elevation">0dp</item>
         <item name="android:textStyle">bold</item>
-        <item name="backgroundTint">?attr/primaryGrayBackground</item>
-        <item name="tint">?attr/colorPrimary</item>
-        <item name="textColor">?attr/colorPrimary</item>
-        <item name="iconTint">?attr/textColor</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="tint">?attr/colorOnPrimary</item>
+        <item name="textColor">?attr/colorOnPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
         <item name="android:layout_margin">16dp</item>
         <item name="android:layout_gravity">end|bottom</item>
         <item name="textAllCaps">false</item>

@@ -62,14 +62,12 @@ fun MaterialStreamNavigationOverlay(
         R.id.navigation_home,
         R.id.navigation_search,
         R.id.navigation_library,
-        R.id.navigation_downloads,
         R.id.navigation_settings,
     )
 
     val homeLabel = stringResource(R.string.title_home)
     val searchLabel = stringResource(R.string.title_search)
     val libraryLabel = stringResource(R.string.library)
-    val downloadsLabel = stringResource(R.string.title_downloads)
     val settingsLabel = stringResource(R.string.title_settings)
 
     val items = listOf(
@@ -90,12 +88,6 @@ fun MaterialStreamNavigationOverlay(
             selectedIcon = ImageVector.vectorResource(R.drawable.library_icon_filled),
             label = libraryLabel,
             contentDescription = libraryLabel,
-        ),
-        AsgardNavItem(
-            icon = ImageVector.vectorResource(R.drawable.netflix_download),
-            selectedIcon = ImageVector.vectorResource(R.drawable.netflix_download),
-            label = downloadsLabel,
-            contentDescription = downloadsLabel,
         ),
         AsgardNavItem(
             icon = ImageVector.vectorResource(R.drawable.settings_icon_outline),
