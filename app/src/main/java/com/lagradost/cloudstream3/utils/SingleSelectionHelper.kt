@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import android.view.ViewOutlineProvider
 import android.graphics.Outline
@@ -319,6 +320,7 @@ object SingleSelectionHelper {
         builder.setContentView(binding.root)
 
         builder.show()
+        builder.applySheetNavigationBarInsets()
         showDialog(
             binding,
             builder,
@@ -348,6 +350,7 @@ object SingleSelectionHelper {
         //builder.setContentView(R.layout.bottom_selection_dialog_direct)
         builder.setContentView(binding.root)
         builder.show()
+        builder.applySheetNavigationBarInsets()
         showDialog(
             binding,
             builder,

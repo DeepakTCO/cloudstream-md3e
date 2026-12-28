@@ -731,11 +731,11 @@
     </style>
 
     <style name="WhiteButton" parent="ExpressiveButton">
-        <item name="strokeColor">?attr/iconGrayBackground</item>
-        <item name="backgroundTint">?attr/textColor</item>
-        <item name="iconTint">?attr/iconGrayBackground</item>
-        <item name="android:textColor">?attr/iconGrayBackground</item>
-        <item name="rippleColor">?attr/primaryBlackBackground</item>
+        <item name="strokeColor">?attr/colorPrimary</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="rippleColor">?attr/colorOnPrimary</item>
     </style>
     <!-- This is so shit, because android has no native way to either changing the layout (android:layout) or changing the layout_height for no reason.
     So the only way to shrink the buttons is by using insetTop+insetBottom along with the drawable.
@@ -795,11 +795,11 @@
     </style>
 
     <style name="BlackButton" parent="ExpressiveButton">
-        <item name="strokeColor">?attr/textColor</item>
-        <item name="backgroundTint">?attr/iconGrayBackground</item>
-        <item name="iconTint">?attr/textColor</item>
-        <item name="android:textColor">?attr/textColor</item>
-        <item name="rippleColor">@color/black_button_ripple</item>
+        <item name="strokeColor">?attr/colorSurfaceVariant</item>
+        <item name="backgroundTint">?attr/colorSurfaceVariant</item>
+        <item name="iconTint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
     </style>
 
     <style name="SmallBlackButton" parent="BlackButton">
@@ -874,23 +874,16 @@
     <style name="MultiSelectButton" parent="BlackButton">
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
-
-        <item name="strokeColor">?attr/textColor</item>
-        <item name="backgroundTint">?attr/iconGrayBackground</item>
-        <item name="iconTint">?attr/textColor</item>
-        <item name="android:textColor">?attr/textColor</item>
-        <item name="rippleColor">?attr/textColor</item>
     </style>
 
-    <style name="SelectableButton" parent="NiceButton">
+    <style name="SelectableButton" parent="ExpressiveButton">
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
-
-        <item name="strokeColor">@color/selectable_black</item>
-        <item name="backgroundTint">@color/selectable_white</item>
-        <item name="iconTint">@color/selectable_black</item>
-        <item name="android:textColor">@color/selectable_black</item>
-        <item name="rippleColor">@color/selectable_black</item>
+        <item name="strokeColor">?attr/colorPrimary</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="rippleColor">?attr/colorOnPrimary</item>
     </style>
 
     <style name="VideoButton">

@@ -2,13 +2,21 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-     >
+    android:minHeight="60dp"
+    android:layout_marginVertical="1dp"
+    android:background="@drawable/popup_item_bg"
+    android:foreground="@drawable/popup_item_ripple"
+    android:clipToOutline="true">
     <TextView
         android:id="@+id/text1"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         style="@style/CheckLabel"
         android:layout_gravity="center"
+        android:paddingStart="20dp"
+        android:paddingEnd="64dp"
+        android:textColor="?attr/textColor"
+        android:foreground="@null"
         tools:text="hello" />
     <LinearLayout
         android:layout_width="wrap_content"
@@ -21,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:padding="8dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/popup_item_ripple"
             android:src="@drawable/ic_baseline_tune_24"
             android:visibility="gone"
             tools:visibility="visible"

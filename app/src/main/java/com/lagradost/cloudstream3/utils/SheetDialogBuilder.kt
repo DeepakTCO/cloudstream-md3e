@@ -7,12 +7,14 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.R
@@ -48,40 +50,82 @@ class SheetDialogBuilder : AlertDialog.Builder {
  * Match the system navigation area to the sheet surface and keep controls above navigation insets.
  */
 @Suppress("DEPRECATION")
-private fun configureSheetWindow(context: Context, window: Window, insetTarget: View) {
-    val attributes = context.obtainStyledAttributes(intArrayOf(R.attr.boxItemBackground))
-    val surfaceColor = try {
-        attributes.getColor(0, Color.BLACK)
+private fun configureSheetWindow(
+    context: Context,
+    window: Window,
+    insetTarget: View,
+    baseSheetHeightPx: Int? = null,
+) {
+    val bottomSheet = window.decorView.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+    val shapeColor = (bottomSheet?.background as? MaterialShapeDrawable)?.fillColor?.defaultColor
+        ?.takeIf { Color.alpha(it) > 0 }
+    val tintColor = bottomSheet?.let { ViewCompat.getBackgroundTintList(it)?.defaultColor }
+        ?.takeIf { Color.alpha(it) > 0 }
+    val attributes = context.obtainStyledAttributes(
+        intArrayOf(R.attr.boxItemBackground, R.attr.primaryBlackBackground)
+    )
+    val themeColor = try {
+        attributes.getColor(0, attributes.getColor(1, Color.BLACK))
     } finally {
         attributes.recycle()
     }
+    val surfaceColor = shapeColor ?: tintColor ?: themeColor
 
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     WindowCompat.setDecorFitsSystemWindows(window, false)
-    window.navigationBarColor = surfaceColor
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         window.isNavigationBarContrastEnforced = false
     }
-    WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars =
-        ColorUtils.calculateLuminance(surfaceColor) > 0.5
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.navigationBarDividerColor = surfaceColor
+    }
+
+    fun updateNavigationBar() {
+        // BottomSheetDialog can update its bars while starting; keep the bar tied to the sheet.
+        window.navigationBarColor = surfaceColor
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars =
+            ColorUtils.calculateLuminance(surfaceColor) > 0.5
+    }
+    updateNavigationBar()
+    window.decorView.post { updateNavigationBar() }
 
     val left = insetTarget.paddingLeft
     val top = insetTarget.paddingTop
     val right = insetTarget.paddingRight
     val bottom = insetTarget.paddingBottom
     ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { view, insets ->
-        val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        val navigationBottom =
+            insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        if (baseSheetHeightPx != null) {
+            val params = view.layoutParams
+            val expectedHeight = baseSheetHeightPx + navigationBottom
+            if (params != null && params.height != expectedHeight) {
+                params.height = expectedHeight
+                view.layoutParams = params
+            }
+        }
         view.setPadding(left, top, right, maxOf(bottom, navigationBottom))
         insets
     }
     ViewCompat.requestApplyInsets(insetTarget)
 }
 
+/** Apply sheet-colored system navigation and safe content insets without forcing a tall layout. */
+fun BottomSheetDialog.applySheetNavigationBarInsets() {
+    val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+    window?.let { configureSheetWindow(context, it, sheet) }
+}
+
 /** Opens the sheet fully at [fraction] of the screen height, for popups with their own lists. */
 fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
     val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
-    window?.let { configureSheetWindow(context, it, sheet) }
     val metrics = context.resources.displayMetrics
-    sheet.layoutParams = sheet.layoutParams.apply { height = (metrics.heightPixels * fraction).toInt() }
+    val baseHeight = (metrics.heightPixels * fraction).toInt()
+    window?.let { configureSheetWindow(context, it, sheet, baseHeight) }
+    val navigationBottom = ViewCompat.getRootWindowInsets(sheet)
+        ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+    // The app window can stop above the gesture area; extend the sheet surface underneath it.
+    sheet.layoutParams = sheet.layoutParams.apply { height = baseHeight + navigationBottom }
     behavior.maxWidth = metrics.widthPixels
     behavior.skipCollapsed = true
     behavior.state = BottomSheetBehavior.STATE_EXPANDED

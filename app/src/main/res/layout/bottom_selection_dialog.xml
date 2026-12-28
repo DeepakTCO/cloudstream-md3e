@@ -38,6 +38,7 @@
         android:layout_marginVertical="8dp"
         android:divider="@null"
         android:dividerHeight="0dp"
+        android:listSelector="@android:color/transparent"
         android:requiresFadingEdge="vertical"
         android:nextFocusRight="@id/cancel_btt"
         android:nextFocusLeft="@id/apply_btt"
