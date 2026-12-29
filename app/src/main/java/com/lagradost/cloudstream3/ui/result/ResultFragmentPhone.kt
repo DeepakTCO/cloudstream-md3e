@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.result
 
+import androidx.core.view.WindowCompat
 import androidx.core.view.updatePadding
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
@@ -223,7 +224,15 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     ) {}
 
     override fun fixLayout(view: View) {
-        // Let the detail hero/header draw behind the transparent status bar.
+        // The details artwork must extend into the status-bar area.
+        activity?.window?.let { window ->
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+            }
+        }
+        // Insets are handled by the floating header, not by shifting the page content.
         fixSystemBarsPadding(view, padTop = false)
     }
 
@@ -447,7 +456,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         // The header floats over the page, so only it and the side panel need to clear the status bar.
         context?.let { ctx ->
             val statusBar = ctx.getStatusBarHeight()
-            binding.resultTopBar.updatePadding(top = statusBar + 8.toPx)
+            binding.resultTopBar.updatePadding(top = statusBar + 24.toPx)
             binding.resultRecommendations.root.updatePadding(top = statusBar + 68.toPx)
         }
         syncBinding = binding.resultSync
