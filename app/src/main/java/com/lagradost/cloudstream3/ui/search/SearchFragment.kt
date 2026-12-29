@@ -265,16 +265,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             val checkedTextColor = tv.data
             theme.resolveAttribute(R.attr.textColor, tv, true)
             val uncheckedTextColor = tv.data
+            theme.resolveAttribute(R.attr.primaryGrayBackground, tv, true)
+            val uncheckedBgColor = tv.data
 
             val chipBg = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(checkedColor, android.graphics.Color.TRANSPARENT)
+                intArrayOf(checkedColor, uncheckedBgColor)
             )
             val chipText = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(checkedTextColor, uncheckedTextColor)
             )
-            val transparent = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
             val dp = resources.displayMetrics.density
             binding.tvtypesChipsScroll.root.isHorizontalFadingEdgeEnabled = false
             group.chipSpacingHorizontal = (4 * dp).toInt()
@@ -282,7 +283,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             for (i in 0 until group.childCount) {
                 val chip = group.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
                 chip.chipStrokeWidth = 0f
-                chip.chipSurfaceColor = transparent
                 chip.chipCornerRadius = 100f * dp
                 chip.chipBackgroundColor = chipBg
                 chip.setTextColor(chipText)
