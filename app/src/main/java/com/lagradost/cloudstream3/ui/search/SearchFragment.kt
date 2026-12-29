@@ -7,19 +7,17 @@ import android.content.DialogInterface
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isGone
+import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
@@ -106,7 +104,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         const val SEARCH_QUERY = "search_query"
-        const val SEARCH_PROVIDER = "search_provider"
 
         fun newInstance(query: String): Bundle {
             return Bundle().apply {
@@ -125,8 +122,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 if (!matches.isNullOrEmpty()) {
                     val recognizedText = matches[0]
-                    binding?.mainSearch?.setText(recognizedText)
-                    search(recognizedText)
+                    binding?.mainSearch?.setQuery(recognizedText, true)
                 }
             }
         }
@@ -219,7 +215,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     DataStoreHelper.searchPreferenceTags = list
                     selectedSearchTypes.clear()
                     selectedSearchTypes.addAll(list)
-                    search(binding?.mainSearch?.text?.toString())
+                    search(binding?.mainSearch?.query?.toString())
                 }
             }
         }
@@ -252,9 +248,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     SearchHelper.handleSearchClickCallback(callback)
                 }
 
-            mainSearch.tag = "tv_no_focus_tag"
+            searchRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)?.tag =
+                "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
             searchAutofitResults.adapter = adapter
+            searchLoadingBar.alpha = 0f
         }
 
         binding.voiceSearch.setOnClickListener { searchView ->
@@ -283,10 +281,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
 
-        val selectedProvider = arguments?.getString(SEARCH_PROVIDER)?.takeIf { it.isNotBlank() }
-        selectedApis = selectedProvider?.let { mutableSetOf(it) }
-            ?: DataStoreHelper.searchPreferenceProviders.toMutableSet()
-        binding.searchFilter.isGone = selectedProvider != null
+        val searchExitIcon =
+            binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
+
+        selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
@@ -405,7 +403,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
                         // run search when dialog is close
                         if (previousSelectedApis != selectedApis.toSet() || previousSelectedSearchTypes != selectedSearchTypes.toSet()) {
-                            search(binding.mainSearch.text?.toString())
+                            search(binding.mainSearch.query.toString())
                         }
                     }
                     updateList(selectedSearchTypes.toList())
@@ -414,6 +412,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
+        val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true
         val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", true) ?: true
 
         selectedSearchTypes = DataStoreHelper.searchPreferenceTags.toMutableList()
@@ -423,62 +422,77 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             binding.searchFilter.isFocusableInTouchMode = true
         }
 
-        binding.mainSearch.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) searchViewModel.clearSuggestions()
+        // Hide suggestions when search view loses focus (phone only)
+        if (isLayout(PHONE)) {
+            binding.mainSearch.setOnQueryTextFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    searchViewModel.clearSuggestions()
+                }
+            }
         }
 
-        binding.mainSearch.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                val query = binding.mainSearch.text?.toString().orEmpty()
+
+        binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String): Boolean {
                 search(query)
                 searchViewModel.clearSuggestions()
-                hideKeyboard(binding.mainSearch)
-                true
-            } else false
-        }
 
-        binding.mainSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                binding.mainSearch.let {
+                    hideKeyboard(it)
+                }
 
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val newText = s?.toString().orEmpty()
+                return true
+            }
+
+            override fun onQueryTextChange(newText: String): Boolean {
+                //searchViewModel.quickSearch(newText)
                 val showHistory = newText.isBlank()
                 if (showHistory) {
                     searchViewModel.clearSearch()
                     searchViewModel.updateHistory()
                     searchViewModel.clearSuggestions()
-                } else if (isSearchSuggestionsEnabled) {
-                    searchViewModel.fetchSuggestions(newText)
+                } else {
+                    // Fetch suggestions when user is typing (if enabled)
+                    if (isSearchSuggestionsEnabled) {
+                        searchViewModel.fetchSuggestions(newText)
+                    }
                 }
-
                 binding.apply {
                     searchHistoryRecycler.isVisible = showHistory
-                    searchResultsHeader.isVisible = !showHistory
-                    searchMasterRecycler.isGone = true
-                    searchAutofitResults.isVisible = !showHistory
+                    searchMasterRecycler.isVisible = !showHistory && isAdvancedSearch
+                    searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
+                    // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
                 }
-            }
 
-            override fun afterTextChanged(s: Editable?) = Unit
+                return true
+            }
         })
 
-        observe(searchViewModel.searchResponse) { response ->
-            when (response) {
+        observe(searchViewModel.searchResponse) {
+            when (it) {
                 is Resource.Success -> {
-                    val list = context?.filterSearchResultByFilmQuality(response.value.list)
-                        ?: response.value.list
-                    (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(list)
-                    binding.searchLoadingBar.isVisible = false
+                    it.value.let { data ->
+                        val list = data.list
+                        if (list.isNotEmpty()) {
+                            (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
+                                list
+                            )
+                        }
+                    }
+                    searchExitIcon?.alpha = 1f
+                    binding.searchLoadingBar.alpha = 0f
                 }
 
                 is Resource.Failure -> {
-                    (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(emptyList())
-                    binding.searchLoadingBar.isVisible = false
+                    // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
+                    searchExitIcon?.alpha = 1f
+                    binding.searchLoadingBar.alpha = 0f
                 }
 
                 is Resource.Loading -> {
-                    binding.searchLoadingBar.isVisible = true
+                    searchExitIcon?.alpha = 0f
+                    binding.searchLoadingBar.alpha = 1f
                 }
             }
         }
@@ -557,8 +571,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                             binding.tvtypesChipsScroll.tvtypesChips,
                             searchItem.type.toMutableList()
                         )
-                    binding.mainSearch.setText(searchItem.searchText)
-                    search(searchItem.searchText)
+                    binding.mainSearch.setQuery(searchItem.searchText, true)
                 }
 
                 SEARCH_HISTORY_REMOVE -> {
@@ -609,13 +622,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             when (callback.clickAction) {
                 SEARCH_SUGGESTION_CLICK -> {
                     // Search directly
-                    binding.mainSearch.setText(callback.suggestion)
-                    search(callback.suggestion)
+                    binding.mainSearch.setQuery(callback.suggestion, true)
                     searchViewModel.clearSuggestions()
                 }
                 SEARCH_SUGGESTION_FILL -> {
                     // Fill the search box without searching
-                    binding.mainSearch.setText(callback.suggestion)
+                    binding.mainSearch.setQuery(callback.suggestion, false)
                 }
                 SEARCH_SUGGESTION_CLEAR -> {
                     // Clear suggestions (from footer button)
@@ -651,8 +663,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
                 // Queries are dropped if you are submitted before layout finishes
                 mainSearch.doOnLayout {
-                    mainSearch.setText(query)
-                    search(query)
+                    mainSearch.setQuery(query, true)
                 }
                 // Clear the query as to not make it request the same query every time the page is opened
                 arguments?.remove(SEARCH_QUERY)

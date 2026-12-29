@@ -54,6 +54,8 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
+import com.lagradost.cloudstream3.ui.account.AccountViewModel
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
@@ -555,6 +557,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     private val homeViewModel: HomeViewModel by activityViewModels()
+    private val accountViewModel: AccountViewModel by activityViewModels()
 
     fun addMovies(cards: List<SearchResponse>) {
         val ctx = context ?: run {
@@ -688,7 +691,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 true
             }
             homeChangeApi.setOnClickListener(apiChangeClickListener)
-            val homeMasterAdapter = HomeParentItemAdapterPreview(homeViewModel)
+            homeSwitchAccount.setOnClickListener {
+                activity?.showAccountSelectLinear()
+            }
+
+            val homeMasterAdapter = HomeParentItemAdapterPreview(
+                homeViewModel, accountViewModel
+            )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
 
@@ -701,6 +710,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     fromUI = true
                 )
                 showToast(R.string.action_reload, Toast.LENGTH_SHORT)
+            }
+
+            homePreviewSearchButton.setOnClickListener { _ ->
+                // Open blank screen.
+                homeViewModel.queryTextSubmit("")
             }
 
             homePreviewSettingsButton.setOnClickListener { view ->
@@ -815,6 +829,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeApiFab.text = displayApiName
                 homeChangeApi.text = displayApiName
                 homePreviewReloadProvider.isGone = (apiName == noneApi.name)
+                homePreviewSearchButton.isGone = (apiName == noneApi.name)
             }
         }
 
@@ -1020,7 +1035,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
             // Case 2: Focus is on plugin selector or nearby buttons -> Move to home navigation
             currentFocus.id == R.id.home_change_api ||
-            currentFocus.id == R.id.home_preview_reload_provider -> {
+            currentFocus.id == R.id.home_preview_reload_provider ||
+            currentFocus.id == R.id.home_preview_search_button -> {
                 activity?.findViewById<View>(R.id.navigation_home)?.requestFocus()
             }
             // Case 3: Any other location -> Use default back behavior

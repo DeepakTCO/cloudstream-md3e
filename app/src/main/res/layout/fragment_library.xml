@@ -166,7 +166,7 @@
             style="@style/ExtendedFloatingActionButton"
             android:layout_gravity="bottom|start"
             android:text="@string/home_random"
-            android:textColor="?attr/colorOnPrimary"
+            android:textColor="?attr/textColor"
             android:visibility="gone"
             app:icon="@drawable/ic_baseline_play_arrow_24"
             tools:ignore="ContentDescription"
@@ -180,20 +180,10 @@
             android:visibility="gone" />
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-            android:id="@+id/library_downloads"
-            style="@style/ExtendedFloatingActionButton"
-            android:layout_gravity="bottom|end"
-            android:layout_marginBottom="76dp"
-            android:contentDescription="@string/title_downloads"
-            android:text="@string/title_downloads"
-            app:icon="@drawable/netflix_download"
-            tools:ignore="ContentDescription" />
-
-        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"
             style="@style/ExtendedFloatingActionButton"
             android:text="@string/sort"
-            android:textColor="?attr/colorOnPrimary"
+            android:textColor="?attr/textColor"
             app:icon="@drawable/ic_baseline_sort_24"
             tools:ignore="ContentDescription" />
     </FrameLayout>

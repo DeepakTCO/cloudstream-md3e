@@ -59,7 +59,7 @@ class HomeScrollAdapter(
         when (binding) {
             is HomeScrollViewBinding -> {
                 binding.homeScrollPreview.loadImage(
-                    posterUrl,
+                    item.posterUrl ?: item.backgroundPosterUrl,
                     item.posterHeaders
                 )
                 binding.homeScrollPreview.contentDescription = item.name
