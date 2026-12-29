@@ -1134,12 +1134,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     )
                     val tagBgColor = ColorStateList.valueOf(opaqueTagColor)
                     val tagTextColor = root.context.colorFromAttribute(R.attr.textColor)
-                    val transparentCsl = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
                     for (i in 0 until resultTag.childCount) {
                         val chip = resultTag.getChildAt(i) as? Chip ?: continue
                         chip.chipStrokeWidth = 0f
                         chip.elevation = 0f
-                        chip.chipSurfaceColor = transparentCsl
                         chip.chipCornerRadius = 16f * dp
                         chip.chipBackgroundColor = tagBgColor
                         chip.setTextColor(tagTextColor)
