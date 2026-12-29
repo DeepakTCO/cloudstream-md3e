@@ -36,8 +36,10 @@ object DockClearance {
 
         var floatingLimit = dockTop
         bars.forEach { bar ->
-            // A floating tray keeps its bottom margin as the gap above the dock.
-            val margin = (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+            // A floating tray keeps its declared bottom margin as the gap above the dock,
+            // ignoring any insets.bottom already added by fixSystemBarsPadding.
+            val paramsMargin = (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+            val margin = bar.getTag(R.id.edge_to_edge_base_bottom_margin) as? Int ?: paramsMargin
             val barTop = lift(bar, dockTop - margin) - bar.height
             if (barTop < dockTop) floatingLimit = minOf(floatingLimit, barTop - gap)
         }

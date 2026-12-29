@@ -138,11 +138,50 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     ) {
         // Keep scrolled tabs inside the tray's rounded ends.
         binding.libraryTabLayout.clipToOutline = true
+        binding.providerSelector.clipToOutline = true
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.libraryDownloads.setOnClickListener {
             activity?.navigate(R.id.navigation_downloads)
         }
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+
+        // Keep both stacked Extended FABs the same width when extended (even after shrink/extend).
+        var equalFabWidth = 0
+        fun syncExtendedFabWidths() {
+            if (!binding.libraryDownloads.isExtended || !binding.sortFab.isExtended) return
+            val target = maxOf(binding.libraryDownloads.width, binding.sortFab.width, equalFabWidth)
+            if (target <= 0) return
+            equalFabWidth = target
+            listOf(binding.libraryDownloads, binding.sortFab).forEach { fab ->
+                if (fab.layoutParams.width != target) {
+                    fab.layoutParams = fab.layoutParams.apply { width = target }
+                }
+            }
+        }
+        val extendCallback = object :
+            com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton.OnChangedCallback() {
+            override fun onExtended(
+                extendedFab: com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            ) {
+                if (equalFabWidth > 0 && extendedFab.layoutParams.width != equalFabWidth) {
+                    extendedFab.layoutParams =
+                        extendedFab.layoutParams.apply { width = equalFabWidth }
+                }
+            }
+        }
+        binding.libraryDownloads.addOnExtendAnimationListener(object :
+            android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                extendCallback.onExtended(binding.libraryDownloads)
+            }
+        })
+        binding.sortFab.addOnExtendAnimationListener(object :
+            android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                extendCallback.onExtended(binding.sortFab)
+            }
+        })
+        binding.libraryDownloads.post { syncExtendedFabWidths() }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
             ?.apply {

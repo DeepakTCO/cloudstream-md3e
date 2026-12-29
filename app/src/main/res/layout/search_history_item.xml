@@ -5,32 +5,37 @@
     android:id="@+id/home_history_tab"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/outline_drawable_less"
+    android:layout_marginHorizontal="16dp"
+    android:layout_marginVertical="1dp"
+    android:clipToOutline="true"
     android:focusable="true"
+    android:foreground="@drawable/popup_item_ripple"
+    android:minHeight="52dp"
     android:nextFocusRight="@id/home_history_remove"
     android:orientation="horizontal">
-    <!-- android:foreground="?android:attr/selectableItemBackgroundBorderless"
-      -->
+
     <TextView
         android:id="@+id/home_history_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:padding="10dp"
+        android:paddingStart="20dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="14dp"
         android:textColor="?attr/textColor"
-        android:textSize="18sp"
+        android:textSize="16sp"
         app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/home_history_remove"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/home_history_remove"
         tools:text="Hello World" />
 
     <ImageView
         android:id="@+id/home_history_remove"
-        android:layout_width="wrap_content"
-        android:layout_height="match_parent"
-        android:layout_gravity="center_vertical|end"
-
-        android:background="@drawable/outline_drawable_less"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/popup_item_ripple"
         android:focusable="true"
         android:nextFocusLeft="@id/home_history_tab"
         android:padding="10dp"
@@ -38,6 +43,6 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:tint="?attr/white"
+        app:tint="?attr/textColor"
         tools:ignore="ContentDescription" />
 </androidx.constraintlayout.widget.ConstraintLayout>

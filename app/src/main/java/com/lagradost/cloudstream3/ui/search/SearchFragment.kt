@@ -255,7 +255,31 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchLoadingBar.alpha = 0f
         }
 
-        binding.voiceSearch.setOnClickListener { searchView ->
+        if (isLayout(PHONE)) {
+            val group = binding.tvtypesChipsScroll.tvtypesChips.root
+            val tv = android.util.TypedValue()
+            group.context.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+            val checkedColor = tv.data
+            val chipBg = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(checkedColor, android.graphics.Color.TRANSPARENT)
+            )
+            val dp = resources.displayMetrics.density
+            group.chipSpacingHorizontal = (4 * dp).toInt()
+            group.setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+            for (i in 0 until group.childCount) {
+                val chip = group.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                chip.chipStrokeWidth = 0f
+                chip.chipCornerRadius = 100f * dp
+                chip.chipBackgroundColor = chipBg
+                chip.chipMinHeight = 34f * dp
+                chip.chipStartPadding = 12f * dp
+                chip.chipEndPadding = 12f * dp
+                chip.setEnsureMinTouchTargetSize(false)
+            }
+        }
+
+        binding.root.findViewById<ImageView?>(R.id.voice_search)?.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
                 try {
                     if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {

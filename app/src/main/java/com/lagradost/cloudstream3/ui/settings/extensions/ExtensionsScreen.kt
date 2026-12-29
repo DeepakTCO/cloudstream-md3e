@@ -1561,6 +1561,8 @@ object ExtensionsScreen : Screen {
         val scope = rememberCoroutineScope()
 
         ExtendedFloatingActionButton(
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onBackground,
             elevation = FloatingActionButtonDefaults.elevation(
                 defaultElevation = 0.dp,

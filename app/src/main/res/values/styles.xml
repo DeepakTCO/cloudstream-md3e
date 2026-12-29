@@ -860,13 +860,25 @@
         <!--<item name="android:layout_height">35dp</item>-->
     </style>
 
+    <style name="ShapeAppearanceOverlay.MD3E.Fab" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
     <style name="ExtendedFloatingActionButton">
         <item name="elevation">0dp</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.MD3E.Fab</item>
+        <item name="android:fontFamily">@font/google_sans</item>
         <item name="android:textStyle">bold</item>
         <item name="backgroundTint">?attr/primaryGrayBackground</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
         <item name="tint">?attr/colorPrimary</item>
-        <item name="textColor">?attr/colorPrimary</item>
+        <item name="textColor">?attr/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
         <item name="iconTint">?attr/textColor</item>
+        <item name="android:minHeight">52dp</item>
         <item name="android:layout_margin">16dp</item>
         <item name="android:layout_gravity">end|bottom</item>
         <item name="textAllCaps">false</item>

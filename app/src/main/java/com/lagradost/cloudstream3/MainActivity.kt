@@ -1942,8 +1942,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             }
                             val floatingDock =
                                 navigationBarVisible.value && preferences.placement != 0
-                            if (floatingDock) dockHeightPx = height
-                            DockInsets.heightPx = if (floatingDock) height else 0
+                            // AsgardNavigationBar wraps the floating pill with floatingMargin on
+                            // both top and bottom; exclude the top margin so dockTop matches the
+                            // visible pill edge and stays locked as floatingMargin changes.
+                            val visibleHeight = if (floatingDock) {
+                                (height - preferences.floatingMargin.toPx).coerceAtLeast(0)
+                            } else {
+                                height
+                            }
+                            if (floatingDock) dockHeightPx = visibleHeight
+                            DockInsets.heightPx = if (floatingDock) visibleHeight else 0
                             val obstruction =
                                 if (navigationBarVisible.value && !floatingDock) -1 else 0
                             binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
@@ -1964,7 +1972,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 val location = IntArray(2)
                 root.getLocationInWindow(location)
                 val dockTop = if (dock > 0) location[1] + root.height - dock else Int.MAX_VALUE
-                DockClearance.apply(page, dockTop, 8.toPx)
+                DockClearance.apply(page, dockTop, 12.toPx)
             }
         }
 

@@ -1,9 +1,12 @@
 package com.lagradost.cloudstream3.ui.search
 
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isGone
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.SearchHistoryFooterBinding
 import com.lagradost.cloudstream3.databinding.SearchHistoryItemBinding
@@ -13,6 +16,7 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -35,21 +39,19 @@ const val SEARCH_HISTORY_CLEAR = 2
 
 class SearchHistoryAdaptor(
     private val clickCallback: (SearchHistoryCallback) -> Unit,
-) : NoStateAdapter<SearchHistoryItem>(diffCallback = BaseDiffCallback(itemSame = { a,b ->
+) : NoStateAdapter<SearchHistoryItem>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
     a.searchedAt == b.searchedAt && a.searchText == b.searchText
 })) {
-    
+
     // Add footer for all layouts
     override val footers = 1
-    
+
     override fun submitList(list: Collection<SearchHistoryItem>?, commitCallback: Runnable?) {
         super.submitList(list, commitCallback)
-        // Notify footer to rebind when list changes to update visibility
-        if (footers > 0) {
-            notifyItemChanged(itemCount - 1)
-        }
+        // Rebind items so first/last rounded corners update cleanly, plus footer visibility.
+        notifyDataSetChanged()
     }
-    
+
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {
         return ViewHolderState(
             SearchHistoryItemBinding.inflate(LayoutInflater.from(parent.context), parent, false),
@@ -63,6 +65,25 @@ class SearchHistoryAdaptor(
     ) {
         val binding = holder.view as? SearchHistoryItemBinding ?: return
         binding.apply {
+            val count = immutableCurrentList.size
+            val outer = 24.toPx.toFloat()
+            val inner = 6.toPx.toFloat()
+            val topRadius = if (position == 0) outer else inner
+            val bottomRadius = if (position == count - 1) outer else inner
+
+            val tv = TypedValue()
+            root.context.theme.resolveAttribute(R.attr.popupItemColor, tv, true)
+            homeHistoryTab.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(tv.data)
+                cornerRadii = floatArrayOf(
+                    topRadius, topRadius,
+                    topRadius, topRadius,
+                    bottomRadius, bottomRadius,
+                    bottomRadius, bottomRadius,
+                )
+            }
+
             homeHistoryTitle.text = item.searchText
 
             homeHistoryRemove.setOnClickListener {
@@ -73,18 +94,18 @@ class SearchHistoryAdaptor(
             }
         }
     }
-    
+
     override fun onCreateFooter(parent: ViewGroup): ViewHolderState<Any> {
         return ViewHolderState(
             SearchHistoryFooterBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         )
     }
-    
+
     override fun onBindFooter(holder: ViewHolderState<Any>) {
         val binding = holder.view as? SearchHistoryFooterBinding ?: return
         // Hide footer when list is empty
+        binding.root.isGone = immutableCurrentList.isEmpty()
         binding.searchClearCallHistory.apply {
-            isGone = immutableCurrentList.isEmpty()
             if (isLayout(TV or EMULATOR)) {
                 isFocusable = true
                 isFocusableInTouchMode = true
