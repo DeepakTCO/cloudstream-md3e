@@ -136,18 +136,21 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
-        // Let Library content scroll edge-to-edge behind the status bar; only pad the top header.
+        // Let Library content scroll edge-to-edge behind the status bar; pad the scrolling header
+        // child itself so the AppBarLayout collapses completely when scrolled down.
         if (isLayout(PHONE)) {
             val statusBarHeight = binding.root.context.let { ctx ->
                 val resId = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
                 if (resId > 0) ctx.resources.getDimensionPixelSize(resId) else 0
             }
-            binding.searchBar.setPadding(
-                binding.searchBar.paddingLeft,
-                statusBarHeight,
-                binding.searchBar.paddingRight,
-                binding.searchBar.paddingBottom
-            )
+            binding.searchBarContent?.let { header ->
+                header.setPadding(
+                    header.paddingLeft,
+                    statusBarHeight + (8 * resources.displayMetrics.density).toInt(),
+                    header.paddingRight,
+                    header.paddingBottom
+                )
+            }
         }
         // Keep scrolled tabs inside the tray's rounded ends.
         binding.libraryTabLayout.clipToOutline = true

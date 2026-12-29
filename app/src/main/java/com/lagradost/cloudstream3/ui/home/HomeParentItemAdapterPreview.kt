@@ -558,6 +558,45 @@ class HomeParentItemAdapterPreview(
 
             fixPaddingStatusbarMargin(topPadding)
 
+            if (!isLayout(TV or EMULATOR)) {
+                val ctx = itemView.context
+                val theme = ctx.theme
+                val tv = android.util.TypedValue()
+                theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+                val checkedColor = tv.data
+                theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+                val checkedTextColor = tv.data
+                theme.resolveAttribute(R.attr.textColor, tv, true)
+                val uncheckedTextColor = tv.data
+                theme.resolveAttribute(R.attr.primaryGrayBackground, tv, true)
+                val uncheckedBgColor = tv.data
+                val chipBg = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(checkedColor, uncheckedBgColor)
+                )
+                val chipText = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(checkedTextColor, uncheckedTextColor)
+                )
+                val dp = ctx.resources.displayMetrics.density
+                val chipGroup = toggleList.firstOrNull()?.first?.parent as? ChipGroup
+                chipGroup?.chipSpacingHorizontal = (4 * dp).toInt()
+                chipGroup?.setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+                (chipGroup?.parent as? android.widget.HorizontalScrollView)?.isHorizontalFadingEdgeEnabled = false
+                for ((chip, _) in toggleList) {
+                    chip.chipStrokeWidth = 0f
+                    chip.chipCornerRadius = 100f * dp
+                    chip.chipBackgroundColor = chipBg
+                    chip.setTextColor(chipText)
+                    chip.chipIconTint = chipText
+                    chip.isCheckedIconVisible = false
+                    chip.chipMinHeight = 34f * dp
+                    chip.chipStartPadding = 12f * dp
+                    chip.chipEndPadding = 12f * dp
+                    chip.setEnsureMinTouchTargetSize(false)
+                }
+            }
+
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false
                 chip.setOnCheckedChangeListener { _, isChecked ->

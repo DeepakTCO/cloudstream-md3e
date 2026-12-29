@@ -92,6 +92,9 @@ import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.openBatteryOp
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.UiImage
+import coil3.dispose
+import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
@@ -224,7 +227,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     ) {}
 
     override fun fixLayout(view: View) {
-        // The details artwork must extend into the status-bar area.
         activity?.window?.let { window ->
             WindowCompat.setDecorFitsSystemWindows(window, false)
             window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -232,8 +234,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 window.isStatusBarContrastEnforced = false
             }
         }
-        // Insets are handled by the floating header, not by shifting the page content.
-        fixSystemBarsPadding(view, padTop = false)
+        fixSystemBarsPadding(view, padTop = true)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -453,12 +454,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations
-        // The header floats over the page, so only it and the side panel need to clear the status bar.
-        context?.let { ctx ->
-            val statusBar = ctx.getStatusBarHeight()
-            binding.resultTopBar.updatePadding(top = statusBar + 8.toPx)
-            binding.resultRecommendations.root.updatePadding(top = statusBar + 68.toPx)
-        }
+        // Root already pads below the status bar so the header stays in its own solid bar.
+        binding.resultRecommendations.root.updatePadding(top = 8.toPx)
         syncBinding = binding.resultSync
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener
@@ -1034,12 +1031,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setText(d.titleText)
                     resultMetaSite.setText(d.apiName)
+                    resultMetaSite.isGone = true
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)
                     resultMetaDuration.setText(d.durationText)
                     resultMetaRating.setText(d.ratingText)
                     resultMetaStatus.setText(d.onGoingText)
                     resultMetaContentRating.setText(d.contentRatingText)
+                    resultMetaContentRating.isGone = true
                     resultCastText.setText(d.actorsText)
                     resultNextAiring.setText(d.nextAiringEpisode)
                     resultNextAiringTime.setText(d.nextAiringDate)
@@ -1063,12 +1062,27 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                     }
 
-                    bindLogo(
-                        url = d.logoUrl,
-                        headers = d.posterHeaders,
-                        titleView = resultTitle,
-                        logoView = backgroundPosterWatermarkBadge
-                    )
+                    // Always keep the text title visible inside the Title+Plot card on phone.
+                    resultTitle.isVisible = true
+                    backgroundPosterWatermarkBadge.dispose()
+                    if (d.logoUrl.isNullOrBlank()) {
+                        backgroundPosterWatermarkBadge.isVisible = false
+                    } else {
+                        backgroundPosterWatermarkBadge.isVisible = true
+                        backgroundPosterWatermarkBadge.loadImage(
+                            imageData = UiImage.Image(d.logoUrl, headers = d.posterHeaders),
+                            builder = {
+                                listener(
+                                    onSuccess = { _, _ ->
+                                        backgroundPosterWatermarkBadge.isVisible = true
+                                    },
+                                    onError = { _, _ ->
+                                        backgroundPosterWatermarkBadge.isVisible = false
+                                    }
+                                )
+                            }
+                        )
+                    }
 
                     var isExpanded = false
                     resultDescription.apply {
@@ -1082,6 +1096,22 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
 
                     populateChips(resultTag, d.tags)
+                    val dp = root.resources.displayMetrics.density
+                    val tagBgColor = ColorStateList.valueOf(
+                        root.context.colorFromAttribute(R.attr.popupItemColor)
+                    )
+                    val tagTextColor = root.context.colorFromAttribute(R.attr.textColor)
+                    for (i in 0 until resultTag.childCount) {
+                        val chip = resultTag.getChildAt(i) as? Chip ?: continue
+                        chip.chipStrokeWidth = 0f
+                        chip.chipCornerRadius = 16f * dp
+                        chip.chipBackgroundColor = tagBgColor
+                        chip.setTextColor(tagTextColor)
+                        chip.chipMinHeight = 36f * dp
+                        chip.chipStartPadding = 14f * dp
+                        chip.chipEndPadding = 14f * dp
+                        chip.setEnsureMinTouchTargetSize(false)
+                    }
 
                     resultComingSoon.isVisible = d.comingSoon
                     resultDataHolder.isGone = d.comingSoon
@@ -1093,7 +1123,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         true
                     )
 
-                    resultCastItems.isGone = !showCast || d.actors.isNullOrEmpty()
+                    val hideCast = !showCast || d.actors.isNullOrEmpty()
+                    resultCastContainer.isGone = hideCast
+                    resultCastItems.isGone = hideCast
                     (resultCastItems.adapter as? ActorAdaptor)?.submitList(if (showCast) d.actors else emptyList())
 
                     if (d.contentRatingText == null) {
