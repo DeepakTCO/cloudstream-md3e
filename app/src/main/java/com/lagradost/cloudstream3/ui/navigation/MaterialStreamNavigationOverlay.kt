@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +36,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
+import kotlinx.coroutines.delay
 import com.valhalla.asgard.navigation.AsgardNavItem
 import com.valhalla.asgard.navigation.AsgardNavigationAppearance
 import com.valhalla.asgard.navigation.AsgardNavigationBar
@@ -149,24 +153,31 @@ private fun NavigationItems(
     onDestinationSelected: (Int) -> Unit,
     onDestinationLongPress: (Int) -> Boolean,
 ) {
+    // Set while a long press is running, so the tap that comes with releasing it is ignored.
+    val suppressTap = remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationLongPress(destinationIds, onDestinationLongPress),
+            .navigationLongPress(destinationIds, suppressTap, onDestinationLongPress),
     ) {
         AsgardNavigationBar(
             items = items,
             selectedIndex = selectedIndex,
             onSelect = { index ->
-                destinationIds.getOrNull(index)?.let(onDestinationSelected)
+                if (!suppressTap.value) {
+                    destinationIds.getOrNull(index)?.let(onDestinationSelected)
+                }
             },
             configuration = configuration,
         )
     }
 }
 
+private const val NAVIGATION_TAP_GUARD_MS = 300L
+
 private fun Modifier.navigationLongPress(
     destinationIds: List<Int>,
+    suppressTap: MutableState<Boolean>,
     onDestinationLongPress: (Int) -> Boolean,
 ): Modifier = pointerInput(destinationIds, onDestinationLongPress) {
     awaitEachGesture {
@@ -180,7 +191,12 @@ private fun Modifier.navigationLongPress(
                 .toInt()
                 .coerceIn(destinationIds.indices)
             longPress.consume()
+            suppressTap.value = true
             onDestinationLongPress(destinationIds[index])
+            // Wait for the finger to lift, then keep the tap guard a moment so the release is ignored.
+            waitForUpOrCancellation()
+            delay(NAVIGATION_TAP_GUARD_MS)
+            suppressTap.value = false
         }
     }
 }

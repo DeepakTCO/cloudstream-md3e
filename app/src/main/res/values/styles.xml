@@ -816,11 +816,12 @@
         <item name="expandedActiveIndicatorPaddingBottom">0dp</item>
     </style>
 
+    <!-- Secondary button: the app's own surface and text tokens, so it reads in light and dark themes. -->
     <style name="BlackButton" parent="ExpressiveButton">
-        <item name="strokeColor">?attr/colorSurfaceContainerHigh</item>
-        <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
-        <item name="iconTint">?attr/colorOnSurface</item>
-        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="strokeColor">?attr/primaryGrayBackground</item>
+        <item name="backgroundTint">?attr/primaryGrayBackground</item>
+        <item name="iconTint">?attr/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
         <item name="rippleColor">?attr/colorPrimary</item>
     </style>
 
