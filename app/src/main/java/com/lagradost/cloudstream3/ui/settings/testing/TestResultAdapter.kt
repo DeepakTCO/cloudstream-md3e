@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.testing
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
-import androidx.appcompat.app.AlertDialog
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -100,7 +99,7 @@ class TestResultAdapter() :
         failDescription.text = messages?.lastLine() ?: resultLog.lastLine()
 
         logButton.setOnClickListener {
-            val builder: AlertDialog.Builder =
+            val builder =
                 SheetDialogBuilder(it.context, R.style.AlertDialogCustom)
             builder.setMessage(fullLog)
                 .setTitle(R.string.test_log)
