@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.ui.result
 
+import androidx.core.view.updatePadding
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -438,6 +441,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations
+        // The header floats over the page, so only it and the side panel need to clear the status bar.
+        context?.let { ctx ->
+            val statusBar = ctx.getStatusBarHeight()
+            binding.resultTopBar.updatePadding(top = statusBar + 8.toPx)
+            binding.resultRecommendations.root.updatePadding(top = statusBar + 68.toPx)
+        }
         syncBinding = binding.resultSync
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener

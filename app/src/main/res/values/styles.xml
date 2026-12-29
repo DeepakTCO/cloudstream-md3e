@@ -735,8 +735,8 @@
         <item name="cornerRadius">@dimen/rounded_button_radius</item>
         <item name="android:textSize">15sp</item>
 
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="insetTop">0dp</item>
+        <item name="insetBottom">0dp</item>
         <item name="android:foreground">@drawable/outline_drawable_less</item>
         <item name="android:tag">@string/tv_no_focus_tag</item>
     </style>
@@ -765,14 +765,14 @@
     -->
     <style name="BlackButton.Dialog" parent="BlackButton">
         <item name="android:foreground">@drawable/outline_drawable_less_inset</item>
-        <item name="android:insetTop">@dimen/dialog_buttons_inset</item>
-        <item name="android:insetBottom">@dimen/dialog_buttons_inset</item>
+        <item name="insetTop">@dimen/dialog_buttons_inset</item>
+        <item name="insetBottom">@dimen/dialog_buttons_inset</item>
     </style>
 
     <style name="WhiteButton.Dialog" parent="WhiteButton">
         <item name="android:foreground">@drawable/outline_drawable_less_inset</item>
-        <item name="android:insetTop">@dimen/dialog_buttons_inset</item>
-        <item name="android:insetBottom">@dimen/dialog_buttons_inset</item>
+        <item name="insetTop">@dimen/dialog_buttons_inset</item>
+        <item name="insetBottom">@dimen/dialog_buttons_inset</item>
     </style>
 
     <style name="BlackLabel" parent="@style/Widget.MaterialComponents.Tooltip">
@@ -895,11 +895,25 @@
     </style>
 
     <style name="MultiSelectButton" parent="BlackButton">
+        <!-- The medium Expressive size is 56dp tall with padding; squeezed into 40dp it cut the text. -->
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="insetTop">0dp</item>
+        <item name="insetBottom">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:minHeight">40dp</item>
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
     </style>
 
     <style name="SelectableButton" parent="ExpressiveButton">
+        <!-- The medium Expressive size is 56dp tall with padding; squeezed into 40dp it cut the text. -->
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="insetTop">0dp</item>
+        <item name="insetBottom">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:minHeight">40dp</item>
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
         <item name="strokeColor">?attr/colorPrimary</item>
@@ -986,8 +1000,8 @@
         <item name="android:textSize">14sp</item>
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:layout_marginEnd">4dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:insetTop">0dp</item>
+        <item name="insetBottom">0dp</item>
+        <item name="insetTop">0dp</item>
     </style>
 
     <style name="ResultSmallButtonTV">
@@ -1042,8 +1056,8 @@
         <item name="android:textSize">10sp</item>
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:layout_marginEnd">4dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:insetTop">0dp</item>
+        <item name="insetBottom">0dp</item>
+        <item name="insetTop">0dp</item>
     </style>
 
     <!--@color/white ?attr/colorPrimary-->
