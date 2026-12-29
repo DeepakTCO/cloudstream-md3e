@@ -618,6 +618,56 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 activity?.popCurrentPage()
             }
 
+            resultOverflow.setOnClickListener { anchor ->
+                val menuItems = buildList {
+                    if (mediaRouteButton.isVisible) {
+                        add(R.id.media_route_button to getString(R.string.player_settings_select_cast_device))
+                    }
+                    if (resultFavorite.isVisible) {
+                        val favoriteLabel = if (viewModel.favoriteStatus.value == true) {
+                            R.string.action_remove_from_favorites
+                        } else {
+                            R.string.action_add_to_favorites
+                        }
+                        add(R.id.result_favorite to getString(favoriteLabel))
+                    }
+                    if (resultSubscribe.isVisible) {
+                        val subscribeLabel = if (viewModel.subscribeStatus.value == true) {
+                            "Unsubscribe"
+                        } else {
+                            "Subscribe"
+                        }
+                        add(R.id.result_subscribe to subscribeLabel)
+                    }
+                    if (resultShare.hasOnClickListeners()) {
+                        add(R.id.result_share to getString(R.string.result_share))
+                    }
+                    if (resultOpenInBrowser.isVisible && resultOpenInBrowser.hasOnClickListeners()) {
+                        add(R.id.result_open_in_browser to getString(R.string.result_open_in_browser))
+                    }
+                    if (resultSearch.isVisible) {
+                        add(R.id.result_search to getString(R.string.result_search_tooltip))
+                    }
+                    if (resultMiniSync.isVisible) {
+                        add(R.id.result_mini_sync to "Sync status")
+                    }
+                }
+
+                if (menuItems.isNotEmpty()) {
+                    anchor.popupMenuNoIconsAndNoStringRes(menuItems) {
+                        when (itemId) {
+                            R.id.media_route_button -> mediaRouteButton.performClick()
+                            R.id.result_favorite -> resultFavorite.performClick()
+                            R.id.result_subscribe -> resultSubscribe.performClick()
+                            R.id.result_share -> resultShare.performClick()
+                            R.id.result_open_in_browser -> resultOpenInBrowser.performClick()
+                            R.id.result_search -> resultSearch.performClick()
+                            R.id.result_mini_sync -> resultMiniSync.performClick()
+                        }
+                    }
+                }
+            }
+
             activity?.attachBackPressedCallback(this@ResultFragmentPhone.toString()) {
                 if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
                     runDefault()
@@ -1483,24 +1533,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
 
+        binding?.resultOverlappingPanels?.setEndPanelLockState(
+            if (isInvalid) OverlappingPanelsLayout.LockState.CLOSE
+            else OverlappingPanelsLayout.LockState.UNLOCKED
+        )
+
         binding?.apply {
-            resultRecommendationsBtt.isGone = isInvalid
-            resultRecommendationsBtt.setOnClickListener {
-                val nextFocusDown = if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                    resultOverlappingPanels.openEndPanel()
-                    R.id.result_recommendations
-                } else {
-                    resultOverlappingPanels.closePanels()
-                    R.id.result_description
-                }
-                resultBinding?.apply {
-                    resultRecommendationsBtt.nextFocusDownId = nextFocusDown
-                    resultSearch.nextFocusDownId = nextFocusDown
-                    resultOpenInBrowser.nextFocusDownId = nextFocusDown
-                    resultShare.nextFocusDownId = nextFocusDown
-                }
-            }
-            resultOverlappingPanels.setEndPanelLockState(if (isInvalid) OverlappingPanelsLayout.LockState.CLOSE else OverlappingPanelsLayout.LockState.UNLOCKED)
 
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->
                 // very dirty selection
