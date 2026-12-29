@@ -101,10 +101,10 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
     // and cards become the same colour as the page.
     fun tone(amount: Float) = lerp(background, onBackground, amount)
     val isPureBlack = background == Color.Black
-    val low = if (isPureBlack) Color(0xFF18181C) else tone(0.09f)
-    val mid = if (isPureBlack) Color(0xFF1E1E22) else surfaceContainer
-    val high = if (isPureBlack) Color(0xFF25252A) else tone(0.13f)
-    val highest = if (isPureBlack) Color(0xFF2E2E34) else tone(0.17f)
+    val low = if (isPureBlack) Color(0xFF18181C) else tone(0.08f)
+    val mid = if (isPureBlack) Color(0xFF1E1E22) else lerp(background, surfaceVariant, 0.58f)
+    val high = if (isPureBlack) Color(0xFF25252A) else surfaceVariant
+    val highest = if (isPureBlack) Color(0xFF2E2E34) else tone(0.18f)
     val accentContainer = lerp(background, primary, 0.28f)
     darkColorScheme(
         primary = primary,

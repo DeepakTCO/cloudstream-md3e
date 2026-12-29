@@ -12,6 +12,7 @@
         <item name="primaryGrayBackground">@android:color/system_neutral1_50</item>
         <item name="iconGrayBackground">@android:color/system_neutral1_100</item>
         <item name="boxItemBackground">@android:color/system_neutral1_50</item>
+        <item name="popupItemColor">@color/dynamic_popup_item_light</item>
         <item name="textColor">@android:color/system_neutral1_900</item>
         <item name="grayTextColor">@android:color/system_neutral2_600</item>
         <item name="iconColor">@android:color/system_neutral2_700</item>
@@ -36,6 +37,7 @@
         <item name="primaryGrayBackground">@android:color/system_neutral1_800</item>
         <item name="iconGrayBackground">@android:color/system_neutral1_700</item>
         <item name="boxItemBackground">@android:color/system_neutral1_800</item>
+        <item name="popupItemColor">@color/dynamic_popup_item_dark</item>
         <item name="textColor">@android:color/system_neutral1_100</item>
         <item name="grayTextColor">@android:color/system_neutral2_400</item>
         <item name="iconColor">@android:color/system_neutral2_200</item>

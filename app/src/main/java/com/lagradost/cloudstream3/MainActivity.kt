@@ -755,7 +755,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val showBottomNavigation = isNavVisible && !isLandscape()
         navigationBarVisible.value = showBottomNavigation
-        val navigationPreferences = CloudStreamNavigationPreferences.read(this)
+        val navigationPreferences = navigationPresentation.value
+            ?: CloudStreamNavigationPreferences.read(this).also {
+                navigationPresentation.value = it
+            }
         val reservesBottomNavigationSpace =
             showBottomNavigation && navigationPreferences.placement == 0
 
@@ -764,13 +767,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             reservesBottomNavigationSpace -> -1
             else -> 0
         }
-        // The measured height is kept: it is only reported again when the dock changes size.
-        DockInsets.heightPx =
+        val newDockHeight =
             if (showBottomNavigation && !reservesBottomNavigationSpace) dockHeightPx else 0
-        binding?.homeRoot?.requestLayout()
-        binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
-        window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
-        binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
+        val dockChanged = DockInsets.heightPx != newDockHeight ||
+            binding?.homeRoot?.getTag(R.id.edge_to_edge_nav_obstruction) != initialDockObstruction
+        DockInsets.heightPx = newDockHeight
+        if (dockChanged) {
+            binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
+            window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, initialDockObstruction)
+            binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
+            binding?.homeRoot?.requestLayout()
+        }
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()

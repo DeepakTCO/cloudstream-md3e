@@ -245,7 +245,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_baseline_close_24),
+                                painter = painterResource(R.drawable.np_ic_close),
                                 contentDescription = stringResource(R.string.cancel),
                                 tint = textColor,
                                 modifier = Modifier.size(20.dp),
@@ -338,7 +338,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_baseline_close_24),
+                                    painter = painterResource(R.drawable.np_ic_close),
                                     contentDescription = stringResource(R.string.delete),
                                     tint = textColor,
                                     modifier = Modifier.size(20.dp),

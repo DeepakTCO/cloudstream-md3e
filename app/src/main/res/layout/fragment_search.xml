@@ -45,7 +45,7 @@
                     android:nextFocusUp="@id/nav_rail_view"
                     android:nextFocusDown="@id/search_autofit_results"
                     android:paddingStart="-6dp"
-                    app:closeIcon="@drawable/ic_baseline_close_24"
+                    app:closeIcon="@drawable/np_ic_close"
                     app:iconifiedByDefault="false"
                     app:queryBackground="@color/transparent"
                     app:queryHint="@string/search_hint"

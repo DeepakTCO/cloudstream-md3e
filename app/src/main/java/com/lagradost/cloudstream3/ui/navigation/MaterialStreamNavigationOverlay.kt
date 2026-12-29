@@ -117,7 +117,11 @@ fun MaterialStreamNavigationOverlay(
 
     val selectedIndex = destinationIds.indexOf(selectedDestination).coerceAtLeast(0)
     val floating = preferences.placement == 1
-    val configuration = navigationConfiguration(preferences, floating)
+    val shape = navigationShape(preferences.containerShape)
+    val indicatorShape = navigationShape(preferences.indicatorShape)
+    val configuration = remember(preferences, floating, shape, indicatorShape) {
+        buildNavigationConfiguration(preferences, floating, shape, indicatorShape)
+    }
     // The bar widens the selected item when it shows only that item's label (settings 0 and 1).
     val expandsSelected = preferences.showIcons && preferences.labels in 0..1
 
@@ -179,12 +183,15 @@ private fun NavigationItems(
     LaunchedEffect(selectedIndex) {
         if (selectedIndex == lastSelectedIndex) return@LaunchedEffect
         lastSelectedIndex = selectedIndex
-        dockBounce.snapTo(0.978f)
+        dockBounce.animateTo(
+            targetValue = 0.985f,
+            animationSpec = androidx.compose.animation.core.tween(durationMillis = 65),
+        )
         dockBounce.animateTo(
             targetValue = 1f,
             animationSpec = androidx.compose.animation.core.spring(
                 dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
             ),
         )
     }
@@ -274,10 +281,11 @@ private fun itemIndexAt(
     return count - 1
 }
 
-@Composable
-private fun navigationConfiguration(
+private fun buildNavigationConfiguration(
     preferences: CloudStreamNavigationPreferences,
     floating: Boolean,
+    containerShape: Shape?,
+    indicatorShape: Shape?,
 ): AsgardNavigationConfiguration {
     val labels = if (!preferences.showIcons) {
         AsgardNavigationLabels.Always
@@ -303,8 +311,8 @@ private fun navigationConfiguration(
         },
         labels = labels,
         showIcons = preferences.showIcons,
-        containerShape = navigationShape(preferences.containerShape),
-        indicatorShape = navigationShape(preferences.indicatorShape),
+        containerShape = containerShape,
+        indicatorShape = indicatorShape,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(preferences.contentPadding.dp),
         floatingMargin = preferences.floatingMargin.dp,
         spacing = preferences.spacing.dp,

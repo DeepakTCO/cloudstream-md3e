@@ -81,31 +81,54 @@ object BounceAnimations {
             .start()
     }
 
-    /** Updates live predictive-back scale + directional slide preview for a view. */
+    private val nextPlayerPopInterpolator =
+        android.view.animation.PathInterpolator(0.3f, 0.3f, 0.3f, 1f)
+
+    /**
+     * Updates live predictive-back scale, directional parallax slide (Next Player 0.25x ratio),
+     * and temporary rounded corner clipping during the gesture.
+     */
     fun View.applyPredictiveBackProgress(
         backEvent: BackEventCompat,
-        maxTranslationDp: Float = 28f,
-        minScale: Float = 0.92f,
+        maxTranslationDp: Float = 0f,
+        minScale: Float = 0.94f,
     ) {
         animate().cancel()
         val p = backEvent.progress.coerceIn(0f, 1f)
         val scale = 1f - (1f - minScale) * p
         val dir = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-        val maxPx = maxTranslationDp * resources.displayMetrics.density
+        val maxPx = if (maxTranslationDp > 0f) {
+            maxTranslationDp * resources.displayMetrics.density
+        } else {
+            width.coerceAtLeast(1) * 0.25f
+        }
         scaleX = scale
         scaleY = scale
         translationX = dir * maxPx * p
+        if (p > 0.01f && !clipToOutline) {
+            val radius = 28f * resources.displayMetrics.density
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+            clipToOutline = true
+        }
     }
 
-    /** Bounces a view back to its resting state when a predictive back swipe is cancelled. */
+    /** Settles a view back using Next Player's cubic-bezier pop easing when predictive back cancels. */
     fun View.resetPredictiveBackSpring() {
         animate().cancel()
         animate()
             .scaleX(1f)
             .scaleY(1f)
             .translationX(0f)
-            .setDuration(280L)
-            .setInterpolator(cancelBackInterpolator)
+            .setDuration(300L)
+            .setInterpolator(nextPlayerPopInterpolator)
+            .withEndAction {
+                clipToOutline = false
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            }
             .start()
     }
 }

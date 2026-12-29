@@ -168,7 +168,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     private val volumeIcons = listOf(
         R.drawable.ic_baseline_volume_mute_24,
         R.drawable.ic_baseline_volume_down_24,
-        R.drawable.ic_baseline_volume_up_24,
+        R.drawable.np_ic_volume,
     )
 
     /** Double-tap / tap state */
