@@ -34,7 +34,7 @@ object DockClearance {
         val lists = mutableListOf<ViewGroup>()
         visit(page, bars, floating, lists)
 
-        var floatingLimit = dockTop
+        var floatingLimit = dockTop - gap
         bars.forEach { bar ->
             // A floating tray keeps its declared bottom margin as the gap above the dock,
             // ignoring any insets.bottom already added by fixSystemBarsPadding.

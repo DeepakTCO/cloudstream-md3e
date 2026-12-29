@@ -257,21 +257,37 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         if (isLayout(PHONE)) {
             val group = binding.tvtypesChipsScroll.tvtypesChips.root
+            val theme = group.context.theme
             val tv = android.util.TypedValue()
-            group.context.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+            theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
             val checkedColor = tv.data
+            theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+            val checkedTextColor = tv.data
+            theme.resolveAttribute(R.attr.textColor, tv, true)
+            val uncheckedTextColor = tv.data
+
             val chipBg = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(checkedColor, android.graphics.Color.TRANSPARENT)
             )
+            val chipText = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(checkedTextColor, uncheckedTextColor)
+            )
+            val transparent = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
             val dp = resources.displayMetrics.density
+            binding.tvtypesChipsScroll.root.isHorizontalFadingEdgeEnabled = false
             group.chipSpacingHorizontal = (4 * dp).toInt()
             group.setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
             for (i in 0 until group.childCount) {
                 val chip = group.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
                 chip.chipStrokeWidth = 0f
+                chip.chipSurfaceColor = transparent
                 chip.chipCornerRadius = 100f * dp
                 chip.chipBackgroundColor = chipBg
+                chip.setTextColor(chipText)
+                chip.chipIconTint = chipText
+                chip.isCheckedIconVisible = false
                 chip.chipMinHeight = 34f * dp
                 chip.chipStartPadding = 12f * dp
                 chip.chipEndPadding = 12f * dp

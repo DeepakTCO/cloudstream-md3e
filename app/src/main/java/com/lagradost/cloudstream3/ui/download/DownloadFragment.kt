@@ -150,11 +150,13 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             val size = cards.currentDownloads.size + cards.queue.size
             val context = binding.root.context
             val baseText = context.getString(R.string.download_queue)
-            binding.downloadQueueText.text = if (size > 0) {
+            val label = if (size > 0) {
                 "$baseText (${cards.currentDownloads.size}/$size)"
             } else {
                 baseText
             }
+            binding.downloadQueueButton.contentDescription = label
+            binding.downloadQueueButton.tooltipText = label
         }
 
         observe(downloadViewModel.selectedBytes) {

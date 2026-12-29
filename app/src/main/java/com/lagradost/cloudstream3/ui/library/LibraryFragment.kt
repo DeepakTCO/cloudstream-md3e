@@ -125,7 +125,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padTop = true,
+            padTop = !isLayout(PHONE),
             padBottom = true,
             padLeft = !isLayout(PHONE)
         )
@@ -136,6 +136,19 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
+        // Let Library content scroll edge-to-edge behind the status bar; only pad the top header.
+        if (isLayout(PHONE)) {
+            val statusBarHeight = binding.root.context.let { ctx ->
+                val resId = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (resId > 0) ctx.resources.getDimensionPixelSize(resId) else 0
+            }
+            binding.searchBar.setPadding(
+                binding.searchBar.paddingLeft,
+                statusBarHeight,
+                binding.searchBar.paddingRight,
+                binding.searchBar.paddingBottom
+            )
+        }
         // Keep scrolled tabs inside the tray's rounded ends.
         binding.libraryTabLayout.clipToOutline = true
         binding.providerSelector.clipToOutline = true
@@ -145,19 +158,42 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
         binding.librarySort.setOnClickListener(sortChangeClickListener)
 
-        // Keep both stacked Extended FABs the same width when extended (even after shrink/extend).
+        // Ensure both FABs are extended & visible immediately on entry and share the same width.
         var equalFabWidth = 0
         fun syncExtendedFabWidths() {
-            if (!binding.libraryDownloads.isExtended || !binding.sortFab.isExtended) return
-            val target = maxOf(binding.libraryDownloads.width, binding.sortFab.width, equalFabWidth)
-            if (target <= 0) return
+            val downloads = binding.libraryDownloads
+            val sort = binding.sortFab
+            if (!downloads.isExtended || !sort.isExtended) return
+            if (downloads.width <= 0 || sort.width <= 0) return
+            val target = maxOf(downloads.width, sort.width, equalFabWidth)
             equalFabWidth = target
-            listOf(binding.libraryDownloads, binding.sortFab).forEach { fab ->
+            listOf(downloads, sort).forEach { fab ->
                 if (fab.layoutParams.width != target) {
                     fab.layoutParams = fab.layoutParams.apply { width = target }
                 }
             }
         }
+        val initialMeasureListener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int
+            ) {
+                if (binding.libraryDownloads.width > 0 && binding.sortFab.width > 0) {
+                    binding.libraryDownloads.removeOnLayoutChangeListener(this)
+                    binding.sortFab.removeOnLayoutChangeListener(this)
+                    syncExtendedFabWidths()
+                }
+            }
+        }
+        binding.libraryDownloads.addOnLayoutChangeListener(initialMeasureListener)
+        binding.sortFab.addOnLayoutChangeListener(initialMeasureListener)
         val extendCallback = object :
             com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton.OnChangedCallback() {
             override fun onExtended(
@@ -181,6 +217,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 extendCallback.onExtended(binding.sortFab)
             }
         })
+        binding.libraryDownloads.extend()
+        binding.sortFab.extend()
         binding.libraryDownloads.post { syncExtendedFabWidths() }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)

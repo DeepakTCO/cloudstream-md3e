@@ -196,7 +196,7 @@
             <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
                 android:id="@+id/library_downloads"
                 style="@style/ExtendedFloatingActionButton"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_gravity="end"
                 android:layout_margin="0dp"
                 android:contentDescription="@string/title_downloads"
@@ -213,7 +213,7 @@
             <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
                 android:id="@+id/sort_fab"
                 style="@style/ExtendedFloatingActionButton"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_gravity="end"
                 android:layout_margin="0dp"
                 android:text="@string/sort"
