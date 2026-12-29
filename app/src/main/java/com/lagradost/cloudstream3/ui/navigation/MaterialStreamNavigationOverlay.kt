@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +37,9 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.valhalla.asgard.navigation.AsgardNavItem
 import com.valhalla.asgard.navigation.AsgardNavigationAppearance
 import com.valhalla.asgard.navigation.AsgardNavigationBar
@@ -155,10 +158,11 @@ private fun NavigationItems(
 ) {
     // Set while a long press is running, so the tap that comes with releasing it is ignored.
     val suppressTap = remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationLongPress(destinationIds, suppressTap, onDestinationLongPress),
+            .navigationLongPress(destinationIds, suppressTap, scope, onDestinationLongPress),
     ) {
         AsgardNavigationBar(
             items = items,
@@ -178,6 +182,7 @@ private const val NAVIGATION_TAP_GUARD_MS = 300L
 private fun Modifier.navigationLongPress(
     destinationIds: List<Int>,
     suppressTap: MutableState<Boolean>,
+    scope: CoroutineScope,
     onDestinationLongPress: (Int) -> Boolean,
 ): Modifier = pointerInput(destinationIds, onDestinationLongPress) {
     awaitEachGesture {
@@ -195,8 +200,11 @@ private fun Modifier.navigationLongPress(
             onDestinationLongPress(destinationIds[index])
             // Wait for the finger to lift, then keep the tap guard a moment so the release is ignored.
             waitForUpOrCancellation()
-            delay(NAVIGATION_TAP_GUARD_MS)
-            suppressTap.value = false
+            // Launched outside the restricted gesture scope, so it can delay.
+            scope.launch {
+                delay(NAVIGATION_TAP_GUARD_MS)
+                suppressTap.value = false
+            }
         }
     }
 }
