@@ -366,7 +366,7 @@
                             android:visibility="visible"
                             android:format12Hour="hh:mm a"
                             android:format24Hour="HH:mm"
-                            android:fontFamily="@font/google_sans"
+                            android:fontFamily="@font/nunito"
                             android:textStyle="bold" />
 
                     <LinearLayout
