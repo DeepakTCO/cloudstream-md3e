@@ -103,6 +103,7 @@ class SourceSearchFragment : BaseComposeFragment() {
         val view = LocalView.current
         val focusManager = LocalFocusManager.current
         val density = LocalDensity.current.density
+        val haptics = com.lagradost.cloudstream4.haptics.rememberAppHaptics()
 
         // Match exact XML theme colors used by multisource Search and bottom sheets.
         val pageBg = remember(context) { context.resolveThemeColor(R.attr.primaryBlackBackground) }
@@ -236,6 +237,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .clickable {
+                                    haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
                                     query = ""
                                     searchViewModel.clearSearch()
                                     searchViewModel.updateHistory()
@@ -254,11 +256,14 @@ class SourceSearchFragment : BaseComposeFragment() {
             }
 
             if (loading && !showHistory) {
-                LinearProgressIndicator(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.lagradost.cloudstream4.compose.ExpressiveLoadingIndicator()
+                }
             }
 
             if (showHistory) {
@@ -305,6 +310,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 .clip(itemShape)
                                 .background(historyItemBg)
                                 .clickable(interactionSource = rowInteraction, indication = androidx.compose.foundation.LocalIndication.current) {
+                                    haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
                                     query = item.searchText
                                     runSearch(item.searchText)
                                 }
@@ -325,6 +331,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .clickable {
+                                        haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.REJECT)
                                         removeKey("$currentAccount/$SEARCH_HISTORY_KEY", item.key)
                                         searchViewModel.updateHistory()
                                     },
@@ -359,7 +366,10 @@ class SourceSearchFragment : BaseComposeFragment() {
                                     label = "clearBtnBounce",
                                 )
                                 Button(
-                                    onClick = { confirmClearHistory() },
+                                    onClick = {
+                                        haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
+                                        confirmClearHistory()
+                                    },
                                     interactionSource = btnInteraction,
                                     modifier = Modifier.graphicsLayer {
                                         scaleX = btnScale
@@ -430,6 +440,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                                     scaleY = cardScale
                                 }
                                 .clickable(interactionSource = cardInteraction, indication = androidx.compose.foundation.LocalIndication.current) {
+                                    haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
                                     SearchHelper.handleSearchClickCallback(
                                         SearchClickCallback(SEARCH_ACTION_LOAD, view, index, card)
                                     )

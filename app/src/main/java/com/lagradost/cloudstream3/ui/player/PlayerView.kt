@@ -184,7 +184,7 @@ class PlayerView @JvmOverloads constructor(
     var subView: SubtitleView? = null
     var playerPausePlayHolderHolder: FrameLayout? = null
     var playerPausePlay: ImageView? = null
-    var playerBuffering: ProgressBar? = null
+    var playerBuffering: View? = null
     /** The Media3/ExoPlayer [androidx.media3.ui.PlayerView] widget. */
     var exoPlayerView: androidx.media3.ui.PlayerView? = null
     var piphide: FrameLayout? = null

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.preview
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import org.jetbrains.compose.resources.painterResource
 
@@ -22,11 +23,13 @@ fun SwitchPreferenceWidget(
     checked: Boolean = false,
     onCheckedChanged: (Boolean) -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     TextPreferenceWidget(
         modifier = modifier,
         title = title,
         subtitle = subtitle,
         icon = icon,
+        performHaptic = false,
         widget = {
             Switch(
                 checked = checked,
@@ -34,7 +37,11 @@ fun SwitchPreferenceWidget(
                 modifier = Modifier.padding(start = TrailingWidgetBuffer),
             )
         },
-        onPreferenceClick = { onCheckedChanged(!checked) },
+        onPreferenceClick = {
+            val next = !checked
+            haptics.toggle(next)
+            onCheckedChanged(next)
+        },
     )
 }
 

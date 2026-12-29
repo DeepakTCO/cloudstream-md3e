@@ -84,6 +84,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         }
 
         AppDebug.isDebug = BuildConfig.DEBUG
+        com.lagradost.cloudstream4.haptics.initAppHaptics(this)
     }
 
     override fun attachBaseContext(base: Context?) {

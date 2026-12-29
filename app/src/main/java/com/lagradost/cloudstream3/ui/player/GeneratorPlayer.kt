@@ -2483,7 +2483,19 @@ class GeneratorPlayer : FullScreenPlayer() {
             loadLink(selectedLink, true)
         }
 
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.overlayLoadingSkipButton.attachBounceOnTouch(0.92f)
+            binding.playerLoadingGoBack.attachBounceOnTouch(0.88f)
+        }
         binding.overlayLoadingSkipButton.setOnClickListener {
+            com.lagradost.cloudstream4.haptics.AppHapticsState.let { state ->
+                if (state.enabled) {
+                    androidx.core.view.ViewCompat.performHapticFeedback(
+                        it,
+                        androidx.core.view.HapticFeedbackConstantsCompat.CONFIRM,
+                    )
+                }
+            }
             // Mark as "success" early
             viewModel.modifyState {
                 copy(loading = Resource.Success(Unit))

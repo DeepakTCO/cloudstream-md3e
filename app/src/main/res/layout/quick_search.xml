@@ -58,17 +58,14 @@
                 app:searchIcon="@drawable/search_icon"
                 tools:ignore="RtlSymmetry">
 
-                <androidx.core.widget.ContentLoadingProgressBar
+                <com.google.android.material.loadingindicator.LoadingIndicator
                     android:id="@+id/quick_search_loading_bar"
-                    style="@style/Widget.AppCompat.ProgressBar"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    style="@style/Widget.Material3.LoadingIndicator"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:layout_gravity="center"
                     android:layout_marginStart="-35dp"
-                    android:foregroundTint="@color/white"
-                    android:progressTint="@color/white">
-
-                </androidx.core.widget.ContentLoadingProgressBar>
+                    app:indicatorSize="22dp" />
                 <!--app:queryHint="@string/search_hint"
                  android:background="@color/grayBackground" @color/itemBackground
                             app:searchHintIcon="@drawable/search_white"

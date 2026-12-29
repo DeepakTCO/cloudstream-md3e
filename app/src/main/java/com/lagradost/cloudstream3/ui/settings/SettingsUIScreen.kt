@@ -352,6 +352,16 @@ object SettingsUIScreen : SearchableSettings {
                         subtitle = stringResource(R.string.random_button_settings_desc),
                         icon = painterResource(R.drawable.shuffle_24px)
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.hapticFeedback,
+                        title = "Haptic feedback",
+                        subtitle = "Vibrate subtly on taps, switches, and navigation",
+                        icon = painterResource(R.drawable.ic_baseline_touch_app_24),
+                        onValueChanged = { newValue ->
+                            com.lagradost.cloudstream4.haptics.AppHapticsState.enabled = newValue
+                            return@SwitchPreference true
+                        }
+                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.confirmExit,
                         title = stringResource(R.string.confirm_before_exiting_title),

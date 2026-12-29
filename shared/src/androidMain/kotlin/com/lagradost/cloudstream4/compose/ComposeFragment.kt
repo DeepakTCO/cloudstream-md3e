@@ -9,10 +9,13 @@ import android.view.ViewGroup
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.lagradost.cloudstream4.haptics.AppHapticsProvider
+import com.lagradost.cloudstream4.haptics.AppHapticsState
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.cloudstream4.theme.perfToMode
@@ -38,7 +41,13 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
     val dynamicColors by settings.ui.dynamicColors.collectAsState()
     val amoledDark by settings.ui.amoledDark.collectAsState()
     val layout by settings.ui.layout.collectAsState()
+    val hapticsEnabled by settings.ui.hapticFeedback.collectAsState()
     val layoutFlag = DeviceLayout.layoutToFlag(LocalContext.current, layout)
+
+    AppHapticsState.enabled = hapticsEnabled
+    SideEffect {
+        AppHapticsState.enabled = hapticsEnabled
+    }
 
     CloudStreamTheme(
         mode = perfToMode(mode),
@@ -49,12 +58,14 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
             "No OnBackPressedDispatcherOwner was provided via LocalOnBackPressedDispatcherOwner"
         }.onBackPressedDispatcher
 
-        CompositionLocalProvider(
-            LocalBackPress provides backDispatcher::onBackPressed,
-            DeviceLayout.LocalLayout provides layoutFlag,
-            LocalBottomObstruction provides with(LocalDensity.current) { DockInsets.heightPx.toDp() }
-        ) {
-            content()
+        AppHapticsProvider {
+            CompositionLocalProvider(
+                LocalBackPress provides backDispatcher::onBackPressed,
+                DeviceLayout.LocalLayout provides layoutFlag,
+                LocalBottomObstruction provides with(LocalDensity.current) { DockInsets.heightPx.toDp() }
+            ) {
+                content()
+            }
         }
     }
 }

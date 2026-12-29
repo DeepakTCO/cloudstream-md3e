@@ -330,6 +330,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.searchFilter.attachBounceOnTouch(0.88f)
+        }
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
                 val validAPIs = ctx.filterProviderByPreferredMedia(hasHomePageIsRequired = false)

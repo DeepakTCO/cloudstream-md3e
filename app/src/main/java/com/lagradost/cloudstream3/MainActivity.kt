@@ -1432,13 +1432,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         updateLocale()
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeCompat()
-        try {
-            if (isCastApiAvailable()) {
-                CastContext.getSharedInstance(this) { it.run() }
-                    .addOnSuccessListener { mSessionManager = it.sessionManager }
+        window.decorView.post {
+            try {
+                if (!isDestroyed && isCastApiAvailable()) {
+                    CastContext.getSharedInstance(this) { it.run() }
+                        .addOnSuccessListener { mSessionManager = it.sessionManager }
+                }
+            } catch (t: Throwable) {
+                logError(t)
             }
-        } catch (t: Throwable) {
-            logError(t)
         }
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

@@ -83,11 +83,12 @@ fun LogcatDialog(dismiss: () -> Unit) {
         },
         text = {
             if (isLoading) {
-                LinearProgressIndicator(
+                androidx.compose.foundation.layout.Box(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    com.lagradost.cloudstream4.compose.ExpressiveLoadingIndicator()
+                }
             }
             LazyColumn(
                 modifier = Modifier.focusProperties {

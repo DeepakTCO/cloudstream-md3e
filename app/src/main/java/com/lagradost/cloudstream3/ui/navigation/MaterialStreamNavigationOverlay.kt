@@ -17,8 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -33,6 +37,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import com.valhalla.asgard.navigation.AsgardNavItem
 import com.valhalla.asgard.navigation.AsgardNavigationAppearance
 import com.valhalla.asgard.navigation.AsgardNavigationBar
@@ -58,44 +64,56 @@ fun MaterialStreamNavigationOverlay(
 ) {
     if (!visible) return
 
-    val destinationIds = listOf(
-        R.id.navigation_home,
-        R.id.navigation_search,
-        R.id.navigation_library,
-        R.id.navigation_settings,
-    )
+    val destinationIds = remember {
+        listOf(
+            R.id.navigation_home,
+            R.id.navigation_search,
+            R.id.navigation_library,
+            R.id.navigation_settings,
+        )
+    }
 
     val homeLabel = stringResource(R.string.title_home)
     val searchLabel = stringResource(R.string.title_search)
     val libraryLabel = stringResource(R.string.library)
     val settingsLabel = stringResource(R.string.title_settings)
 
-    val items = listOf(
-        AsgardNavItem(
-            icon = ImageVector.vectorResource(R.drawable.home_icon_outline_24),
-            selectedIcon = ImageVector.vectorResource(R.drawable.home_icon_filled_24),
-            label = homeLabel,
-            contentDescription = homeLabel,
-        ),
-        AsgardNavItem(
-            icon = ImageVector.vectorResource(R.drawable.search_icon),
-            selectedIcon = ImageVector.vectorResource(R.drawable.search_icon),
-            label = searchLabel,
-            contentDescription = searchLabel,
-        ),
-        AsgardNavItem(
-            icon = ImageVector.vectorResource(R.drawable.library_icon),
-            selectedIcon = ImageVector.vectorResource(R.drawable.library_icon_filled),
-            label = libraryLabel,
-            contentDescription = libraryLabel,
-        ),
-        AsgardNavItem(
-            icon = ImageVector.vectorResource(R.drawable.settings_icon_outline),
-            selectedIcon = ImageVector.vectorResource(R.drawable.settings_icon_filled),
-            label = settingsLabel,
-            contentDescription = settingsLabel,
-        ),
-    )
+    val homeOutline = ImageVector.vectorResource(R.drawable.home_icon_outline_24)
+    val homeFilled = ImageVector.vectorResource(R.drawable.home_icon_filled_24)
+    val searchIcon = ImageVector.vectorResource(R.drawable.search_icon)
+    val libraryOutline = ImageVector.vectorResource(R.drawable.library_icon)
+    val libraryFilled = ImageVector.vectorResource(R.drawable.library_icon_filled)
+    val settingsOutline = ImageVector.vectorResource(R.drawable.settings_icon_outline)
+    val settingsFilled = ImageVector.vectorResource(R.drawable.settings_icon_filled)
+
+    val items = remember(homeLabel, searchLabel, libraryLabel, settingsLabel) {
+        listOf(
+            AsgardNavItem(
+                icon = homeOutline,
+                selectedIcon = homeFilled,
+                label = homeLabel,
+                contentDescription = homeLabel,
+            ),
+            AsgardNavItem(
+                icon = searchIcon,
+                selectedIcon = searchIcon,
+                label = searchLabel,
+                contentDescription = searchLabel,
+            ),
+            AsgardNavItem(
+                icon = libraryOutline,
+                selectedIcon = libraryFilled,
+                label = libraryLabel,
+                contentDescription = libraryLabel,
+            ),
+            AsgardNavItem(
+                icon = settingsOutline,
+                selectedIcon = settingsFilled,
+                label = settingsLabel,
+                contentDescription = settingsLabel,
+            ),
+        )
+    }
 
     val selectedIndex = destinationIds.indexOf(selectedDestination).coerceAtLeast(0)
     val floating = preferences.placement == 1
@@ -154,10 +172,14 @@ private fun NavigationItems(
     onDestinationSelected: (Int) -> Unit,
     onDestinationLongPress: (Int) -> Boolean,
 ) {
+    val haptics = rememberAppHaptics()
     val selectedWeight = if (expandsSelected) SELECTED_ITEM_WEIGHT else 1f
     val dockBounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    androidx.compose.runtime.LaunchedEffect(selectedIndex) {
-        dockBounce.snapTo(0.972f)
+    var lastSelectedIndex by remember { mutableStateOf(selectedIndex) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex == lastSelectedIndex) return@LaunchedEffect
+        lastSelectedIndex = selectedIndex
+        dockBounce.snapTo(0.978f)
         dockBounce.animateTo(
             targetValue = 1f,
             animationSpec = androidx.compose.animation.core.spring(
@@ -166,6 +188,12 @@ private fun NavigationItems(
             ),
         )
     }
+    val longPressWithHaptic = remember(onDestinationLongPress, haptics) {
+        { id: Int ->
+            haptics.perform(HapticEvent.LONG_PRESS)
+            onDestinationLongPress(id)
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -173,12 +201,13 @@ private fun NavigationItems(
                 scaleX = dockBounce.value
                 scaleY = dockBounce.value
             }
-            .navigationLongPress(destinationIds, selectedIndex, selectedWeight, onDestinationLongPress),
+            .navigationLongPress(destinationIds, selectedIndex, selectedWeight, longPressWithHaptic),
     ) {
         AsgardNavigationBar(
             items = items,
             selectedIndex = selectedIndex,
             onSelect = { index ->
+                haptics.perform(HapticEvent.SEGMENT_TICK)
                 destinationIds.getOrNull(index)?.let(onDestinationSelected)
             },
             configuration = configuration,

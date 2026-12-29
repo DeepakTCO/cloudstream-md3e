@@ -137,6 +137,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "random_button_key", false
     )
 
+    val hapticFeedback = preferences.getBoolean(
+        "enable_haptic_feedback", true
+    )
+
     val confirmExit = preferences.getInt(
         "confirm_exit_key", -1
     )

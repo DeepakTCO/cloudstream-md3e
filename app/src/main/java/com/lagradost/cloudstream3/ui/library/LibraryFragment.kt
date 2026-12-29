@@ -537,6 +537,14 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             tab.view.nextFocusDownId = R.id.search_result_root
 
                             tab.view.setOnClickListener {
+                                com.lagradost.cloudstream4.haptics.AppHapticsState.let { state ->
+                                    if (state.enabled) {
+                                        androidx.core.view.ViewCompat.performHapticFeedback(
+                                            it,
+                                            androidx.core.view.HapticFeedbackConstantsCompat.SEGMENT_TICK,
+                                        )
+                                    }
+                                }
                                 val currentItem = binding.viewpager.currentItem
                                 val distance = abs(position - currentItem)
                                 hideViewpager(distance)

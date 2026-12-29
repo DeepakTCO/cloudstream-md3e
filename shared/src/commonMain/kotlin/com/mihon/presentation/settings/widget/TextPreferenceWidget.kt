@@ -19,6 +19,8 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.generated.resources.Res
 import com.lagradost.cloudstream4.generated.resources.preview
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import org.jetbrains.compose.resources.painterResource
 import com.mihon.presentation.secondaryItemAlpha
@@ -30,9 +32,17 @@ fun TextPreferenceWidget(
     subtitle: String? = null,
     icon: Painter? = null,
     iconTint: Color = Color.Unspecified,
+    performHaptic: Boolean = true,
     widget: @Composable (() -> Unit)? = null,
     onPreferenceClick: (() -> Unit)? = null,
 ) {
+    val haptics = rememberAppHaptics()
+    val clickAction = onPreferenceClick?.let { callback ->
+        {
+            if (performHaptic) haptics.perform(HapticEvent.PRESS)
+            callback()
+        }
+    }
     BasePreferenceWidget(
         modifier = modifier,
         title = title,
@@ -70,7 +80,7 @@ fun TextPreferenceWidget(
         } else {
             null
         },
-        onClick = onPreferenceClick,
+        onClick = clickAction,
         widget = widget,
     )
 }

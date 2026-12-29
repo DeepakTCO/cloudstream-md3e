@@ -1311,7 +1311,7 @@ object ExtensionsScreen : Screen {
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                         } else {
-                            CircularProgressIndicator(
+                            com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
                                 modifier = Modifier
                                     .size(IconButtonDefaults.smallContainerSize())
                                     .padding(MaterialTheme.padding.small),

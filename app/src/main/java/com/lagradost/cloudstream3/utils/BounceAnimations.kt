@@ -7,30 +7,33 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.activity.BackEventCompat
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
 
 /**
  * Lightweight, zero-dependency bouncy spring and predictive-back view animation helpers.
  * These never consume touch events or alter layout, colors, or click behavior.
  */
 object BounceAnimations {
-    private val pressInterpolator = DecelerateInterpolator(1.6f)
-    private val releaseInterpolator = OvershootInterpolator(2.2f)
-    private val cancelBackInterpolator = OvershootInterpolator(1.8f)
+    private val pressInterpolator = DecelerateInterpolator(1.5f)
+    private val releaseInterpolator = OvershootInterpolator(1.7f)
+    private val cancelBackInterpolator = OvershootInterpolator(1.6f)
 
     /**
-     * Attaches a playful press-squeeze and bouncy spring-release animation to any View.
-     * Always returns false so clicks, long-presses, ripples, and scroll gestures work identically.
+     * Attaches a playful press-squeeze, bouncy spring-release animation, and Metrolist haptic
+     * press feedback to any View. Always returns false so clicks, long-presses, ripples, and
+     * scroll gestures work identically.
      */
     @SuppressLint("ClickableViewAccessibility")
     fun View.attachBounceOnTouch(
         pressedScale: Float = 0.94f,
-        overshootTension: Float = 2.2f,
+        overshootTension: Float = 1.7f,
     ) {
         // Avoid stacking listeners when ViewHolders are recycled/rebound.
         if (getTag(R.id.bounce_touch_attached) == true) return
         setTag(R.id.bounce_touch_attached, true)
 
-        val springUp = if (overshootTension == 2.2f) {
+        val springUp = if (overshootTension == 1.7f) {
             releaseInterpolator
         } else {
             OvershootInterpolator(overshootTension)
@@ -39,11 +42,14 @@ object BounceAnimations {
         setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (v.isClickable || v.isLongClickable) {
+                        v.performAppHaptic(HapticEvent.PRESS)
+                    }
                     v.animate().cancel()
                     v.animate()
                         .scaleX(pressedScale)
                         .scaleY(pressedScale)
-                        .setDuration(110L)
+                        .setDuration(85L)
                         .setInterpolator(pressInterpolator)
                         .start()
                 }
@@ -53,7 +59,7 @@ object BounceAnimations {
                     v.animate()
                         .scaleX(1f)
                         .scaleY(1f)
-                        .setDuration(300L)
+                        .setDuration(220L)
                         .setInterpolator(springUp)
                         .start()
                 }

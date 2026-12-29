@@ -165,8 +165,8 @@ object TestScreen : Screen {
                             }
                         }) {
                         if (loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
+                            com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
+                                modifier = Modifier.size(28.dp),
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                         } else {
@@ -438,8 +438,8 @@ object TestScreen : Screen {
                 colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
             ) {
                 if (result.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(MaterialTheme.padding.small),
+                    com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
+                        modifier = Modifier.size(28.dp),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 } else {

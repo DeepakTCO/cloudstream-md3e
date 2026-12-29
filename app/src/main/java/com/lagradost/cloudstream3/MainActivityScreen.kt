@@ -128,11 +128,12 @@ object MainActivityScreen : Screen {
                 cancelable = true
                 title = stringResource(R.string.loading)
                 body = {
-                    LinearProgressIndicator(
+                    androidx.compose.foundation.layout.Box(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        com.lagradost.cloudstream4.compose.ExpressiveLoadingIndicator()
+                    }
                 }
                 confirmButton = {}
                 dismissButton = {
