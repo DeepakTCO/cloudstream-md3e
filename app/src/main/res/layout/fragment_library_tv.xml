@@ -222,10 +222,20 @@
             tools:ignore="ContentDescription"
             tools:visibility="visible" />
 
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|bottom"
+            android:layout_margin="16dp"
+            android:gravity="end"
+            android:orientation="vertical">
+
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/library_downloads"
             style="@style/ExtendedFloatingActionButton"
-            android:layout_marginBottom="92dp"
+            android:layout_gravity="end"
+            android:layout_margin="0dp"
+            android:layout_marginBottom="12dp"
             android:contentDescription="@string/title_downloads"
             android:text="@string/title_downloads"
             android:textColor="?attr/textColor"
@@ -235,12 +245,15 @@
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"
             style="@style/ExtendedFloatingActionButton"
+            android:layout_gravity="end"
+            android:layout_margin="0dp"
             android:text="@string/sort"
             android:textColor="?attr/textColor"
             android:visibility="gone"
             app:icon="@drawable/ic_baseline_sort_24"
             tools:ignore="ContentDescription"
             tools:visibility="visible" />
+        </LinearLayout>
     </FrameLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

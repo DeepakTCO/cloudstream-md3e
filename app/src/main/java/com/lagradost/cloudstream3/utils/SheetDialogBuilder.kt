@@ -83,6 +83,8 @@ private fun configureSheetWindow(
     val surfaceColor = shapeColor ?: tintColor ?: themeColor
 
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    // Let the sheet window reach the navigation bar so its colour continues into the sheet.
+    window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     WindowCompat.setDecorFitsSystemWindows(window, false)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         window.isNavigationBarContrastEnforced = false
@@ -149,7 +151,9 @@ fun BottomSheetDialog.applySheetNavigationBarInsets() {
             WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
         )
         val side = maxOf(sides.left, sides.right)
-        view.setPadding(left + side, top, right + side, bottom)
+        // Without this the bottom rows of sheets (last options, Apply/Cancel) sit under the navigation bar.
+        val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        view.setPadding(left + side, top, right + side, maxOf(bottom, navigationBottom))
         insets
     }
     ViewCompat.requestApplyInsets(content)

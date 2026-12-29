@@ -355,8 +355,9 @@ class HomeParentItemAdapterPreview(
             val phone = binding as? FragmentHomeHeadBinding ?: return
             val context = itemView.context
             val metrics = context.resources.displayMetrics
-            val top = context.getStatusBarHeight() + 50.toPx
-            val card = minOf((metrics.widthPixels - 24.toPx) * 3 / 2, metrics.heightPixels * 3 / 4)
+            // The search bar and profile chooser are gone, so the banner moves up and grows into that space.
+            val top = context.getStatusBarHeight() + 8.toPx
+            val card = minOf((metrics.widthPixels - 24.toPx) * 3 / 2 + 40.toPx, metrics.heightPixels * 4 / 5)
             val bottom = 32.toPx
             phone.homePreviewViewpager.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = top

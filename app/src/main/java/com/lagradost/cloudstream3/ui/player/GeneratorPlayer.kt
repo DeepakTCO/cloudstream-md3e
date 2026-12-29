@@ -33,6 +33,8 @@ import androidx.core.app.PendingIntentCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.text.toSpanned
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
@@ -668,6 +670,13 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
         dialog.show()
+        // Keep Apply/Cancel above the navigation bar.
+        ViewCompat.setOnApplyWindowInsetsListener(binding.applyBttHolder) { view, insets ->
+            val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            view.setPadding(16.toPx, 16.toPx, 16.toPx, 16.toPx + navigationBottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.applyBttHolder)
         binding.cancelBtt.setOnClickListener {
             dialog.dismissSafe()
         }
