@@ -415,7 +415,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
             })
             .setPlayActionIconResourceId(R.drawable.ic_baseline_play_arrow_24)
-            .setPauseActionIconResourceId(R.drawable.netflix_pause)
+            .setPauseActionIconResourceId(R.drawable.np_ic_pause)
             .setSmallIconResourceId(R.drawable.baseline_headphones_24)
             .setStopActionIconResourceId(R.drawable.baseline_stop_24)
             .setRewindActionIconResourceId(R.drawable.go_back_30)

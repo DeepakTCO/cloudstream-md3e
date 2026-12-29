@@ -163,7 +163,7 @@ class DownloadAdapter(
                     playIcon.setImageResource(R.drawable.ic_baseline_check_24)
                     isVisible = false
                 } else {
-                    playIcon.setImageResource(R.drawable.netflix_play)
+                    playIcon.setImageResource(R.drawable.np_ic_play)
                     this.max = max
                     this.progress = progress
                     isVisible = true

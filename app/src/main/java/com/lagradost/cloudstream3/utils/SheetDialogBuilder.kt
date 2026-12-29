@@ -130,7 +130,7 @@ private fun configureSheetWindow(
  * This keeps the bar icons readable and the content centred when a cutout is on one side only.
  */
 @Suppress("DEPRECATION")
-fun BottomSheetDialog.applySheetNavigationBarInsets() {
+fun BottomSheetDialog.applySheetNavigationBarInsets(scrollView: View? = null) {
     val sheet = findViewById<ViewGroup>(com.google.android.material.R.id.design_bottom_sheet) ?: return
     val window = window ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -156,14 +156,28 @@ fun BottomSheetDialog.applySheetNavigationBarInsets() {
     val top = content.paddingTop
     val right = content.paddingRight
     val bottom = content.paddingBottom
+    val scrollBottom = scrollView?.paddingBottom ?: 0
+    if (scrollView is ViewGroup) {
+        scrollView.clipToPadding = false
+    }
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
         val sides = insets.getInsets(
             WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
         )
         val side = maxOf(sides.left, sides.right)
-        // Without this the bottom rows of sheets (last options, Apply/Cancel) sit under the navigation bar.
         val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        view.setPadding(left + side, top, right + side, maxOf(bottom, navigationBottom))
+        if (scrollView != null) {
+            view.setPadding(left + side, top, right + side, bottom)
+            scrollView.setPadding(
+                scrollView.paddingLeft,
+                scrollView.paddingTop,
+                scrollView.paddingRight,
+                scrollBottom + navigationBottom,
+            )
+        } else {
+            // Without this the bottom rows of sheets (last options, Apply/Cancel) sit under the navigation bar.
+            view.setPadding(left + side, top, right + side, maxOf(bottom, navigationBottom))
+        }
         insets
     }
     ViewCompat.requestApplyInsets(content)

@@ -558,7 +558,7 @@ class PlayerView @JvmOverloads constructor(
     private val pausePlayAnimatable2CompatCallback = object : Animatable2Compat.AnimationCallback() {
         override fun onAnimationEnd(drawable: Drawable?) {
             playerPausePlay?.setImageResource(
-                if (player.getIsPlaying()) R.drawable.netflix_pause else R.drawable.netflix_play
+                if (player.getIsPlaying()) R.drawable.np_ic_pause else R.drawable.np_ic_play
             )
             super.onAnimationEnd(drawable)
         }
@@ -567,7 +567,7 @@ class PlayerView @JvmOverloads constructor(
     private val pausePlayAnimatable2Callback = object : Animatable2.AnimationCallback() {
         override fun onAnimationEnd(drawable: Drawable?) {
             playerPausePlay?.setImageResource(
-                if (player.getIsPlaying()) R.drawable.netflix_pause else R.drawable.netflix_play
+                if (player.getIsPlaying()) R.drawable.np_ic_pause else R.drawable.np_ic_play
             )
             super.onAnimationEnd(drawable)
         }
@@ -596,35 +596,23 @@ class PlayerView @JvmOverloads constructor(
 
             if (isPlaying == CSPlayerLoading.IsEnded && isLayout(PHONE)) {
                 playerPausePlay?.setImageResource(R.drawable.ic_baseline_replay_24)
-            } else if (wasPlaying != isPlaying) {
-                playerPausePlay?.setImageResource(
-                    if (isPlayingRightNow) R.drawable.play_to_pause else R.drawable.pause_to_play
-                )
-                val drawable = playerPausePlay?.drawable
-                var startedAnimation = false
-                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) {
-                    if (drawable is AnimatedImageDrawable) { drawable.start(); startedAnimation = true }
-                }
-                if (drawable is AnimatedVectorDrawable) { drawable.start(); startedAnimation = true }
-                if (drawable is AnimatedVectorDrawableCompat) { drawable.start(); startedAnimation = true }
-                // Somehow the phone is wacked
-                if (!startedAnimation) {
-                    playerPausePlay?.setImageResource(
-                        if (isPlayingRightNow) R.drawable.netflix_pause else R.drawable.netflix_play
-                    )
-                } else {
-                    // Some devices cannot animate SVGs well. They get a pixel-wide gap in the play icon.
-                    // Therefore, we need to manually set a static SVG on animation end
-                    if (drawable is Animatable2Compat) {
-                        drawable.registerAnimationCallback(pausePlayAnimatable2CompatCallback)
-                    } else if (drawable is Animatable2) {
-                        drawable.registerAnimationCallback(pausePlayAnimatable2Callback)
-                    }
-                }
             } else {
                 playerPausePlay?.setImageResource(
-                    if (isPlayingRightNow) R.drawable.netflix_pause else R.drawable.netflix_play
+                    if (isPlayingRightNow) R.drawable.np_ic_pause else R.drawable.np_ic_play
                 )
+                if (wasPlaying != isPlaying) {
+                    playerPausePlay?.let { btn ->
+                        btn.animate().cancel()
+                        btn.scaleX = 0.85f
+                        btn.scaleY = 0.85f
+                        btn.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220L)
+                            .setInterpolator(android.view.animation.OvershootInterpolator(1.8f))
+                            .start()
+                    }
+                }
             }
         }
 

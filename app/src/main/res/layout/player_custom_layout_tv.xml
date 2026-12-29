@@ -892,7 +892,7 @@
                         android:focusableInTouchMode="true"
                         android:nextFocusUp="@id/skip_chapter_button"
                         android:nextFocusDown="@id/player_lock_holder"
-                        android:src="@drawable/netflix_pause"
+                        android:src="@drawable/np_ic_pause"
 
                         android:tag="@string/tv_no_focus_tag"
                         app:layout_constraintBottom_toBottomOf="parent"

@@ -369,7 +369,7 @@
             android:layout_gravity="end"
             android:backgroundTint="?attr/primaryGrayBackground"
             android:contentDescription="@string/open_local_video"
-            android:src="@drawable/netflix_play"
+            android:src="@drawable/np_ic_play"
             android:stateListAnimator="@null"
             android:tooltipText="@string/open_local_video"
             app:compatShadowEnabled="false"

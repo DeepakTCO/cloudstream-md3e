@@ -276,7 +276,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
 
             bottomSheetDialogBuilder.show()
-            bottomSheetDialogBuilder.applySheetNavigationBarInsets()
+            bottomSheetDialogBuilder.applySheetNavigationBarInsets(
+                scrollView = binding.homeExpandedRecycler
+            )
             val metrics = context.resources.displayMetrics
             bottomSheetDialogBuilder.behavior.apply {
                 isDraggable = true

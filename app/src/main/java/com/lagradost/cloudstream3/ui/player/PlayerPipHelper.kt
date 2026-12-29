@@ -145,7 +145,7 @@ object PlayerPipHelper {
             actions.add(
                 getRemoteAction(
                     activity,
-                    R.drawable.netflix_pause,
+                    R.drawable.np_ic_pause,
                     R.string.pause,
                     CSPlayerEvent.Pause
                 )

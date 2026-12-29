@@ -1128,13 +1128,18 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                     populateChips(resultTag, d.tags)
                     val dp = root.resources.displayMetrics.density
-                    val tagBgColor = ColorStateList.valueOf(
-                        root.context.colorFromAttribute(R.attr.popupItemColor)
+                    val opaqueTagColor = androidx.core.graphics.ColorUtils.compositeColors(
+                        root.context.colorFromAttribute(R.attr.popupItemColor),
+                        root.context.colorFromAttribute(R.attr.primaryBlackBackground),
                     )
+                    val tagBgColor = ColorStateList.valueOf(opaqueTagColor)
                     val tagTextColor = root.context.colorFromAttribute(R.attr.textColor)
+                    val transparentCsl = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
                     for (i in 0 until resultTag.childCount) {
                         val chip = resultTag.getChildAt(i) as? Chip ?: continue
                         chip.chipStrokeWidth = 0f
+                        chip.elevation = 0f
+                        chip.chipSurfaceColor = transparentCsl
                         chip.chipCornerRadius = 16f * dp
                         chip.chipBackgroundColor = tagBgColor
                         chip.setTextColor(tagTextColor)

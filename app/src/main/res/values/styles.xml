@@ -955,6 +955,7 @@
         <item name="android:shadowColor">@color/transparent</item>
 
         <item name="cornerRadius">3dp</item>
+        <item name="iconSize">24dp</item>
         <item name="iconTint">@color/white</item>
         <item name="textColor">@color/white</item>
         <item name="android:textColor">@color/white</item>
@@ -1100,7 +1101,7 @@
         <item name="castBackground">?attr/colorPrimary</item>
         <item name="castProgressBarColor">?attr/colorPrimary</item>
         <item name="castPlayButtonDrawable">@drawable/ic_baseline_play_arrow_24</item>
-        <item name="castPauseButtonDrawable">@drawable/netflix_pause</item>
+        <item name="castPauseButtonDrawable">@drawable/np_ic_pause</item>
         <item name="castStopButtonDrawable">@drawable/cast_ic_expanded_controller_stop</item>
         <item name="castSkipPreviousButtonDrawable">
             @drawable/cast_ic_expanded_controller_skip_previous
@@ -1141,7 +1142,7 @@
     <style name="PlayUnderlayProgress">
         <item name="shapeAppearanceOverlay">@style/RoundedImageView</item>
         <item name="android:scaleType">center</item>
-        <item name="android:src">@drawable/netflix_play</item>
+        <item name="android:src">@drawable/np_ic_play</item>
         <item name="android:layout_gravity">center</item>
     </style>
 

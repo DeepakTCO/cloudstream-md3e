@@ -228,7 +228,7 @@ class EpisodeAdapter(
                             episodePlayIcon.setImageResource(R.drawable.ic_baseline_check_24)
                             episodeProgress.isVisible = false
                         } else {
-                            episodePlayIcon.setImageResource(R.drawable.netflix_play)
+                            episodePlayIcon.setImageResource(R.drawable.np_ic_play)
                             episodeProgress.apply {
                                 max = durationSec
                                 progress = progressSec
