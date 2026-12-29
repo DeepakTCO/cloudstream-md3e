@@ -365,8 +365,6 @@ class HomeParentItemAdapterPreview(
             phone.homePreviewViewpagerText.updateLayoutParams<ViewGroup.LayoutParams> {
                 height = top + card + bottom
             }
-            phone.homeSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_button)
-                ?.setColorFilter(context.colorFromAttribute(R.attr.textColor))
         }
 
         fun onSelect(item: LoadResponse, position: Int) {
@@ -669,19 +667,6 @@ class HomeParentItemAdapterPreview(
                 }
             }
 
-            (binding as? FragmentHomeHeadBinding)?.apply {
-                homeSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                    override fun onQueryTextSubmit(query: String): Boolean {
-                        viewModel.queryTextSubmit(query)
-                        return true
-                    }
-
-                    override fun onQueryTextChange(newText: String): Boolean {
-                        viewModel.queryTextChange(newText)
-                        return true
-                    }
-                })
-            }
         }
 
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {

@@ -223,6 +223,16 @@
             tools:visibility="visible" />
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            android:id="@+id/library_downloads"
+            style="@style/ExtendedFloatingActionButton"
+            android:layout_marginBottom="92dp"
+            android:contentDescription="@string/title_downloads"
+            android:text="@string/title_downloads"
+            android:textColor="?attr/textColor"
+            app:icon="@drawable/netflix_download"
+            tools:ignore="ContentDescription" />
+
+        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"
             style="@style/ExtendedFloatingActionButton"
             android:text="@string/sort"

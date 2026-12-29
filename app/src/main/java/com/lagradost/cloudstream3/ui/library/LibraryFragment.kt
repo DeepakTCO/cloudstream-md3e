@@ -52,6 +52,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -136,6 +137,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         savedInstanceState: Bundle?
     ) {
         binding.sortFab.setOnClickListener(sortChangeClickListener)
+        binding.libraryDownloads.setOnClickListener {
+            activity?.navigate(R.id.navigation_downloads)
+        }
         binding.librarySort.setOnClickListener(sortChangeClickListener)
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
@@ -284,9 +288,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             { isScrollingDown: Boolean ->
                 if (isScrollingDown) {
                     binding.sortFab.shrink()
+                    binding.libraryDownloads.shrink()
                     binding.libraryRandom.shrink()
                 } else {
                     binding.sortFab.extend()
+                    binding.libraryDownloads.extend()
                     binding.libraryRandom.extend()
                 }
             }) callback@{ searchClickCallback ->

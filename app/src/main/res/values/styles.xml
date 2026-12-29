@@ -817,10 +817,10 @@
     </style>
 
     <style name="BlackButton" parent="ExpressiveButton">
-        <item name="strokeColor">?attr/colorSurfaceVariant</item>
-        <item name="backgroundTint">?attr/colorSurfaceVariant</item>
-        <item name="iconTint">?attr/colorOnSurfaceVariant</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="strokeColor">?attr/colorSurfaceContainerHigh</item>
+        <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+        <item name="iconTint">?attr/colorOnSurface</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="rippleColor">?attr/colorPrimary</item>
     </style>
 

@@ -642,14 +642,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 true
             }
             R.id.navigation_search -> {
-                for (recyclerId in arrayOf(
-                    R.id.search_master_recycler,
-                    R.id.search_autofit_results,
-                    R.id.search_history_recycler
-                )) {
-                    val recycler = binding?.root?.findViewById<RecyclerView?>(recyclerId)
-                        ?: return false
-                    recycler.smoothScrollToPosition(0)
+                val navController =
+                    (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment)
+                        .navController
+                if (navController.currentDestination?.id != R.id.navigation_search) {
+                    navController.navigate(
+                        R.id.navigation_search,
+                        null,
+                        NavigationMotion.topLevelOptions(this, navController),
+                    )
                 }
                 true
             }
@@ -710,6 +711,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_settings_extensions,
             R.id.navigation_settings_plugins,
             R.id.navigation_test_providers,
+            R.id.navigation_source_search,
         ).contains(destination.id)
 
 
@@ -790,9 +792,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_download_child,
                     R.id.navigation_download_queue
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navigationSelectedDestination.intValue = R.id.navigation_downloads
+                    navRailView.menu.findItem(R.id.navigation_library)?.isChecked = true
+                    navView.menu.findItem(R.id.navigation_library)?.isChecked = true
+                    navigationSelectedDestination.intValue = R.id.navigation_library
+                }
+                R.id.navigation_source_search -> {
+                    navigationSelectedDestination.intValue = R.id.navigation_search
                 }
 
                 in listOf(
@@ -1907,8 +1912,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         selectedDestination = navigationSelectedDestination.intValue,
                         preferences = preferences,
                         onDestinationSelected = { destinationId ->
-                            binding?.navView?.menu?.findItem(destinationId)?.let { item ->
-                                navigateToPrimaryDestination(item, navController)
+                            if (destinationId == R.id.navigation_search) {
+                                if (navController.currentDestination?.id != R.id.navigation_source_search) {
+                                    navController.navigate(
+                                        R.id.navigation_source_search,
+                                        null,
+                                        NavigationMotion.topLevelOptions(this@MainActivity, navController),
+                                    )
+                                }
+                            } else {
+                                binding?.navView?.menu?.findItem(destinationId)?.let { item ->
+                                    navigateToPrimaryDestination(item, navController)
+                                }
                             }
                         },
                         onDestinationLongPress = ::handleNavigationItemLongClick,

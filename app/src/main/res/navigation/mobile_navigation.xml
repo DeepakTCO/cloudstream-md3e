@@ -437,6 +437,15 @@
         tools:layout="@layout/chromecast_subtitle_settings" />
 
     <fragment
+        android:id="@+id/navigation_source_search"
+        android:name="com.lagradost.cloudstream3.ui.search.SourceSearchFragment"
+        android:label="@string/search"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim" />
+
+    <fragment
         android:id="@+id/navigation_quick_search"
         android:name="com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment"
         android:layout_height="match_parent"
