@@ -130,7 +130,6 @@
             android:focusable="true"
             android:foreground="@drawable/rounded_select_ripple"
             android:gravity="center"
-            android:nextFocusLeft="@id/home_search"
             android:orientation="horizontal">
 
             <androidx.cardview.widget.CardView
