@@ -155,6 +155,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         // Keep scrolled tabs inside the tray's rounded ends.
         binding.libraryTabLayout.clipToOutline = true
         binding.providerSelector.clipToOutline = true
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.providerSelector.attachBounceOnTouch(0.88f)
+            binding.librarySort.attachBounceOnTouch(0.88f)
+            binding.libraryDownloads.attachBounceOnTouch(0.92f)
+            binding.libraryRandom.attachBounceOnTouch(0.92f)
+        }
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.libraryDownloads.setOnClickListener {
             activity?.navigate(R.id.navigation_downloads)

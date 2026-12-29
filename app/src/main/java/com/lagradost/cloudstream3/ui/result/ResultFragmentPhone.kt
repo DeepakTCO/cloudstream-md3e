@@ -687,10 +687,42 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
             }
 
-            activity?.attachBackPressedCallback(this@ResultFragmentPhone.toString()) {
-                if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                    runDefault()
-                } else resultOverlappingPanels.closePanels()
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                resultBack.attachBounceOnTouch(0.88f)
+                resultOverflow.attachBounceOnTouch(0.88f)
+                fragmentResult.resultMetaSite.attachBounceOnTouch(0.92f)
+                fragmentResult.resultBatchDownloadButton.attachBounceOnTouch(0.88f)
+                fragmentResult.resultPlayMovie.attachBounceOnTouch(0.95f)
+                fragmentResult.resultResumeSeriesButton.attachBounceOnTouch(0.95f)
+                fragmentResult.resultNextSeriesButton.attachBounceOnTouch(0.95f)
+                resultBookmarkFab.attachBounceOnTouch(0.92f)
+            }
+
+            activity?.let { act ->
+                com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                    act.attachPredictiveBackCallback(
+                        id = this@ResultFragmentPhone.toString(),
+                        onProgress = { backEvent ->
+                            if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
+                                com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                                    resultMainHolder.applyPredictiveBackProgress(backEvent)
+                                }
+                            }
+                        },
+                        onCancel = {
+                            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                                resultMainHolder.resetPredictiveBackSpring()
+                            }
+                        },
+                    ) {
+                        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                            resultMainHolder.resetPredictiveBackSpring()
+                        }
+                        if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
+                            runDefault()
+                        } else resultOverlappingPanels.closePanels()
+                    }
+                }
             }
 
             resultMiniSync.setOnClickListener {

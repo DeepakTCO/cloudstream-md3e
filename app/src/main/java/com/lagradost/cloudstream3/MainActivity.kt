@@ -1985,7 +1985,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
             }
 
-            if (navDestination.matchDestination(R.id.navigation_home)) {
+            val confirmBeforeExit = settingsManager.getInt(getString(R.string.confirm_exit_key), -1)
+            val shouldShowExitDialog =
+                !(confirmBeforeExit == 1 || (confirmBeforeExit == -1 && isLayout(PHONE)))
+            if (navDestination.matchDestination(R.id.navigation_home) && shouldShowExitDialog) {
                 attachBackPressedCallback("MainActivity") {
                     showConfirmExitDialog(settingsManager)
                 }
@@ -2346,12 +2349,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 //                showToast(this, currentFocus.toString(), Toast.LENGTH_LONG)
 //            }
 //        }
-
-        attachBackPressedCallback("MainActivityDefault") {
-            setNavigationBarColorCompat(R.attr.primaryGrayBackground)
-            updateLocale()
-            runDefault()
-        }
 
         // Start the download queue
         DownloadQueueManager.init(this)

@@ -6,6 +6,8 @@ import android.util.TypedValue
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -280,15 +282,29 @@ class SourceSearchFragment : BaseComposeFragment() {
                             bottomStart = bottomRadius,
                             bottomEnd = bottomRadius,
                         )
+                        val rowInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val rowPressed by rowInteraction.collectIsPressedAsState()
+                        val rowScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (rowPressed) 0.96f else 1f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                            ),
+                            label = "historyBounce",
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
+                                .graphicsLayer {
+                                    scaleX = rowScale
+                                    scaleY = rowScale
+                                }
                                 .heightIn(min = 52.dp)
                                 .clip(itemShape)
                                 .background(historyItemBg)
-                                .clickable {
+                                .clickable(interactionSource = rowInteraction, indication = androidx.compose.foundation.LocalIndication.current) {
                                     query = item.searchText
                                     runSearch(item.searchText)
                                 }
@@ -332,8 +348,23 @@ class SourceSearchFragment : BaseComposeFragment() {
                                     .padding(horizontal = 16.dp, vertical = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                val btnInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                val btnPressed by btnInteraction.collectIsPressedAsState()
+                                val btnScale by androidx.compose.animation.core.animateFloatAsState(
+                                    targetValue = if (btnPressed) 0.92f else 1f,
+                                    animationSpec = androidx.compose.animation.core.spring(
+                                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                                    ),
+                                    label = "clearBtnBounce",
+                                )
                                 Button(
                                     onClick = { confirmClearHistory() },
+                                    interactionSource = btnInteraction,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = btnScale
+                                        scaleY = btnScale
+                                    },
                                     shape = RoundedCornerShape(28.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = pillBg,
@@ -381,10 +412,24 @@ class SourceSearchFragment : BaseComposeFragment() {
                         results,
                         key = { index, card -> "${card.url}#$index" },
                     ) { index, card ->
+                        val cardInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val cardPressed by cardInteraction.collectIsPressedAsState()
+                        val cardScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (cardPressed) 0.93f else 1f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+                            ),
+                            label = "posterBounce",
+                        )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .graphicsLayer {
+                                    scaleX = cardScale
+                                    scaleY = cardScale
+                                }
+                                .clickable(interactionSource = cardInteraction, indication = androidx.compose.foundation.LocalIndication.current) {
                                     SearchHelper.handleSearchClickCallback(
                                         SearchClickCallback(SEARCH_ACTION_LOAD, view, index, card)
                                     )

@@ -5,7 +5,8 @@ import com.lagradost.cloudstream4.compose.DockInsets
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.util.Log
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -558,9 +559,14 @@ object ExtensionsScreen : Screen {
             lazyRepoState
         }
 
-        BackHandler(enabled = state.searchPlugins) {
-            textState.clearText()
-            onAction(ClearPluginSearch)
+        PredictiveBackHandler(enabled = state.searchPlugins) { progress ->
+            try {
+                progress.collect { }
+                textState.clearText()
+                onAction(ClearPluginSearch)
+            } catch (_: CancellationException) {
+                // Gesture cancelled — keep search open.
+            }
         }
 
         /** Fab scrolling, this works but is currently a bit too fast IMPO */

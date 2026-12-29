@@ -235,6 +235,11 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         }
 
         binding.apply {
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                openLocalVideoButton.attachBounceOnTouch(0.90f)
+                downloadStreamButton.attachBounceOnTouch(0.90f)
+                downloadQueueButton.attachBounceOnTouch(0.88f)
+            }
             openLocalVideoButton.apply {
                 isGone = isLayout(TV)
                 setOnClickListener { openLocalVideo() }

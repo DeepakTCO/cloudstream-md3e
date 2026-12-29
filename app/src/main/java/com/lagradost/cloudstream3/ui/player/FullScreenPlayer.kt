@@ -465,19 +465,70 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerHostView?.enterFullscreen { updateOrientation() }
         setupKeyEventListener()
         playerHostView?.verifyVolume()
-        activity?.attachBackPressedCallback("FullScreenPlayer") {
-            if (isShowingEpisodeOverlay) {
-                // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
-                if (isLayout(TV or EMULATOR)) {
-                    playerPausePlay?.requestFocus()
+        playerBinding?.playerEpisodesButton?.let { btn ->
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                btn.attachBounceOnTouch(0.88f)
+            }
+        }
+        activity?.let { act ->
+            com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                act.attachPredictiveBackCallback(
+                    id = "FullScreenPlayer",
+                    onProgress = { backEvent ->
+                        if (isShowingEpisodeOverlay) {
+                            playerBinding?.playerEpisodeOverlay?.let { overlay ->
+                                val width = overlay.width.coerceAtLeast(1).toFloat()
+                                overlay.animate().cancel()
+                                overlay.translationX = width * 0.35f * backEvent.progress
+                                overlay.alpha = 1f - 0.35f * backEvent.progress
+                            }
+                        } else if (!isLayout(TV or EMULATOR)) {
+                            playerBinding?.root?.let { root ->
+                                com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                                    root.applyPredictiveBackProgress(backEvent, maxTranslationDp = 24f, minScale = 0.94f)
+                                }
+                            }
+                        }
+                    },
+                    onCancel = {
+                        if (isShowingEpisodeOverlay) {
+                            playerBinding?.playerEpisodeOverlay?.let { overlay ->
+                                overlay.animate().cancel()
+                                overlay.animate()
+                                    .translationX(0f)
+                                    .alpha(1f)
+                                    .setDuration(240L)
+                                    .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                                    .start()
+                            }
+                        } else {
+                            playerBinding?.root?.let { root ->
+                                com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                                    root.resetPredictiveBackSpring()
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    playerBinding?.root?.let { root ->
+                        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                            root.resetPredictiveBackSpring()
+                        }
+                    }
+                    if (isShowingEpisodeOverlay) {
+                        // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
+                        if (isLayout(TV or EMULATOR)) {
+                            playerPausePlay?.requestFocus()
+                        }
+                        toggleEpisodesOverlay(show = false)
+                        return@attachPredictiveBackCallback
+                    } else if (isShowing && isLayout(TV or EMULATOR)) {
+                        // netflix capture back and hide ~monke
+                        onClickChange()
+                    } else {
+                        activity?.popCurrentPage("FullScreenPlayer")
+                    }
                 }
-                toggleEpisodesOverlay(show = false)
-                return@attachBackPressedCallback
-            } else if (isShowing && isLayout(TV or EMULATOR)) {
-                // netflix capture back and hide ~monke
-                onClickChange()
-            } else {
-                activity?.popCurrentPage("FullScreenPlayer")
             }
         }
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()

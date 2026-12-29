@@ -87,6 +87,11 @@ class SearchHistoryAdaptor(
 
             homeHistoryTitle.text = item.searchText
 
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                homeHistoryTab.attachBounceOnTouch(0.97f)
+                homeHistoryRemove.attachBounceOnTouch(0.86f)
+            }
+
             homeHistoryRemove.setOnClickListener {
                 clickCallback.invoke(SearchHistoryCallback(item, SEARCH_HISTORY_REMOVE))
             }

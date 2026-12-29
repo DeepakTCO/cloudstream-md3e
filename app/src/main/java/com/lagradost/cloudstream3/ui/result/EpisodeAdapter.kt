@@ -141,6 +141,9 @@ class EpisodeAdapter(
 
     override fun onBindContent(holder: ViewHolderState<Any>, item: ResultEpisode, position: Int) {
         val itemView = holder.itemView
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            itemView.attachBounceOnTouch(0.97f)
+        }
         when (val binding = holder.view) {
             is ResultEpisodeLargeBinding -> {
                 val setWidth =

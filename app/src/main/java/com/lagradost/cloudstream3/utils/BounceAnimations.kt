@@ -1,0 +1,105 @@
+package com.lagradost.cloudstream3.utils
+
+import android.annotation.SuppressLint
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import androidx.activity.BackEventCompat
+import com.lagradost.cloudstream3.R
+
+/**
+ * Lightweight, zero-dependency bouncy spring and predictive-back view animation helpers.
+ * These never consume touch events or alter layout, colors, or click behavior.
+ */
+object BounceAnimations {
+    private val pressInterpolator = DecelerateInterpolator(1.6f)
+    private val releaseInterpolator = OvershootInterpolator(2.2f)
+    private val cancelBackInterpolator = OvershootInterpolator(1.8f)
+
+    /**
+     * Attaches a playful press-squeeze and bouncy spring-release animation to any View.
+     * Always returns false so clicks, long-presses, ripples, and scroll gestures work identically.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    fun View.attachBounceOnTouch(
+        pressedScale: Float = 0.94f,
+        overshootTension: Float = 2.2f,
+    ) {
+        // Avoid stacking listeners when ViewHolders are recycled/rebound.
+        if (getTag(R.id.bounce_touch_attached) == true) return
+        setTag(R.id.bounce_touch_attached, true)
+
+        val springUp = if (overshootTension == 2.2f) {
+            releaseInterpolator
+        } else {
+            OvershootInterpolator(overshootTension)
+        }
+
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(pressedScale)
+                        .scaleY(pressedScale)
+                        .setDuration(110L)
+                        .setInterpolator(pressInterpolator)
+                        .start()
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(300L)
+                        .setInterpolator(springUp)
+                        .start()
+                }
+            }
+            false
+        }
+    }
+
+    /** Plays a quick bouncy pop-in animation without changing final layout/state. */
+    fun View.bouncePop(fromScale: Float = 0.90f, durationMs: Long = 320L) {
+        animate().cancel()
+        scaleX = fromScale
+        scaleY = fromScale
+        animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(durationMs)
+            .setInterpolator(releaseInterpolator)
+            .start()
+    }
+
+    /** Updates live predictive-back scale + directional slide preview for a view. */
+    fun View.applyPredictiveBackProgress(
+        backEvent: BackEventCompat,
+        maxTranslationDp: Float = 28f,
+        minScale: Float = 0.92f,
+    ) {
+        animate().cancel()
+        val p = backEvent.progress.coerceIn(0f, 1f)
+        val scale = 1f - (1f - minScale) * p
+        val dir = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+        val maxPx = maxTranslationDp * resources.displayMetrics.density
+        scaleX = scale
+        scaleY = scale
+        translationX = dir * maxPx * p
+    }
+
+    /** Bounces a view back to its resting state when a predictive back swipe is cancelled. */
+    fun View.resetPredictiveBackSpring() {
+        animate().cancel()
+        animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationX(0f)
+            .setDuration(280L)
+            .setInterpolator(cancelBackInterpolator)
+            .start()
+    }
+}

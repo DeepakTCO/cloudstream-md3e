@@ -69,6 +69,10 @@ object SearchResultBuilder {
         val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
         val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
 
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            itemView.attachBounceOnTouch(0.94f)
+        }
+
         // Do logic
 
         bar?.isVisible = false
