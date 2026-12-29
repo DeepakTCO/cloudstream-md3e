@@ -1622,19 +1622,23 @@ object ExtensionsScreen : Screen {
         onAction: (ExtensionsAction) -> Unit,
         dockObstruction: Dp,
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                // Keep the status surface under the dock while moving its content above it.
-                .padding(bottom = dockObstruction)
-                .clickable(
-                    enabled = isLayout(PHONE),
-                    onClick = {
-                        openInstalledPlugins()
-                    })
-                .padding(MaterialTheme.padding.small)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = dockObstruction + 8.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(
+                        enabled = isLayout(PHONE),
+                        onClick = {
+                            openInstalledPlugins()
+                        })
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
             Text(stringResource(R.string.extensions))
             Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
             val shape = RoundedCornerShape(3.dp)
@@ -1688,12 +1692,13 @@ object ExtensionsScreen : Screen {
                         state.plugins.state.downloadedAndDisabled
                     ), color = MaterialTheme.colorScheme.primary
                 )
-                DownloadBox(
-                    text = stringResource(
-                        R.string.plugins_not_downloaded,
-                        state.plugins.state.notDownloaded
-                    ), color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    DownloadBox(
+                        text = stringResource(
+                            R.string.plugins_not_downloaded,
+                            state.plugins.state.notDownloaded
+                        ), color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

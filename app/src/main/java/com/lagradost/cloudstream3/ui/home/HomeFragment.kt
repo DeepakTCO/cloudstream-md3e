@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
 import com.lagradost.cloudstream3.utils.expandTall
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
@@ -274,9 +275,17 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 configEvent -= spanListener
             }
 
-            //(recycle.adapter as SearchAdapter).notifyDataSetChanged()
-
             bottomSheetDialogBuilder.show()
+            bottomSheetDialogBuilder.applySheetNavigationBarInsets()
+            val metrics = context.resources.displayMetrics
+            bottomSheetDialogBuilder.behavior.apply {
+                isDraggable = true
+                skipCollapsed = false
+                maxWidth = metrics.widthPixels
+                peekHeight = (metrics.heightPixels * 0.65f).toInt()
+                state = BottomSheetBehavior.STATE_COLLAPSED
+            }
+            binding.homeExpandedRecycler.isNestedScrollingEnabled = true
             return bottomSheetDialogBuilder
         }
 
@@ -550,6 +559,47 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     preSelectedTypes.clear()
                     preSelectedTypes.addAll(list)
                     updateList()
+                }
+                if (isLayout(PHONE)) {
+                    val group = binding.tvtypesChipsScroll.tvtypesChips.root
+                    val theme = group.context.theme
+                    val tv = android.util.TypedValue()
+                    theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+                    val checkedColor = tv.data
+                    theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+                    val checkedTextColor = tv.data
+                    val uncheckedTextColor =
+                        com.lagradost.cloudstream3.utils.UIHelper.run { group.context.colorFromAttribute(R.attr.textColor) }
+                    val uncheckedBgColor =
+                        com.lagradost.cloudstream3.utils.UIHelper.run { group.context.colorFromAttribute(R.attr.primaryGrayBackground) }
+                    val chipBg = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(checkedColor, uncheckedBgColor)
+                    )
+                    val chipText = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(checkedTextColor, uncheckedTextColor)
+                    )
+                    val dp = group.resources.displayMetrics.density
+                    binding.tvtypesChipsScroll.root.isHorizontalFadingEdgeEnabled = false
+                    group.chipSpacingHorizontal = (6 * dp).toInt()
+                    for (i in 0 until group.childCount) {
+                        val chip = group.getChildAt(i) as? Chip ?: continue
+                        chip.chipStrokeWidth = 0f
+                        chip.chipCornerRadius = 100f * dp
+                        chip.chipBackgroundColor = chipBg
+                        chip.setTextColor(chipText)
+                        chip.chipIconTint = chipText
+                        chip.rippleColor = android.content.res.ColorStateList.valueOf(
+                            androidx.core.graphics.ColorUtils.setAlphaComponent(checkedColor, 64)
+                        )
+                        chip.isClickable = true
+                        chip.isCheckedIconVisible = false
+                        chip.chipMinHeight = 36f * dp
+                        chip.chipStartPadding = 14f * dp
+                        chip.chipEndPadding = 14f * dp
+                        chip.setEnsureMinTouchTargetSize(false)
+                    }
                 }
                 updateList()
             }

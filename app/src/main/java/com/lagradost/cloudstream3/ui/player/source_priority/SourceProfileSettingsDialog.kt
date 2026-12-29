@@ -17,7 +17,11 @@ class SourceProfileSettingsDialog(
          val binding =
              SourceProfileSettingsDialogBinding.inflate(LayoutInflater.from(ctx), null, false)
          setContentView(binding.root)
-         fixSystemBarsPadding(binding.root)
+         com.lagradost.cloudstream3.utils.configureFullscreenPlayerDialog(
+             ctx,
+             window,
+             binding.root
+         )
 
          binding.apply {
              var hideErrorSources = QualityDataHelper.getProfileSetting(profile, ProfileSettings.HideErrorSources)

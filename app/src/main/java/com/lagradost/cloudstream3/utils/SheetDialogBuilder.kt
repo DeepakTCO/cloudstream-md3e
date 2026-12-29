@@ -169,6 +169,55 @@ fun BottomSheetDialog.applySheetNavigationBarInsets() {
     ViewCompat.requestApplyInsets(content)
 }
 
+/**
+ * Configures fullscreen player dialogs (Source Priority, Priority editor, Profile settings)
+ * to follow the same display-cutout centering and blended navigation bar behavior as player sheets.
+ */
+@Suppress("DEPRECATION")
+fun configureFullscreenPlayerDialog(context: Context, window: Window?, root: View) {
+    if (window == null) return
+    val attributes = context.obtainStyledAttributes(intArrayOf(R.attr.primaryBlackBackground))
+    val surfaceColor = try {
+        attributes.getColor(0, Color.BLACK)
+    } finally {
+        attributes.recycle()
+    }
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.navigationBarDividerColor = surfaceColor
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = false
+    }
+    window.statusBarColor = surfaceColor
+    window.navigationBarColor = surfaceColor
+    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(surfaceColor))
+    val lightBars = ColorUtils.calculateLuminance(surfaceColor) > 0.5
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+        isAppearanceLightStatusBars = lightBars
+        isAppearanceLightNavigationBars = lightBars
+    }
+    val left = root.paddingLeft
+    val top = root.paddingTop
+    val right = root.paddingRight
+    val bottom = root.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val sides = insets.getInsets(
+            WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val side = maxOf(sides.left, sides.right)
+        view.setPadding(left + side, top + sys.top, right + side, bottom + sys.bottom)
+        insets
+    }
+    ViewCompat.requestApplyInsets(root)
+}
+
 /** Opens the sheet fully at [fraction] of the screen height, for popups with their own lists. */
 fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
     val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return

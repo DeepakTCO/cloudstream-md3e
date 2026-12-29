@@ -55,12 +55,8 @@ abstract class BaseDialogComposeFragment : DialogFragment(), Screen {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        dialog?.window?.decorView?.let { view ->
-            fixSystemBarsPadding(
-                view,
-                padLeft = systemBarsAddPadding,
-                padBottom = systemBarsAddPadding || isLandscape()
-            )
+        dialog?.window?.let { window ->
+            configureFullscreenPlayerDialog(requireContext(), window, window.decorView)
         }
     }
 
@@ -75,12 +71,8 @@ abstract class BaseDialogComposeFragment : DialogFragment(), Screen {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        dialog?.window?.decorView?.let { view ->
-            fixSystemBarsPadding(
-                view,
-                padLeft = systemBarsAddPadding,
-                padBottom = systemBarsAddPadding || isLandscape()
-            )
+        dialog?.window?.let { window ->
+            configureFullscreenPlayerDialog(requireContext(), window, window.decorView)
         }
     }
 }

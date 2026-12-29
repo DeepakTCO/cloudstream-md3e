@@ -70,12 +70,13 @@ fun modeToTheme(
         else -> lightScheme()
     }
     return remember(mode, dynamicColors, amoledDark, systemDark, base) {
-        if (useDark && amoledDark) {
+        val isAmoled = useDark && (amoledDark || mode == CloudStreamThemeMode.Amoled || mode == CloudStreamThemeMode.AmoledLight)
+        if (isAmoled) {
             base.copy(
                 background = Color.Black,
-                surfaceVariant = Color.Black,
-                surface = Color(0xFF101010),
-                surfaceContainer = Color(0xFF191919),
+                surfaceVariant = Color(0xFF1C1C20),
+                surface = Color(0xFF121215),
+                surfaceContainer = Color(0xFF1E1E22),
             )
         } else {
             base
@@ -99,21 +100,26 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
     // Every container role must be set, otherwise Material's baseline purple-grey leaks through
     // and cards become the same colour as the page.
     fun tone(amount: Float) = lerp(background, onBackground, amount)
+    val isPureBlack = background == Color.Black
+    val low = if (isPureBlack) Color(0xFF18181C) else tone(0.09f)
+    val mid = if (isPureBlack) Color(0xFF1E1E22) else surfaceContainer
+    val high = if (isPureBlack) Color(0xFF25252A) else tone(0.13f)
+    val highest = if (isPureBlack) Color(0xFF2E2E34) else tone(0.17f)
     val accentContainer = lerp(background, primary, 0.28f)
     darkColorScheme(
         primary = primary,
         background = background,
         surface = surface,
         surfaceVariant = surfaceVariant,
-        surfaceContainer = surfaceContainer,
+        surfaceContainer = mid,
         onBackground = onBackground,
         onSurface = onBackground,
         onSurfaceVariant = onSurfaceVariant,
         onPrimary = onPrimary,
         surfaceContainerLowest = background,
-        surfaceContainerLow = tone(0.06f),
-        surfaceContainerHigh = tone(0.11f),
-        surfaceContainerHighest = tone(0.15f),
+        surfaceContainerLow = low,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
         primaryContainer = accentContainer,
         onPrimaryContainer = onBackground,
         secondaryContainer = accentContainer,

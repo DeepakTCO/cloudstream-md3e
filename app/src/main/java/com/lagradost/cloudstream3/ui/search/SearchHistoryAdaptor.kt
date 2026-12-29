@@ -71,11 +71,12 @@ class SearchHistoryAdaptor(
             val topRadius = if (position == 0) outer else inner
             val bottomRadius = if (position == count - 1) outer else inner
 
-            val tv = TypedValue()
-            root.context.theme.resolveAttribute(R.attr.popupItemColor, tv, true)
+            val containerColor = com.lagradost.cloudstream3.utils.UIHelper.run {
+                root.context.colorFromAttribute(R.attr.popupItemColor)
+            }
             homeHistoryTab.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(tv.data)
+                setColor(containerColor)
                 cornerRadii = floatArrayOf(
                     topRadius, topRadius,
                     topRadius, topRadius,

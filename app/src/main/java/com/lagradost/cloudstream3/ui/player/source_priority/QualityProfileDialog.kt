@@ -58,10 +58,16 @@ class QualityProfileDialog private constructor(
     }
 
     override fun show() {
-        val binding = PlayerQualityProfileDialogBinding.inflate(this.layoutInflater, null, false)
+        val binding = PlayerQualityProfileDialogBinding.inflate(
+            android.view.LayoutInflater.from(activity), null, false
+        )
 
         setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
+        com.lagradost.cloudstream3.utils.configureFullscreenPlayerDialog(
+            activity,
+            window,
+            binding.root
+        )
         binding.apply {
             fun getCurrentProfile(): QualityDataHelper.QualityProfile? {
                 return (profilesRecyclerview.adapter as? ProfilesAdapter)?.getCurrentProfile()
@@ -88,7 +94,7 @@ class QualityProfileDialog private constructor(
 
             editBtt.setOnClickListener {
                 getCurrentProfile()?.let { profile ->
-                    SourcePriorityDialog(context, themeRes, links, profile) {
+                    SourcePriorityDialog(activity, themeRes, links, profile) {
                         refreshProfiles()
                     }.show()
                 }

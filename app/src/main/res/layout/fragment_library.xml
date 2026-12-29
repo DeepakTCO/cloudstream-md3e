@@ -52,20 +52,6 @@
                 android:src="@drawable/ic_baseline_extension_24"
                 app:tint="?attr/textColor" />
 
-            <ImageView
-                android:id="@+id/library_sort"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
-                android:layout_gravity="end|center_vertical"
-                android:layout_marginStart="10dp"
-                android:background="?selectableItemBackgroundBorderless"
-                android:contentDescription="@string/change_providers_img_des"
-                android:padding="5dp"
-                android:src="@drawable/ic_baseline_sort_24"
-                android:visibility="gone"
-                app:tint="?attr/textColor"
-                tools:visibility="visible" />
-
             <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="52dp"
@@ -104,12 +90,27 @@
                     android:background="@drawable/popup_item_ripple"
                     android:contentDescription="@string/change_providers_img_des"
                     android:nextFocusLeft="@id/main_search"
-                    android:nextFocusRight="@id/main_search"
+                    android:nextFocusRight="@id/library_sort"
                     android:padding="10dp"
                     android:src="@drawable/ic_baseline_filter_list_24"
                     app:tint="?attr/textColor" />
 
             </FrameLayout>
+
+            <ImageView
+                android:id="@+id/library_sort"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/floating_header_button"
+                android:clipToOutline="true"
+                android:contentDescription="@string/sort"
+                android:foreground="@drawable/popup_item_ripple"
+                android:padding="14dp"
+                android:src="@drawable/ic_baseline_sort_24"
+                android:visibility="visible"
+                app:tint="?attr/textColor" />
         </LinearLayout>
 
     </com.google.android.material.appbar.AppBarLayout>
@@ -209,7 +210,8 @@
             <!-- A spacer, because layout_margin in the FAB style overrides layout_marginBottom. -->
             <Space
                 android:layout_width="0dp"
-                android:layout_height="10dp" />
+                android:layout_height="10dp"
+                android:visibility="gone" />
 
             <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
                 android:id="@+id/sort_fab"
@@ -219,6 +221,7 @@
                 android:layout_margin="0dp"
                 android:text="@string/sort"
                 android:textColor="?attr/textColor"
+                android:visibility="gone"
                 app:icon="@drawable/ic_baseline_sort_24"
                 tools:ignore="ContentDescription" />
         </LinearLayout>

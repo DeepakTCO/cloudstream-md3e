@@ -89,8 +89,9 @@
     </style>
 
     <style name="AmoledModeLight" parent="AmoledMode">
-        <item name="primaryGrayBackground">@color/amoledModeLight</item>
-        <item name="boxItemBackground">@color/amoledModeLight</item>
+        <item name="primaryGrayBackground">#1C1C20</item>
+        <item name="boxItemBackground">#16161A</item>
+        <item name="popupItemColor">#1E1E22</item>
     </style>
 
     <style name="ChipFilled" parent="@style/Widget.Material3.Chip.Filter">
@@ -131,16 +132,18 @@
 
     <style name="AmoledDarkMode">
         <item name="primaryBlackBackground">@color/black</item>
-        <item name="primaryGrayBackground">@color/black</item>
-        <item name="iconGrayBackground">#101010</item>
-        <item name="boxItemBackground">#191919</item>
+        <item name="primaryGrayBackground">#1C1C20</item>
+        <item name="iconGrayBackground">#141416</item>
+        <item name="boxItemBackground">#19191C</item>
+        <item name="popupItemColor">#1E1E22</item>
     </style>
 
     <style name="AmoledMode">
-        <item name="primaryGrayBackground">@color/black</item>
+        <item name="primaryGrayBackground">#1C1C20</item>
         <item name="primaryBlackBackground">@color/black</item>
-        <item name="iconGrayBackground">@color/primaryBlackBackground</item>
-        <item name="boxItemBackground">@color/black</item>
+        <item name="iconGrayBackground">#141416</item>
+        <item name="boxItemBackground">#16161A</item>
+        <item name="popupItemColor">#1E1E22</item>
         <item name="textColor">@color/textColor</item>
         <item name="grayTextColor">@color/grayTextColor</item>
         <item name="white">@color/white</item>
@@ -200,6 +203,7 @@
     </style>
 
     <style name="DraculaMode">
+        <item name="popupItemColor">@color/DraculaPrimaryGrayBackground</item>
         <item name="primaryGrayBackground">@color/DraculaPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/DraculaBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/DraculaGrayBackground</item>
@@ -213,6 +217,7 @@
 
 
     <style name="SilentBlueMode">
+        <item name="popupItemColor">@color/SilentBluePrimaryGrayBackground</item>
         <item name="primaryGrayBackground">@color/SilentBluePrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/SilentBlueBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/SilentBlueGrayBackground</item>
@@ -242,6 +247,7 @@
     </style>
 
     <style name="MonetMode">
+        <item name="popupItemColor">@color/material_dynamic_neutral20</item>
         <item name="primaryGrayBackground">@color/material_dynamic_neutral20</item>
         <item name="primaryBlackBackground">@color/material_dynamic_neutral10</item>
         <item name="iconGrayBackground">@color/material_dynamic_neutral20</item>
@@ -522,7 +528,7 @@
         <item name="backgroundTint">?attr/primaryBlackBackground</item>
         <item name="android:background">@drawable/rounded_dialog</item>
         <item name="behavior_peekHeight">512dp</item>
-        <item name="paddingBottomSystemWindowInsets">true</item>
+        <item name="paddingBottomSystemWindowInsets">false</item>
     </style>
 
     <style name="PreferenceTheme" parent="@style/AppTheme" />

@@ -287,6 +287,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 chip.chipBackgroundColor = chipBg
                 chip.setTextColor(chipText)
                 chip.chipIconTint = chipText
+                chip.rippleColor = android.content.res.ColorStateList.valueOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(checkedColor, 64)
+                )
+                chip.isClickable = true
                 chip.isCheckedIconVisible = false
                 chip.chipMinHeight = 34f * dp
                 chip.chipStartPadding = 12f * dp

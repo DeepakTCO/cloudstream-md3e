@@ -4,15 +4,23 @@
         xmlns:app="http://schemas.android.com/apk/res-auto"
         android:orientation="vertical"
         android:layout_width="match_parent"
-        android:background="?attr/primaryGrayBackground"
+        android:background="@android:color/transparent"
         android:layout_height="wrap_content">
+
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+            android:id="@+id/drag_handle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="visible" />
 
     <FrameLayout
             android:nextFocusDown="@id/home_expanded_recycler"
-
             android:foreground="?android:attr/selectableItemBackgroundBorderless"
             android:id="@+id/home_expanded_drag_down"
-            android:padding="12dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="12dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
@@ -20,7 +28,8 @@
 
         <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical">
 
             <ImageView
                     app:tint="?attr/textColor"
@@ -29,7 +38,7 @@
                     android:layout_gravity="start|center_vertical"
                     android:src="@drawable/ic_baseline_delete_outline_24"
                     android:layout_width="30dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="30dp"
                     android:contentDescription="@string/delete" />
 
             <TextView
@@ -39,19 +48,22 @@
         </LinearLayout>
 
         <ImageView
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:layout_gravity="end|center_vertical"
                 android:src="@drawable/ic_baseline_keyboard_arrow_down_24"
                 android:layout_width="30dp"
-                android:layout_height="match_parent"
+                android:layout_height="30dp"
                 android:contentDescription="@string/home_expanded_hide" />
     </FrameLayout>
 
     <com.lagradost.cloudstream3.ui.AutofitRecyclerView
             android:descendantFocusability="afterDescendants"
-
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:nestedScrollingEnabled="true"
+            android:paddingHorizontal="6dp"
+            android:paddingBottom="16dp"
             android:id="@+id/home_expanded_recycler"
             tools:listitem="@layout/search_result_grid" />
 </LinearLayout>

@@ -1042,7 +1042,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 sourceDialog.show()
                 sourceDialog.expandTall()
-                sourceDialog.behavior.isDraggable = false
+                sourceDialog.behavior.isDraggable = true
                 val providerList = binding.sortProviders
                 val subtitleList = binding.sortSubtitles
                 val subtitleOptionList = binding.sortSubtitlesOptions
@@ -1442,7 +1442,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 trackDialog.setContentView(binding.root)
                 trackDialog.show()
                 trackDialog.expandTall()
-                trackDialog.behavior.isDraggable = false
+                trackDialog.behavior.isDraggable = true
 
                 // selectTracksDialog = tracksDialog
 

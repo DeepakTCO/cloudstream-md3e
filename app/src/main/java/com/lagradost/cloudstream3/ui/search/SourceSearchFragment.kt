@@ -169,8 +169,7 @@ class SourceSearchFragment : BaseComposeFragment() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(pageBg)
-                .statusBarsPadding(),
+                .background(pageBg),
         ) {
             // Floating pill search bar (no back button, no filter button, no shadow).
             Box(
@@ -421,10 +420,10 @@ class SourceSearchFragment : BaseComposeFragment() {
     }
 }
 
-private fun Context.resolveThemeColor(attrRes: Int): Color {
-    val tv = TypedValue()
-    return if (theme.resolveAttribute(attrRes, tv, true)) Color(tv.data) else Color.Unspecified
-}
+private fun Context.resolveThemeColor(attrRes: Int): Color =
+    com.lagradost.cloudstream3.utils.UIHelper.run {
+        Color(this@resolveThemeColor.colorFromAttribute(attrRes))
+    }
 
 /** Mirrors a LiveData into Compose state, without tying it to a lifecycle owner. */
 @Composable

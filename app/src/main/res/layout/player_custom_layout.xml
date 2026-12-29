@@ -1147,8 +1147,12 @@
     <LinearLayout
         android:id="@+id/player_episode_overlay"
         android:visibility="gone"
-        android:padding="5dp"
-        android:background="?attr/primaryBlackBackground"
+        android:paddingStart="10dp"
+        android:paddingEnd="6dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:background="@drawable/player_episode_sheet_bg"
+        android:clipToOutline="true"
         android:orientation="vertical"
         android:layout_gravity="end"
         android:layout_width="wrap_content"
@@ -1156,7 +1160,8 @@
 
         <TextView
             android:id="@+id/player_episode_overlay_title"
-            android:padding="10dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp"
             style="@style/WatchHeaderText"
             android:textSize="15sp"
             android:layout_marginEnd="0dp"
@@ -1165,7 +1170,8 @@
             android:layout_height="wrap_content"/>
 
         <androidx.recyclerview.widget.RecyclerView
-            android:requiresFadingEdge="vertical"
+            android:requiresFadingEdge="none"
+            android:overScrollMode="never"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
             android:id="@+id/player_episode_list"
             tools:listitem="@layout/player_episodes"

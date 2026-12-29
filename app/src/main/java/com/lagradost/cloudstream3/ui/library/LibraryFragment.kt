@@ -161,68 +161,72 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
         binding.librarySort.setOnClickListener(sortChangeClickListener)
 
-        // Ensure both FABs are extended & visible immediately on entry and share the same width.
-        var equalFabWidth = 0
-        fun syncExtendedFabWidths() {
-            val downloads = binding.libraryDownloads
-            val sort = binding.sortFab
-            if (!downloads.isExtended || !sort.isExtended) return
-            if (downloads.width <= 0 || sort.width <= 0) return
-            val target = maxOf(downloads.width, sort.width, equalFabWidth)
-            equalFabWidth = target
-            listOf(downloads, sort).forEach { fab ->
-                if (fab.layoutParams.width != target) {
-                    fab.layoutParams = fab.layoutParams.apply { width = target }
+        // On phone, Sort lives in the symmetrical top header bar next to the search pill.
+        if (isLayout(PHONE)) {
+            binding.libraryDownloads.extend()
+        } else {
+            var equalFabWidth = 0
+            fun syncExtendedFabWidths() {
+                val downloads = binding.libraryDownloads
+                val sort = binding.sortFab
+                if (!downloads.isExtended || !sort.isExtended) return
+                if (downloads.width <= 0 || sort.width <= 0) return
+                val target = maxOf(downloads.width, sort.width, equalFabWidth)
+                equalFabWidth = target
+                listOf(downloads, sort).forEach { fab ->
+                    if (fab.layoutParams.width != target) {
+                        fab.layoutParams = fab.layoutParams.apply { width = target }
+                    }
                 }
             }
-        }
-        val initialMeasureListener = object : View.OnLayoutChangeListener {
-            override fun onLayoutChange(
-                v: View,
-                left: Int,
-                top: Int,
-                right: Int,
-                bottom: Int,
-                oldLeft: Int,
-                oldTop: Int,
-                oldRight: Int,
-                oldBottom: Int
-            ) {
-                if (binding.libraryDownloads.width > 0 && binding.sortFab.width > 0) {
-                    binding.libraryDownloads.removeOnLayoutChangeListener(this)
-                    binding.sortFab.removeOnLayoutChangeListener(this)
-                    syncExtendedFabWidths()
+            val initialMeasureListener = object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(
+                    v: View,
+                    left: Int,
+                    top: Int,
+                    right: Int,
+                    bottom: Int,
+                    oldLeft: Int,
+                    oldTop: Int,
+                    oldRight: Int,
+                    oldBottom: Int
+                ) {
+                    if (binding.libraryDownloads.width > 0 && binding.sortFab.width > 0) {
+                        binding.libraryDownloads.removeOnLayoutChangeListener(this)
+                        binding.sortFab.removeOnLayoutChangeListener(this)
+                        syncExtendedFabWidths()
+                    }
                 }
             }
-        }
-        binding.libraryDownloads.addOnLayoutChangeListener(initialMeasureListener)
-        binding.sortFab.addOnLayoutChangeListener(initialMeasureListener)
-        val extendCallback = object :
-            com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton.OnChangedCallback() {
-            override fun onExtended(
-                extendedFab: com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-            ) {
-                if (equalFabWidth > 0 && extendedFab.layoutParams.width != equalFabWidth) {
-                    extendedFab.layoutParams =
-                        extendedFab.layoutParams.apply { width = equalFabWidth }
+            binding.libraryDownloads.addOnLayoutChangeListener(initialMeasureListener)
+            binding.sortFab.addOnLayoutChangeListener(initialMeasureListener)
+            val extendCallback = object :
+                com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton.OnChangedCallback() {
+                override fun onExtended(
+                    extendedFab: com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                ) {
+                    if (equalFabWidth > 0 && extendedFab.layoutParams.width != equalFabWidth) {
+                        extendedFab.layoutParams =
+                            extendedFab.layoutParams.apply { width = equalFabWidth }
+                    }
                 }
             }
+            binding.libraryDownloads.addOnExtendAnimationListener(object :
+                android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    extendCallback.onExtended(binding.libraryDownloads)
+                }
+            })
+            binding.sortFab.addOnExtendAnimationListener(object :
+                android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    extendCallback.onExtended(binding.sortFab)
+                }
+            })
+            binding.libraryDownloads.extend()
+            binding.sortFab.extend()
+            binding.libraryDownloads.post { syncExtendedFabWidths() }
         }
-        binding.libraryDownloads.addOnExtendAnimationListener(object :
-            android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                extendCallback.onExtended(binding.libraryDownloads)
-            }
-        })
-        binding.sortFab.addOnExtendAnimationListener(object :
-            android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                extendCallback.onExtended(binding.sortFab)
-            }
-        })
-        binding.libraryDownloads.extend()
-        binding.sortFab.extend()
-        binding.libraryDownloads.post { syncExtendedFabWidths() }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
             ?.apply {
@@ -369,11 +373,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding.viewpager.adapter = ViewpagerAdapter(
             { isScrollingDown: Boolean ->
                 if (isScrollingDown) {
-                    binding.sortFab.shrink()
+                    if (!isLayout(PHONE)) binding.sortFab.shrink()
                     binding.libraryDownloads.shrink()
                     binding.libraryRandom.shrink()
                 } else {
-                    binding.sortFab.extend()
+                    if (!isLayout(PHONE)) binding.sortFab.extend()
                     binding.libraryDownloads.extend()
                     binding.libraryRandom.extend()
                 }
