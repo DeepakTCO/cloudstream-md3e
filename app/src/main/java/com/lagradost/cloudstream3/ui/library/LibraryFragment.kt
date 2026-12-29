@@ -136,6 +136,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
+        // Keep scrolled tabs inside the tray's rounded ends.
+        binding.libraryTabLayout.clipToOutline = true
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.libraryDownloads.setOnClickListener {
             activity?.navigate(R.id.navigation_downloads)

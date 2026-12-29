@@ -235,12 +235,16 @@
             style="@style/ExtendedFloatingActionButton"
             android:layout_gravity="end"
             android:layout_margin="0dp"
-            android:layout_marginBottom="12dp"
             android:contentDescription="@string/title_downloads"
             android:text="@string/title_downloads"
             android:textColor="?attr/textColor"
             app:icon="@drawable/netflix_download"
             tools:ignore="ContentDescription" />
+
+        <!-- A spacer, because layout_margin in the FAB style overrides layout_marginBottom. -->
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="12dp" />
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/sort_fab"

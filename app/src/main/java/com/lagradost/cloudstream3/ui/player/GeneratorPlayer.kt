@@ -4,7 +4,6 @@ import com.lagradost.cloudstream3.utils.expandTall
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -33,8 +32,6 @@ import androidx.core.app.PendingIntentCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.text.toSpanned
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
@@ -125,7 +122,6 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.languages
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideProgress
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
@@ -612,11 +608,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         val providers = subsProviders.toList()
         val isSingleProvider = subsProviders.size == 1
 
-        val dialog = Dialog(context, R.style.DialogFullscreenPlayer)
+        val dialog = BottomSheetDialog(context)
         val binding =
             DialogOnlineSubtitlesBinding.inflate(LayoutInflater.from(context), null, false)
         dialog.setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
 
         var currentSubtitles: List<AbstractSubtitleEntities.SubtitleEntity> = emptyList()
         var currentSubtitle: AbstractSubtitleEntities.SubtitleEntity? = null
@@ -670,13 +665,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
         dialog.show()
-        // Keep Apply/Cancel above the navigation bar.
-        ViewCompat.setOnApplyWindowInsetsListener(binding.applyBttHolder) { view, insets ->
-            val navigationBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            view.setPadding(16.toPx, 16.toPx, 16.toPx, 16.toPx + navigationBottom)
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.applyBttHolder)
+        dialog.expandTall()
+        dialog.behavior.isDraggable = false
         binding.cancelBtt.setOnClickListener {
             dialog.dismissSafe()
         }

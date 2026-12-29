@@ -6,8 +6,6 @@ import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +32,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.navigation.CloudStreamNavigationPreferences
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.valhalla.asgard.navigation.AsgardNavItem
 import com.valhalla.asgard.navigation.AsgardNavigationAppearance
 import com.valhalla.asgard.navigation.AsgardNavigationBar
@@ -107,6 +99,8 @@ fun MaterialStreamNavigationOverlay(
     val selectedIndex = destinationIds.indexOf(selectedDestination).coerceAtLeast(0)
     val floating = preferences.placement == 1
     val configuration = navigationConfiguration(preferences, floating)
+    // The bar widens the selected item when it shows only that item's label (settings 0 and 1).
+    val expandsSelected = preferences.showIcons && preferences.labels in 0..1
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (floating) {
@@ -123,6 +117,7 @@ fun MaterialStreamNavigationOverlay(
                     destinationIds = destinationIds,
                     selectedIndex = selectedIndex,
                     configuration = configuration,
+                    expandsSelected = expandsSelected,
                     onDestinationSelected = onDestinationSelected,
                     onDestinationLongPress = onDestinationLongPress,
                 )
@@ -139,6 +134,7 @@ fun MaterialStreamNavigationOverlay(
                     destinationIds = destinationIds,
                     selectedIndex = selectedIndex,
                     configuration = configuration,
+                    expandsSelected = expandsSelected,
                     onDestinationSelected = onDestinationSelected,
                     onDestinationLongPress = onDestinationLongPress,
                 )
@@ -153,60 +149,84 @@ private fun NavigationItems(
     destinationIds: List<Int>,
     selectedIndex: Int,
     configuration: AsgardNavigationConfiguration,
+    expandsSelected: Boolean,
     onDestinationSelected: (Int) -> Unit,
     onDestinationLongPress: (Int) -> Boolean,
 ) {
-    // Set while a long press is running, so the tap that comes with releasing it is ignored.
-    val suppressTap = remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val selectedWeight = if (expandsSelected) SELECTED_ITEM_WEIGHT else 1f
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationLongPress(destinationIds, suppressTap, scope, onDestinationLongPress),
+            .navigationLongPress(destinationIds, selectedIndex, selectedWeight, onDestinationLongPress),
     ) {
         AsgardNavigationBar(
             items = items,
             selectedIndex = selectedIndex,
             onSelect = { index ->
-                if (!suppressTap.value) {
-                    destinationIds.getOrNull(index)?.let(onDestinationSelected)
-                }
+                destinationIds.getOrNull(index)?.let(onDestinationSelected)
             },
             configuration = configuration,
         )
     }
 }
 
-private const val NAVIGATION_TAP_GUARD_MS = 300L
+private const val SELECTED_ITEM_WEIGHT = 2.1f
+private val NAVIGATION_BAR_SIDE_INSET = 11.dp
 
 private fun Modifier.navigationLongPress(
     destinationIds: List<Int>,
-    suppressTap: MutableState<Boolean>,
-    scope: CoroutineScope,
+    selectedIndex: Int,
+    selectedWeight: Float,
     onDestinationLongPress: (Int) -> Boolean,
-): Modifier = pointerInput(destinationIds, onDestinationLongPress) {
+): Modifier = pointerInput(destinationIds, selectedIndex, selectedWeight, onDestinationLongPress) {
     awaitEachGesture {
+        // Initial pass: see the events before the bar's own items do.
         val down = awaitFirstDown(
             requireUnconsumed = false,
             pass = PointerEventPass.Initial,
         )
-        val longPress = awaitLongPressOrCancellation(down.id)
-        if (longPress != null) {
-            val index = ((down.position.x / size.width.coerceAtLeast(1)) * destinationIds.size)
-                .toInt()
-                .coerceIn(destinationIds.indices)
-            longPress.consume()
-            suppressTap.value = true
-            onDestinationLongPress(destinationIds[index])
-            // Wait for the finger to lift, then keep the tap guard a moment so the release is ignored.
-            waitForUpOrCancellation()
-            // Launched outside the restricted gesture scope, so it can delay.
-            scope.launch {
-                delay(NAVIGATION_TAP_GUARD_MS)
-                suppressTap.value = false
+        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial)
+                    .changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
             }
+            true
+        }
+        if (endedEarly == null) {
+            val index = itemIndexAt(
+                x = down.position.x - NAVIGATION_BAR_SIDE_INSET.toPx(),
+                width = size.width - 2 * NAVIGATION_BAR_SIDE_INSET.toPx(),
+                count = destinationIds.size,
+                selectedIndex = selectedIndex,
+                selectedWeight = selectedWeight,
+            )
+            destinationIds.getOrNull(index)?.let { onDestinationLongPress(it) }
+            // Swallow the rest of the touch so lifting the finger is not also a tap.
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
         }
     }
+}
+
+private fun itemIndexAt(
+    x: Float,
+    width: Float,
+    count: Int,
+    selectedIndex: Int,
+    selectedWeight: Float,
+): Int {
+    if (count <= 0 || width <= 0f) return -1
+    val unit = width / (count - 1 + selectedWeight)
+    var end = 0f
+    for (index in 0 until count) {
+        end += if (index == selectedIndex) unit * selectedWeight else unit
+        if (x < end) return index
+    }
+    return count - 1
 }
 
 @Composable

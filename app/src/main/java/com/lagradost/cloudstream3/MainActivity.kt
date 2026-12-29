@@ -646,10 +646,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment)
                         .navController
                 if (navController.currentDestination?.id != R.id.navigation_search) {
+                    // No saved-state restore: a hold must always land on the all-sources search itself.
+                    val options = NavOptions.Builder()
+                        .setLaunchSingleTop(true)
+                        .setPopUpTo(navController.graph.findStartDestination().id, false, true)
+                        .build()
                     navController.navigate(
                         R.id.navigation_search,
                         null,
-                        NavigationMotion.topLevelOptions(this, navController),
+                        NavigationMotion.withAnimations(this, options),
                     )
                 }
                 true

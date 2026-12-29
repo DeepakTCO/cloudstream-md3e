@@ -56,6 +56,7 @@ import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.BaseComposeFragment
+import com.lagradost.cloudstream4.compose.DockInsets
 
 /**
  * Search for the source selected on Home, in Material 3 Expressive, with results shown as
@@ -144,7 +145,13 @@ class SourceSearchFragment : BaseComposeFragment() {
 
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(cellWidth),
-                contentPadding = PaddingValues(12.dp),
+                // Posters scroll under the floating dock; the extra bottom space frees the last row.
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = 12.dp,
+                    end = 12.dp,
+                    bottom = 12.dp + (DockInsets.heightPx / density).dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),

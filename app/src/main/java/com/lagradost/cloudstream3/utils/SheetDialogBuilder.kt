@@ -86,6 +86,12 @@ private fun configureSheetWindow(
     // Let the sheet window reach the navigation bar so its colour continues into the sheet.
     window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     WindowCompat.setDecorFitsSystemWindows(window, false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         window.isNavigationBarContrastEnforced = false
     }
@@ -109,7 +115,11 @@ private fun configureSheetWindow(
     ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { view, insets ->
         val navigationBottom =
             insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        view.setPadding(left, top, right, maxOf(bottom, navigationBottom))
+        val sides = insets.getInsets(
+            WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val side = maxOf(sides.left, sides.right)
+        view.setPadding(left + side, top, right + side, maxOf(bottom, navigationBottom))
         insets
     }
     ViewCompat.requestApplyInsets(insetTarget)

@@ -19,6 +19,8 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="50"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="8dp"
             android:orientation="vertical">
 
             <!--   android:id="@+id/subs_settings"                 android:foreground="?android:attr/selectableItemBackgroundBorderless"
@@ -80,12 +82,15 @@
                         android:id="@+id/year_btt"
                         style="@style/WhiteButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="30dp"
+                        android:layout_height="wrap_content"
                         android:layout_gravity="center_vertical|end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minHeight="36dp"
+                        android:paddingVertical="0dp"
                         android:nextFocusLeft="@id/subtitles_search"
                         android:nextFocusRight="@id/search_filter"
-                        android:text="@string/none"
-                        android:textColor="?attr/primaryBlackBackground" />
+                        android:text="@string/none" />
                     <ImageView
                         android:id="@+id/search_filter"
                         android:layout_width="25dp"
@@ -123,6 +128,8 @@
         android:id="@+id/apply_btt_holder"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
         android:gravity="center_vertical|end"
         android:orientation="horizontal">
 

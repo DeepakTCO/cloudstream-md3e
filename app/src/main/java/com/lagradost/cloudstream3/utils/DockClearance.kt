@@ -31,21 +31,26 @@ object DockClearance {
     fun apply(page: ViewGroup, dockTop: Int, gap: Int) {
         val bars = mutableListOf<View>()
         val floating = mutableListOf<View>()
-        visit(page, dockTop, bars, floating)
+        val lists = mutableListOf<ViewGroup>()
+        visit(page, bars, floating, lists)
 
         var floatingLimit = dockTop
         bars.forEach { bar ->
-            val barTop = lift(bar, dockTop) - bar.height
+            // A floating tray keeps its bottom margin as the gap above the dock.
+            val margin = (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
+            val barTop = lift(bar, dockTop - margin) - bar.height
             if (barTop < dockTop) floatingLimit = minOf(floatingLimit, barTop - gap)
         }
         floating.forEach { lift(it, floatingLimit) }
+        // Lists scroll under the dock and any tray, but their last row can scroll above both.
+        lists.forEach { padList(it, floatingLimit) }
     }
 
     private fun visit(
         group: ViewGroup,
-        dockTop: Int,
         bars: MutableList<View>,
         floating: MutableList<View>,
+        lists: MutableList<ViewGroup>,
     ) {
         for (index in 0 until group.childCount) {
             val child = group.getChildAt(index)
@@ -54,16 +59,23 @@ object DockClearance {
                 child is FloatingActionButton || child is ExtendedFloatingActionButton
             val fillsHeight = child.height >= group.height
             when {
-                child.isVerticalList() -> padList(child as ViewGroup, dockTop)
+                child.isVerticalList() -> lists.add(child as ViewGroup)
                 // Horizontal carousels and their posters are left alone.
-                child is RecyclerView -> if (group is ViewPager2) visit(child, dockTop, bars, floating)
+                child is RecyclerView -> if (group is ViewPager2) visit(child, bars, floating, lists)
                 !fillsHeight && child.isBottomAnchored() ->
-                    if (!isButton && child.width >= group.width) bars.add(child)
+                    if (!isButton && child.spansWidthOf(group)) bars.add(child)
                     else floating.add(child)
                 isButton && child.isBottomAnchored() -> floating.add(child)
-                child is ViewGroup -> visit(child, dockTop, bars, floating)
+                child is ViewGroup -> visit(child, bars, floating, lists)
             }
         }
+    }
+
+    /** Full width, counting margins, so an inset floating tray still counts as a bar. */
+    private fun View.spansWidthOf(group: ViewGroup): Boolean {
+        val margins = (layoutParams as? ViewGroup.MarginLayoutParams)
+            ?.let { it.leftMargin + it.rightMargin } ?: 0
+        return width + margins >= group.width - group.paddingLeft - group.paddingRight
     }
 
     private fun View.isVerticalList(): Boolean = when (this) {
