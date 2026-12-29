@@ -73,7 +73,8 @@ class SourceSearchFragment : BaseComposeFragment() {
         val context = LocalContext.current
         val view = LocalView.current
         val density = LocalDensity.current.density
-        remember(context) { HomeChildItemAdapter.updatePosterSize(context) }
+        // Sets the poster size from the Home setting; cheap, so it runs on each composition.
+        HomeChildItemAdapter.updatePosterSize(context)
         val posterRatio = HomeChildItemAdapter.minPosterSize.toFloat() /
                 HomeChildItemAdapter.maxPosterSize.coerceAtLeast(1)
         val cellWidth = (HomeChildItemAdapter.minPosterSize / density).dp
