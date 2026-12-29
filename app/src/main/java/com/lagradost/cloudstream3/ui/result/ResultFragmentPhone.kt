@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AlphaAnimation
@@ -22,6 +23,8 @@ import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.view.ContextThemeWrapper
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -654,8 +657,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
 
                 if (menuItems.isNotEmpty()) {
-                    anchor.popupMenuNoIconsAndNoStringRes(menuItems) {
-                        when (itemId) {
+                    val popup = PopupMenu(
+                        ContextThemeWrapper(anchor.context, R.style.PopupMenu),
+                        anchor,
+                        Gravity.END
+                    )
+                    menuItems.forEach { (id, title) ->
+                        popup.menu.add(0, id, 0, title)
+                    }
+                    popup.setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
                             R.id.media_route_button -> mediaRouteButton.performClick()
                             R.id.result_favorite -> resultFavorite.performClick()
                             R.id.result_subscribe -> resultSubscribe.performClick()
@@ -664,7 +675,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             R.id.result_search -> resultSearch.performClick()
                             R.id.result_mini_sync -> resultMiniSync.performClick()
                         }
+                        true
                     }
+                    popup.show()
                 }
             }
 
