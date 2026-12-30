@@ -326,8 +326,9 @@ class CS3IPlayer : IPlayer {
             playbackPosition = it
         }
 
-        // we want autoplay because of TV and UX
-        isPlaying = autoPlay ?: isPlaying
+        // Default to autoplay for fresh videos / stopped players; keep existing state only
+        // when reloading the same live ExoPlayer (e.g. changing subtitles while paused).
+        isPlaying = autoPlay ?: if (!sameEpisode || exoPlayer == null) true else isPlaying
 
         // release the current exoplayer and cache
         releasePlayer()
