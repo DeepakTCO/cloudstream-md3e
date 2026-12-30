@@ -56,12 +56,14 @@ object SettingsPlayerScreen : SearchableSettings {
                 }
         }
 
+        val retentionDays by settings.player.videoCacheRetentionDays.collectAsState()
         var cacheSize by remember { mutableLongStateOf(0L) }
         var persistentCacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
         val cacheDir = LocalContext.current.cacheDir
-        LaunchedEffect(cacheCleared) {
+        LaunchedEffect(cacheCleared, retentionDays) {
             withContext(Dispatchers.IO) {
+                com.lagradost.cloudstream3.ui.player.CS3IPlayer.pruneExpiredCache(context)
                 cacheSize = getFolderSize(cacheDir)
                 persistentCacheSize = com.lagradost.cloudstream3.ui.player.CS3IPlayer
                     .getPersistentVideoCacheSize(context)
@@ -408,6 +410,27 @@ object SettingsPlayerScreen : SearchableSettings {
                                 cacheCleared += 1
                             }
                         }),
+
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.player.videoCacheRetentionDays,
+                        title = stringResource(R.string.video_cache_retention_settings),
+                        subtitle = stringResource(
+                            R.string.video_cache_retention_desc,
+                            when (retentionDays.coerceIn(1, 7)) {
+                                1 -> stringResource(R.string.video_cache_retention_1_day)
+                                3 -> stringResource(R.string.video_cache_retention_3_days)
+                                5 -> stringResource(R.string.video_cache_retention_5_days)
+                                else -> stringResource(R.string.video_cache_retention_7_days)
+                            },
+                        ),
+                        icon = painterResource(R.drawable.history_toggle_off_24px),
+                        entries = persistentMapOf(
+                            1 to stringResource(R.string.video_cache_retention_1_day),
+                            3 to stringResource(R.string.video_cache_retention_3_days),
+                            5 to stringResource(R.string.video_cache_retention_5_days),
+                            7 to stringResource(R.string.video_cache_retention_7_days),
+                        ),
+                    ),
 
                     Preference.PreferenceItem.TextPreference(
                         icon = painterResource(R.drawable.hard_drive_24px),

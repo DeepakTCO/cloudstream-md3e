@@ -235,6 +235,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onDestroyView() {
         playerHostView?.releaseOverlayLayoutListener()
+        if (isRemoving || activity?.isChangingConfigurations == false) {
+            playerHostView?.exitFullscreen()
+        }
         playerBinding = null
         super.onDestroyView()
     }

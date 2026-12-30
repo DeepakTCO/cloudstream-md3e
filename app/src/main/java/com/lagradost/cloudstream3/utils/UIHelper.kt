@@ -629,10 +629,12 @@ object UIHelper {
     fun Activity.showSystemUI() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             if (isLayout(EMULATOR)) {
                 controller.show(WindowInsetsCompat.Type.navigationBars())
                 controller.hide(WindowInsetsCompat.Type.statusBars())
             } else controller.show(WindowInsetsCompat.Type.systemBars())
+            ViewCompat.requestApplyInsets(window.decorView)
             return
         }
 
@@ -641,6 +643,7 @@ object UIHelper {
             (View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
 
         changeStatusBarState(isLayout(EMULATOR))
+        ViewCompat.requestApplyInsets(window.decorView)
     }
 
     fun hideKeyboard(view: View?) {

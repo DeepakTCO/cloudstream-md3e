@@ -353,6 +353,12 @@
     <string name="video_persistent_cache_clear_settings">Clear cached videos &amp; links</string>
     <string name="video_persistent_cache_clear_desc">%s stored for instant resume &amp; Continue Watching</string>
     <string name="video_persistent_cache_cleared">Cached videos &amp; links cleared</string>
+    <string name="video_cache_retention_settings">Cache retention</string>
+    <string name="video_cache_retention_desc">Keep cached videos &amp; links for %s (max 7 days)</string>
+    <string name="video_cache_retention_1_day">1 day</string>
+    <string name="video_cache_retention_3_days">3 days</string>
+    <string name="video_cache_retention_5_days">5 days</string>
+    <string name="video_cache_retention_7_days">7 days</string>
     <string name="android_tv_interface_on_seek_settings">Player Shown - Seek Amount</string>
     <string name="android_tv_interface_on_seek_settings_summary">The seek amount used when the player is visible</string>
     <string name="android_tv_interface_off_seek_settings">Player Hidden - Seek Amount</string>

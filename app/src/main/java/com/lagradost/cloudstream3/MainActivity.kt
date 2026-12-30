@@ -907,6 +907,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            com.lagradost.cloudstream3.utils.PluginPopupBlocker.onWindowFocusLost(this)
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         CommonActivity.dispatchKeyEvent(this, event) ?: super.dispatchKeyEvent(event)
 
@@ -2329,6 +2336,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         ioSafe {
             migrateResumeWatching()
+            com.lagradost.cloudstream3.ui.player.CS3IPlayer.pruneExpiredCache(this@MainActivity)
+        }
+        window.decorView.post {
+            com.lagradost.cloudstream3.utils.PluginPopupBlocker.attach(this@MainActivity)
         }
 
         main {

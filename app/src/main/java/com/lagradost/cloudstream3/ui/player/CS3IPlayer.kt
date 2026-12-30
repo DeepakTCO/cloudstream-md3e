@@ -159,6 +159,8 @@ class CS3IPlayer : IPlayer {
     var cacheSize = 0L
     var simpleCacheSize = 0L
     var videoBufferMs = 0L
+    private var bypassCacheForCurrentLoad: Boolean = false
+    private var forceAutoMimeForCurrentLoad: Boolean = false
 
     val imageGenerator = IPreviewGenerator.new()
 
@@ -1004,6 +1006,59 @@ class CS3IPlayer : IPlayer {
             PlayerSessionCache.clear(appContext)
         }
 
+        private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+        const val CACHE_RETENTION_DAYS_KEY = "video_cache_retention_days_key"
+
+        fun getCacheRetentionDays(context: Context): Int {
+            return try {
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                prefs.getInt(CACHE_RETENTION_DAYS_KEY, 7).coerceIn(1, 7)
+            } catch (_: Throwable) {
+                7
+            }
+        }
+
+        fun pruneExpiredCache(context: Context) {
+            val appContext = context.applicationContext
+            val maxDays = getCacheRetentionDays(appContext)
+            val cutoff = System.currentTimeMillis() - maxDays * ONE_DAY_MS
+            VideoLinksDiskCache.pruneExpired(appContext, maxDays)
+            synchronized(cacheLock) {
+                try {
+                    val activeCache = simpleCache ?: getCache(appContext, 0L)
+                    activeCache?.let { cache ->
+                        val keysToRemove = cache.keys.filter { key ->
+                            val spans = cache.getCachedSpans(key)
+                            val newestTouch = spans.maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+                            newestTouch in 1 until cutoff
+                        }
+                        keysToRemove.forEach { key ->
+                            runCatching { cache.removeResource(key) }
+                        }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+        }
+
+        fun evictCacheForUrl(url: String?) {
+            if (url.isNullOrBlank()) return
+            synchronized(cacheLock) {
+                try {
+                    val cache = simpleCache ?: return
+                    val matching = cache.keys.filter { key ->
+                        key == url || key.startsWith(url) || url.startsWith(key)
+                    }
+                    matching.forEach { key ->
+                        runCatching { cache.removeResource(key) }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+        }
+
         private fun getCache(context: Context, @Suppress("UNUSED_PARAMETER") cacheSize: Long): SimpleCache? {
             return synchronized(cacheLock) {
                 simpleCache?.let { return@synchronized it }
@@ -1025,18 +1080,21 @@ class CS3IPlayer : IPlayer {
             }
         }
 
-        private fun getMediaItemBuilder(mimeType: String):
-                MediaItem.Builder {
-            return MediaItem.Builder()
-                //Replace needed for android 6.0.0  https://github.com/google/ExoPlayer/issues/5983
-                .setMimeType(mimeType)
+        private fun getMediaItemBuilder(mimeType: String?): MediaItem.Builder {
+            return MediaItem.Builder().apply {
+                // Only force a MIME type when known; null lets ExoPlayer sniff the real container
+                // and avoids ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED (3003) on mislabeled streams.
+                if (!mimeType.isNullOrBlank()) {
+                    setMimeType(mimeType)
+                }
+            }
         }
 
-        private fun getMediaItem(mimeType: String, uri: Uri): MediaItem {
+        private fun getMediaItem(mimeType: String?, uri: Uri): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(uri).build()
         }
 
-        private fun getMediaItem(mimeType: String, url: String): MediaItem {
+        private fun getMediaItem(mimeType: String?, url: String): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(url).build()
         }
 
@@ -1476,6 +1534,9 @@ class CS3IPlayer : IPlayer {
         // Create an online connection with cache for all online sources
         val dataSourceFactory = if (onlineSource == null) {
             null
+        } else if (bypassCacheForCurrentLoad) {
+            bypassCacheForCurrentLoad = false
+            onlineSource
         } else {
             val activeCache = simpleCache ?: getCache(context, simpleCacheSize)
 
@@ -2046,11 +2107,23 @@ class CS3IPlayer : IPlayer {
     private fun loadOnlinePlayer(context: Context, link: ExtractorLink, retry: Boolean = false) {
         Log.i(TAG, "loadOnlinePlayer $link")
         try {
-            val mime = when (link.type) {
-                ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
-                ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
-                ExtractorLinkType.VIDEO -> MimeTypes.VIDEO_MP4
-                ExtractorLinkType.TORRENT, ExtractorLinkType.MAGNET -> {
+            val mime = if (forceAutoMimeForCurrentLoad) {
+                forceAutoMimeForCurrentLoad = false
+                null
+            } else {
+                when (link.type) {
+                    ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
+                    ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
+                    ExtractorLinkType.VIDEO -> {
+                        val lowerUrl = link.url.substringBefore('?').substringBefore('#').lowercase()
+                        when {
+                            lowerUrl.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
+                            lowerUrl.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+                            lowerUrl.endsWith(".mp4") || lowerUrl.endsWith(".m4v") -> MimeTypes.VIDEO_MP4
+                            else -> null
+                        }
+                    }
+                    ExtractorLinkType.TORRENT, ExtractorLinkType.MAGNET -> {
                     // we check settings first, todo cleanup
                     val default = TvType.entries.toTypedArray()
                         .sorted()
@@ -2131,6 +2204,7 @@ class CS3IPlayer : IPlayer {
 
                     return
                 }
+            }
             }
 
             currentLink = link
@@ -2219,6 +2293,14 @@ class CS3IPlayer : IPlayer {
         } ?: currentDownloadedFile?.let {
             loadOfflinePlayer(context, it)
         }
+    }
+
+    fun reloadWithoutCacheAndAutoMime(context: Context) {
+        Log.i(TAG, "reloadWithoutCacheAndAutoMime")
+        bypassCacheForCurrentLoad = true
+        forceAutoMimeForCurrentLoad = true
+        evictCacheForUrl(currentLink?.url)
+        reloadPlayer(context)
     }
 
     private val tracksAnalyticsListener = object : AnalyticsListener {

@@ -201,6 +201,13 @@ object PluginManager {
     private val classLoaders: MutableMap<PathClassLoader, BasePlugin> =
         HashMap<PathClassLoader, BasePlugin>()
 
+    fun isPluginClassLoader(loader: ClassLoader?): Boolean {
+        if (loader == null) return false
+        return synchronized(classLoaders) {
+            classLoaders.keys.any { it === loader }
+        }
+    }
+
     var loadedLocalPlugins = false
         private set
 

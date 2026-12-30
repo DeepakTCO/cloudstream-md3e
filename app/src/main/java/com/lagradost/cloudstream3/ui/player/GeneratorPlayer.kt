@@ -527,6 +527,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var pendingExpiredReloadPositionMs: Long? = null
     private var attemptedExpiredLinkRefresh: Boolean = false
+    private var retriedAutoMimeForUrl: String? = null
 
     private fun loadLink(
         link: VideoLink?,
@@ -1678,24 +1679,55 @@ class GeneratorPlayer : FullScreenPlayer() {
                     "isPlaying=${player.getIsPlaying()}", exception
         )
 
-        if (!hasNextMirror()) {
-            if (::viewModel.isInitialized &&
-                !attemptedExpiredLinkRefresh &&
-                viewModel.generator is RepoLinkGenerator
-            ) {
-                val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
-                    context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
-                } == true
-                if (viewModel.restoredFromDiskCache || hasDiskCachedEp) {
-                    attemptedExpiredLinkRefresh = true
-                    pendingExpiredReloadPositionMs =
-                        (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
-                            ?: viewModel.savedPositionMs.takeIf { it > 0L }
-                    viewModel.forceClearCache = true
-                    viewModel.loadLinks()
-                    return
-                }
+        val playbackCode = (exception as? androidx.media3.common.PlaybackException)?.errorCode
+        val isHttpError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        val isContainerError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+        // Evict dead HTTP responses or mislabeled/HTML error pages from persistent media cache
+        if ((isHttpError || isContainerError) && currentUrl != "unknown") {
+            CS3IPlayer.evictCacheForUrl(currentUrl)
+        }
+
+        // On 3003 (ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED), retry once bypassing cache with
+        // auto-detected MIME type in case the source was mislabeled or an HTML error page was cached.
+        if (isContainerError &&
+            currentUrl != "unknown" &&
+            retriedAutoMimeForUrl != currentUrl &&
+            player is CS3IPlayer
+        ) {
+            val ctx = context
+            if (ctx != null) {
+                retriedAutoMimeForUrl = currentUrl
+                (player as CS3IPlayer).reloadWithoutCacheAndAutoMime(ctx)
+                return
             }
+        }
+
+        // If links came from disk cache and failed with HTTP 403/404/410 (2004) or exhausted mirrors,
+        // refresh fresh links immediately in-place while preserving position instead of cascading stale errors.
+        if (::viewModel.isInitialized &&
+            !attemptedExpiredLinkRefresh &&
+            viewModel.generator is RepoLinkGenerator
+        ) {
+            val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+                context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
+            } == true
+            val shouldRefreshNow = (viewModel.restoredFromDiskCache || hasDiskCachedEp) &&
+                (isHttpError || !hasNextMirror())
+            if (shouldRefreshNow) {
+                attemptedExpiredLinkRefresh = true
+                pendingExpiredReloadPositionMs =
+                    (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                        ?: viewModel.savedPositionMs.takeIf { it > 0L }
+                viewModel.forceClearCache = true
+                viewModel.loadLinks()
+                return
+            }
+        }
+
+        if (!hasNextMirror()) {
             viewModel.forceClearCache = true
         }
         super.playerError(exception)
@@ -1888,6 +1920,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onUserExitPlayer() {
+        playerHostView?.exitFullscreen()
         clearSessionCache()
     }
 

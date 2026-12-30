@@ -451,7 +451,13 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onResume() {
         afterPluginsLoadedEvent += ::reloadViewModel
-        activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+        activity?.let { act ->
+            com.lagradost.cloudstream3.utils.UIHelper.run {
+                act.showSystemUI()
+            }
+            act.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+        }
+        view?.let { fixLayout(it) }
         context?.let { ctx ->
             playerHostView?.onResume(ctx)
             playerHostView?.setupKeyEventListener()

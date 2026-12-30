@@ -104,6 +104,8 @@ object VideoLinksDiskCache {
         }
     }
 
+    private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+
     fun load(context: Context, apiName: String, episodeId: Int): DiskLinkEntry? {
         if (apiName.isBlank()) return null
         return try {
@@ -111,7 +113,13 @@ object VideoLinksDiskCache {
             if (!file.exists()) return null
             val raw = file.readText()
             if (raw.isBlank()) return null
-            mapper.readValue<DiskLinkEntry>(raw)
+            val entry = mapper.readValue<DiskLinkEntry>(raw)
+            val maxAgeDays = CS3IPlayer.getCacheRetentionDays(context)
+            if (System.currentTimeMillis() - entry.updatedAtMs > maxAgeDays * ONE_DAY_MS) {
+                runCatching { file.delete() }
+                return null
+            }
+            entry
         } catch (t: Throwable) {
             logError(t)
             null
@@ -129,6 +137,27 @@ object VideoLinksDiskCache {
         writerExecutor.execute {
             try {
                 entryFile(appContext, apiName, episodeId).delete()
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+    }
+
+    fun pruneExpired(context: Context, maxAgeDays: Int) {
+        val clampedDays = maxAgeDays.coerceIn(1, 7)
+        val cutoff = System.currentTimeMillis() - clampedDays * ONE_DAY_MS
+        val dir = cacheDir(context.applicationContext)
+        if (!dir.exists()) return
+        dir.listFiles()?.forEach { file ->
+            try {
+                if (file.extension != "json") return@forEach
+                val expired = runCatching {
+                    val entry = mapper.readValue<DiskLinkEntry>(file.readText())
+                    entry.updatedAtMs < cutoff
+                }.getOrElse { file.lastModified() < cutoff }
+                if (expired) {
+                    file.delete()
+                }
             } catch (t: Throwable) {
                 logError(t)
             }
