@@ -1697,6 +1697,7 @@ class CS3IPlayer : IPlayer {
             } else {
                 isPlaying // this keep the current state of the player
             }
+            isPlaying = playWhenReady
 
             // ye this has to be a val for whatever reason
             // this makes no sense

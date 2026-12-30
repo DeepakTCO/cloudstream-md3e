@@ -1891,7 +1891,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
 
-        loadLink(nextLink.link, true)
+        loadLink(nextLink.link, true, explicitAutoPlay = true)
     }
 
     private fun persistSession(sync: Boolean = false) {
@@ -3021,6 +3021,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         link = fresh.link,
                         sameEpisode = true,
                         explicitStartPosition = resumePos,
+                        explicitAutoPlay = true,
                     )
                     return@observe
                 }
