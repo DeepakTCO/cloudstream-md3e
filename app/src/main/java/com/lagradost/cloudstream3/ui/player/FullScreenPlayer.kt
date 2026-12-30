@@ -242,6 +242,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         super.onDestroyView()
     }
 
+    /** Moves a playing video into the in-app mini window before the player closes. */
+    open fun minimizeToMiniPlayer() = Unit
+
     open fun showMirrorsDialogue() {
         onPlayerInteraction()
         throw NotImplementedError()
@@ -532,6 +535,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                         // netflix capture back and hide ~monke
                         onClickChange()
                     } else {
+                        minimizeToMiniPlayer()
                         onUserExitPlayer()
                         activity?.popCurrentPage("FullScreenPlayer")
                     }
@@ -1651,6 +1655,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerGoBack.setOnClickListener {
                 onPlayerInteraction()
+                minimizeToMiniPlayer()
                 onUserExitPlayer()
                 activity?.popCurrentPage("FullScreenPlayer")
             }

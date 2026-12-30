@@ -148,6 +148,9 @@ class CS3IPlayer : IPlayer {
     private var currentTextRenderer: TextRenderer? = null
     private var isPlaying = false
     private var exoPlayer: ExoPlayer? = null
+
+    /** The underlying player, for [MiniPlayer] to draw into its own view. */
+    val currentExoPlayer: ExoPlayer? get() = exoPlayer
         set(value) {
             // If the old value is not null then the player has not been properly released.
             debugAssert(

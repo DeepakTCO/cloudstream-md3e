@@ -124,6 +124,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideProgress
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.showProgress
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
@@ -1921,6 +1922,36 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    override fun minimizeToMiniPlayer() {
+        val host = activity as? MainActivity ?: return
+        if (!isLayout(PHONE) || !::viewModel.isInitialized) return
+        val pipEnabled = PreferenceManager.getDefaultSharedPreferences(host)
+            .getBoolean(host.getString(R.string.pip_enabled_key), true)
+        if (!pipEnabled) return
+        val running = player as? CS3IPlayer ?: return
+        if (running.currentExoPlayer == null || !running.getIsPlaying()) return
+        val generator = viewModel.generator ?: return
+
+        val session = MiniPlayer.Session(
+            generator = generator,
+            index = viewModel.episodeIndex,
+            syncData = arguments?.getSafeSerializable<HashMap<String, String>>("syncData"),
+            id = viewModel.state.generatorState?.id,
+            meta = currentMeta,
+            nextMeta = nextMeta,
+        )
+        // Hand the running player over, so closing this screen releases an empty one instead.
+        playerView?.player = null
+        player = CS3IPlayer()
+        isPlayerActive.set(false)
+        MiniPlayer.show(host, running, session) { saved ->
+            host.navigate(
+                R.id.global_to_navigation_player,
+                newInstance(saved.generator, saved.index, saved.syncData)
+            )
+        }
+    }
+
     override fun onUserExitPlayer() {
         playerHostView?.exitFullscreen()
         clearSessionCache()
@@ -2642,6 +2673,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onBindingCreated(binding: FragmentPlayerBinding, savedInstanceState: Bundle?) {
+        // Only one video at a time.
+        MiniPlayer.close()
         viewModel = ViewModelProvider(this)[PlayerGeneratorViewModel::class.java]
         sync = ViewModelProvider(this)[SyncViewModel::class.java]
 

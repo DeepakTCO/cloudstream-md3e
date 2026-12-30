@@ -483,12 +483,15 @@ class PlayerView @JvmOverloads constructor(
         // keyEventListener is deregistered in onPause so that the incoming player's
         // onResume can register its own listener without racing against release().
 
-        PlayerPipHelper.updatePIPModeActions(
-            context as? Activity,
-            CSPlayerLoading.IsPaused,
-            false,
-            null
-        )
+        // The mini player keeps picture in picture armed after this view goes away.
+        if (!MiniPlayer.isActive) {
+            PlayerPipHelper.updatePIPModeActions(
+                context as? Activity,
+                CSPlayerLoading.IsPaused,
+                false,
+                null
+            )
+        }
 
         mMediaSession?.release()
         mMediaSession = null
