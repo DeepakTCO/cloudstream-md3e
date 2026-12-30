@@ -18,25 +18,39 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.annotation.OptIn
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.Observer
+import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CommonActivity
+import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
+import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
+import com.lagradost.cloudstream3.ui.result.ResultEpisode
 import com.lagradost.cloudstream3.ui.result.ResultFragment
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream4.compose.DockInsets
 import kotlin.math.abs
+import kotlinx.coroutines.cancel
 
 /**
- * In-app picture in picture. Takes over the running player when the full screen player is closed
+ * In-app picture in picture. Either loads the video itself or takes over the running player when the full screen player is closed
  * and shows it in a corner above the navigation dock. The same player carries on into the system
  * picture in picture window when the app is left, and back into the corner on return.
  */
@@ -51,6 +65,7 @@ object MiniPlayer {
         val id: Int?,
         val meta: Any?,
         val nextMeta: Any?,
+        val qualityProfile: Int,
     )
 
     private const val TICK_MS = 2_000L
@@ -67,8 +82,16 @@ object MiniPlayer {
     private var inSystemPip = false
     private var onLeftSide = false
     private var raisedBy = 0
+    private var buffering = false
 
-    val isActive: Boolean get() = player != null
+    /** Only set while links are still being fetched. */
+    private var loader: PlayerGeneratorViewModel? = null
+    private var linksObserver: Observer<VideoLive<Set<VideoLink>>?>? = null
+    private var loadingObserver: Observer<VideoLive<Resource<Unit>>>? = null
+    private val failedLinks = mutableSetOf<VideoLink>()
+    private var currentLink: VideoLink? = null
+
+    val isActive: Boolean get() = card != null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -79,27 +102,69 @@ object MiniPlayer {
         }
     }
 
+    /** Takes over a player that already has a video. */
     fun show(
         host: Activity,
         newPlayer: CS3IPlayer,
         newSession: Session,
+        isBuffering: Boolean,
         onExpand: (Session) -> Unit,
     ) {
+        if (!attach(host, newSession, onExpand)) return
+        buffering = isBuffering
+        player = newPlayer
+        video?.player = newPlayer.currentExoPlayer
+        newPlayer.initCallbacks(eventHandler = ::onPlayerEvent, requestedListeningPercentages = null)
+        refresh()
+    }
+
+    /** Shows the window straight away and fetches the links from inside it. */
+    fun showLoading(
+        host: Activity,
+        newSession: Session,
+        onExpand: (Session) -> Unit,
+    ) {
+        if (!attach(host, newSession, onExpand)) return
+        val model = PlayerGeneratorViewModel()
+        model.attachGenerator(newSession.generator, newSession.index)
+        loader = model
+
+        val links = Observer<VideoLive<Set<VideoLink>>?> {
+            val canAutoStart = safe {
+                model.state.links.any { link ->
+                    getLinkPriority(newSession.qualityProfile, link.first) >=
+                            QualityDataHelper.AUTO_SKIP_PRIORITY
+                }
+            } == true
+            if (canAutoStart) start() else refresh()
+        }
+        val loading = Observer<VideoLive<Resource<Unit>>> { live ->
+            if (live.instance == model.state.instance && live.value !is Resource.Loading) start()
+        }
+        linksObserver = links
+        loadingObserver = loading
+        model.loadLinks()
+        model.currentLinks.observeForever(links)
+        model.loadingLinks.observeForever(loading)
+        refresh()
+    }
+
+    private fun attach(host: Activity, newSession: Session, onExpand: (Session) -> Unit): Boolean {
         close()
-        val root = host.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val root = host.findViewById<ViewGroup>(android.R.id.content) ?: return false
         val view = host.layoutInflater.inflate(R.layout.mini_player, root, false) as MaterialCardView
 
         activity = host
-        player = newPlayer
         session = newSession
         expandAction = onExpand
         card = view
         onLeftSide = false
         raisedBy = 0
+        buffering = false
+        failedLinks.clear()
 
         video = view.findViewById<androidx.media3.ui.PlayerView>(R.id.mini_player_video).apply {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            this.player = newPlayer.currentExoPlayer
             keepScreenOn = true
         }
         view.findViewById<ImageButton>(R.id.mini_player_close).setOnClickListener { close() }
@@ -107,10 +172,9 @@ object MiniPlayer {
             player?.handleEvent(CSPlayerEvent.PlayPauseToggle, PlayerEventSource.UI)
             handler.post { refresh() }
         }
+        view.findViewById<View>(R.id.mini_player_skip).setOnClickListener { start() }
         view.setOnTouchListener(DragListener())
         view.setOnClickListener { expand() }
-
-        newPlayer.initCallbacks(eventHandler = ::onPlayerEvent, requestedListeningPercentages = null)
 
         root.addView(view)
         place()
@@ -118,7 +182,71 @@ object MiniPlayer {
         layoutListener = listener
         root.viewTreeObserver.addOnGlobalLayoutListener(listener)
         handler.postDelayed(ticker, TICK_MS)
+        return true
+    }
+
+    /** Picks a link the same way the full screen player does and starts it. */
+    private fun start() {
+        if (player != null) return
+        val model = loader ?: return
+        val current = session ?: return
+        val host = activity as? ComponentActivity ?: return
+
+        val links = model.state.sortLinks(current.qualityProfile)
+            .filter { it.link !in failedLinks }
+        val episode = model.state.generatorState?.meta as? ResultEpisode
+        val lastUrl = episode?.let {
+            VideoLinksDiskCache.getLastPlayed(host, it.apiName, it.id)?.url
+        }
+        val link = links.firstOrNull { it.shouldUseLink && it.link.first?.url == lastUrl }?.link
+            ?: links.firstOrNull { it.shouldUseLink }?.link
+        if (link == null) {
+            // Keep waiting while more links can still arrive.
+            if (model.state.loading !is Resource.Loading) {
+                showToast(R.string.no_links_found_toast, Toast.LENGTH_SHORT)
+                close()
+            }
+            return
+        }
+
+        currentLink = link
+        link.first?.let { extractor ->
+            extractor.extractorData?.let { data ->
+                ioSafe { getApiFromNameNull(extractor.source)?.extractorVerifierJob(data) }
+            }
+        }
+
+        val saved = DataStoreHelper.getViewPos(current.id)
+        val resumeAt = saved?.takeIf { it.duration > 0L && it.position * 100L / it.duration <= 95L }
+            ?.position ?: 0L
+
+        val newPlayer = CS3IPlayer()
+        player = newPlayer
+        buffering = true
+        newPlayer.initCallbacks(eventHandler = ::onPlayerEvent, requestedListeningPercentages = null)
+        newPlayer.loadPlayer(
+            host,
+            false,
+            link.first,
+            link.second,
+            startPosition = resumeAt,
+            model.state.subtitles,
+            null,
+            autoPlay = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+            preview = false,
+        )
+        video?.player = newPlayer.currentExoPlayer
         refresh()
+    }
+
+    private fun stopLoader() {
+        val model = loader ?: return
+        linksObserver?.let { model.currentLinks.removeObserver(it) }
+        loadingObserver?.let { model.loadingLinks.removeObserver(it) }
+        model.viewModelScope.cancel()
+        loader = null
+        linksObserver = null
+        loadingObserver = null
     }
 
     /** Stops playback and removes the window. Safe to call when nothing is showing. */
@@ -127,6 +255,7 @@ object MiniPlayer {
         saveProgress()
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver()
+        stopLoader()
 
         val host = activity
         val view = card
@@ -146,6 +275,7 @@ object MiniPlayer {
         if (inSystemPip) CommonActivity.isInPIPMode = false
 
         activity = null
+        currentLink = null
         player = null
         session = null
         card = null
@@ -187,14 +317,33 @@ object MiniPlayer {
 
     private fun onPlayerEvent(event: PlayerEvent) {
         when (event) {
-            is StatusEvent -> handler.post { refresh() }
+            is StatusEvent -> handler.post {
+                buffering = event.isPlaying == CSPlayerLoading.IsBuffering
+                refresh()
+            }
+            is PlayerAttachedEvent -> handler.post {
+                video?.player = player?.currentExoPlayer
+            }
             is VideoEndedEvent -> handler.post {
                 saveProgress()
                 refresh()
             }
             is ErrorEvent -> handler.post {
                 logError(event.error)
-                close()
+                val failed = currentLink
+                if (loader != null && failed != null) {
+                    // Try the next link, as the full screen player would.
+                    failedLinks.add(failed)
+                    video?.player = null
+                    safe {
+                        player?.release()
+                        player?.releaseCallbacks()
+                    }
+                    player = null
+                    start()
+                } else {
+                    close()
+                }
             }
             else -> Unit
         }
@@ -202,6 +351,8 @@ object MiniPlayer {
 
     private fun saveProgress() {
         val current = session ?: return
+        // Do not overwrite the saved position before the video has loaded and seeked.
+        if (buffering) return
         val position = player?.getPosition() ?: return
         val duration = player?.getDuration() ?: return
         if (position <= 0L || duration <= 0L) return
@@ -212,20 +363,35 @@ object MiniPlayer {
 
     private fun refresh() {
         val view = card ?: return
-        val active = player ?: return
-        val playing = active.getIsPlaying()
+        val active = player
+        val playing = active?.getIsPlaying() == true
+        val waiting = active == null || buffering
         view.findViewById<ImageButton>(R.id.mini_player_play).apply {
             setImageResource(if (playing) R.drawable.np_ic_pause else R.drawable.np_ic_play)
             imageTintList = ColorStateList.valueOf(android.graphics.Color.WHITE)
-            isVisible = !inSystemPip
+            isVisible = !inSystemPip && !waiting
+        }
+        view.findViewById<View>(R.id.mini_player_loading).isVisible = waiting
+        view.findViewById<MaterialButton>(R.id.mini_player_skip).apply {
+            val model = loader
+            val usable = if (model == null || active != null) 0 else {
+                model.state.sortLinks(session?.qualityProfile ?: 0).count { it.shouldUseLink }
+            }
+            isVisible = !inSystemPip && usable > 0 && session?.generator?.canSkipLoading == true
+            @SuppressLint("SetTextI18n")
+            text = "${context.getString(R.string.skip_loading)} ($usable)"
         }
         view.findViewById<ImageButton>(R.id.mini_player_close).isVisible = !inSystemPip
-        video?.keepScreenOn = playing
+        video?.keepScreenOn = playing || waiting
         PlayerPipHelper.updatePIPModeActions(
             activity,
-            if (playing) CSPlayerLoading.IsPlaying else CSPlayerLoading.IsPaused,
+            when {
+                playing -> CSPlayerLoading.IsPlaying
+                waiting -> CSPlayerLoading.IsBuffering
+                else -> CSPlayerLoading.IsPaused
+            },
             true,
-            active.getAspectRatio()
+            active?.getAspectRatio()
         )
     }
 

@@ -1928,9 +1928,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         val pipEnabled = PreferenceManager.getDefaultSharedPreferences(host)
             .getBoolean(host.getString(R.string.pip_enabled_key), true)
         if (!pipEnabled) return
-        val running = player as? CS3IPlayer ?: return
-        if (running.currentExoPlayer == null || !running.getIsPlaying()) return
         val generator = viewModel.generator ?: return
+        val loading = !isPlayerActive.get()
+        val running = player as? CS3IPlayer ?: return
+        val buffering = currentPlayerStatus == CSPlayerLoading.IsBuffering
+        // A video paused on purpose is left behind.
+        if (!loading && (running.currentExoPlayer == null ||
+                    (!running.getIsPlaying() && !buffering))
+        ) return
 
         val session = MiniPlayer.Session(
             generator = generator,
@@ -1939,17 +1944,23 @@ class GeneratorPlayer : FullScreenPlayer() {
             id = viewModel.state.generatorState?.id,
             meta = currentMeta,
             nextMeta = nextMeta,
+            qualityProfile = currentQualityProfile,
         )
-        // Hand the running player over, so closing this screen releases an empty one instead.
-        playerView?.player = null
-        player = CS3IPlayer()
-        isPlayerActive.set(false)
-        MiniPlayer.show(host, running, session) { saved ->
+        val reopen: (MiniPlayer.Session) -> Unit = { saved ->
             host.navigate(
                 R.id.global_to_navigation_player,
                 newInstance(saved.generator, saved.index, saved.syncData)
             )
         }
+        if (loading) {
+            MiniPlayer.showLoading(host, session, reopen)
+            return
+        }
+        // Hand the running player over, so closing this screen releases an empty one instead.
+        playerView?.player = null
+        player = CS3IPlayer()
+        isPlayerActive.set(false)
+        MiniPlayer.show(host, running, session, buffering, reopen)
     }
 
     override fun onUserExitPlayer() {
@@ -2855,6 +2866,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         binding.playerLoadingGoBack.setOnClickListener {
+            minimizeToMiniPlayer()
             exitPlayer()
         }
 
