@@ -44,7 +44,15 @@ class SetupFragmentExtensions : BaseFragment<FragmentSetupExtensionsBinding>(
     }
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
     }
 
     private fun setRepositories(success: Boolean = true) {

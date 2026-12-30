@@ -180,6 +180,9 @@ fun BottomSheetDialog.applySheetNavigationBarInsets(scrollView: View? = null) {
         }
         insets
     }
+    behavior.isDraggable = true
+    behavior.isHideable = true
+    prepareScrollableSheets(sheet)
     ViewCompat.requestApplyInsets(content)
 }
 
@@ -232,21 +235,18 @@ fun configureFullscreenPlayerDialog(context: Context, window: Window?, root: Vie
     ViewCompat.requestApplyInsets(root)
 }
 
-/** Opens the sheet fully at [fraction] of the screen height, for popups with their own lists. */
-fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
-    val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
-    applySheetNavigationBarInsets()
-    val metrics = context.resources.displayMetrics
-    sheet.layoutParams = sheet.layoutParams.apply { height = (metrics.heightPixels * fraction).toInt() }
-    behavior.maxWidth = metrics.widthPixels
-    behavior.skipCollapsed = true
-    behavior.state = BottomSheetBehavior.STATE_EXPANDED
-
-    // Lets every column list scroll independently without BottomSheetBehavior stealing vertical drags,
-    // while still allowing swipe-to-dismiss when dragging down from the top edge of a list.
-    @SuppressLint("ClickableViewAccessibility")
-    fun prepareLists(view: View) {
-        if (view is ListView) {
+/**
+ * Lets every scrollable list/view inside a [BottomSheetDialog] scroll independently without
+ * BottomSheetBehavior stealing vertical drags, while allowing swipe-down-to-dismiss when at the top edge.
+ */
+@SuppressLint("ClickableViewAccessibility")
+private fun prepareScrollableSheets(root: View) {
+    fun walk(view: View) {
+        if (view is ListView ||
+            view is android.widget.ScrollView ||
+            view is androidx.core.widget.NestedScrollView ||
+            view is androidx.recyclerview.widget.RecyclerView
+        ) {
             view.isNestedScrollingEnabled = true
             var downY = 0f
             view.setOnTouchListener { v, event ->
@@ -272,11 +272,29 @@ fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
                 }
                 false
             }
-            view.roundAsGroup()
+            if (view is ListView) {
+                view.roundAsGroup()
+            }
         }
-        if (view is ViewGroup) for (i in 0 until view.childCount) prepareLists(view.getChildAt(i))
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
     }
-    prepareLists(sheet)
+    walk(root)
+}
+
+/** Opens the sheet fully at [fraction] of the screen height, for popups with their own lists. */
+fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
+    val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+    applySheetNavigationBarInsets()
+    val metrics = context.resources.displayMetrics
+    sheet.layoutParams = sheet.layoutParams.apply { height = (metrics.heightPixels * fraction).toInt() }
+    behavior.maxWidth = metrics.widthPixels
+    behavior.skipCollapsed = true
+    behavior.isHideable = true
+    behavior.isDraggable = true
+    behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    prepareScrollableSheets(sheet)
 }
 
 /** Rounds the outer corners of the visible options, like Material 3 Expressive lists. */

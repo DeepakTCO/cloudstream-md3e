@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.ui.settings.appLanguages
 import com.lagradost.cloudstream3.ui.settings.getCurrentLocale
 import com.lagradost.cloudstream3.ui.settings.nameNextToFlagEmoji
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.roundAsGroup
 
 const val HAS_DONE_SETUP_KEY = "HAS_DONE_SETUP"
 
@@ -26,7 +27,15 @@ class SetupFragmentLanguage : BaseFragment<FragmentSetupLanguageBinding>(
 ) {
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
     }
 
     override fun onBindingCreated(binding: FragmentSetupLanguageBinding) {
@@ -51,6 +60,7 @@ class SetupFragmentLanguage : BaseFragment<FragmentSetupLanguageBinding>(
 
                 arrayAdapter.addAll(appLanguages.map { it.nameNextToFlagEmoji() })
                 listview1.adapter = arrayAdapter
+                listview1.roundAsGroup()
                 listview1.choiceMode = AbsListView.CHOICE_MODE_SINGLE
                 if (currentIndex >= 0) listview1.setItemChecked(currentIndex, true)
 

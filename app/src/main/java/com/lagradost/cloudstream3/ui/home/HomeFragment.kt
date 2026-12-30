@@ -907,7 +907,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isVisible = true
-                        homeLoadingShimmer.stopShimmer()
+                        homeLoadingShimmer.isVisible = false
 
                         //home_loaded?.isVisible = true
                         if (toggleRandomButton) {
@@ -931,7 +931,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
                     //Open browser directly, without a menu.
                     is Resource.Failure -> {
-                        homeLoadingShimmer.stopShimmer()
+                        homeLoadingShimmer.isVisible = false
                         homeReloadConnectionerror.setOnClickListener(apiChangeClickListener)
                         homeReloadConnectionOpenInBrowser.setOnClickListener {
                             val currentApi = currentApiName?.let { getApiFromNameNull(it) }
@@ -974,7 +974,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        homeLoadingShimmer.startShimmer()
+                        homeLoadingShimmer.isVisible = true
                         homeLoading.isVisible = true
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true

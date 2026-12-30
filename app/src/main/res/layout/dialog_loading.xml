@@ -21,12 +21,11 @@
             android:layout_margin="10dp" />
 
     <com.google.android.material.loadingindicator.LoadingIndicator
-        style="@style/Widget.Material3.LoadingIndicator.Contained"
+        style="@style/Widget.Material3.LoadingIndicator"
         android:layout_width="64dp"
         android:layout_height="64dp"
         android:layout_gravity="center"
         android:layout_margin="20dp"
-        app:containerHeight="56dp"
-        app:containerWidth="56dp"
-        app:indicatorSize="42dp" />
+        app:indicatorColor="?attr/colorPrimary"
+        app:indicatorSize="48dp" />
 </LinearLayout>

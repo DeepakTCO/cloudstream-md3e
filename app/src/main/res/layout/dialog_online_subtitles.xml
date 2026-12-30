@@ -65,18 +65,17 @@
                                         app:searchHintIcon="@drawable/search_white"
                                         -->
                         </androidx.appcompat.widget.SearchView>
-                        <androidx.core.widget.ContentLoadingProgressBar
+                        <com.google.android.material.loadingindicator.LoadingIndicator
                             android:id="@+id/search_loading_bar"
-                            style="@style/Widget.AppCompat.ProgressBar"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
+                            style="@style/Widget.Material3.LoadingIndicator"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
                             android:layout_gravity="end|center_vertical"
-                            android:foregroundTint="@color/white"
-                            android:progressTint="@color/white"
-                            android:visibility="visible"
-                            tools:visibility="visible">
-
-                        </androidx.core.widget.ContentLoadingProgressBar>
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone"
+                            app:indicatorColor="?attr/colorPrimary"
+                            app:indicatorSize="20dp"
+                            tools:visibility="visible" />
                     </FrameLayout>
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/year_btt"

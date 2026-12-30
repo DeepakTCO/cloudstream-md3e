@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream4.compose
 
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LoadingIndicatorDefaults
@@ -13,24 +12,22 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 
 /**
- * Material 3 Expressive morphing shape loading indicator matching Metrolist's
- * ContainedLoadingIndicator wrapper.
+ * Borderless Material 3 Expressive morphing shape loading indicator (no outer circle container).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoadingIndicator(
     modifier: Modifier = Modifier,
-    containerColor: Color = LoadingIndicatorDefaults.containedContainerColor,
-    indicatorColor: Color = LoadingIndicatorDefaults.containedIndicatorColor,
+    @Suppress("UNUSED_PARAMETER") containerColor: Color = Color.Transparent,
+    indicatorColor: Color = LoadingIndicatorDefaults.indicatorColor,
     label: String = "Loading",
 ) {
-    ContainedLoadingIndicator(
+    LoadingIndicator(
         modifier = modifier.semantics {
             contentDescription = label
             liveRegion = LiveRegionMode.Polite
         },
-        containerColor = containerColor,
-        indicatorColor = indicatorColor,
+        color = indicatorColor,
     )
 }
 

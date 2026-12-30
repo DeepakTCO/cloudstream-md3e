@@ -13,13 +13,22 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.roundAsGroup
 
 class SetupFragmentMedia : BaseFragment<FragmentSetupMediaBinding>(
     BaseFragment.BindingCreator.Inflate(FragmentSetupMediaBinding::inflate)
 ) {
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
     }
 
     override fun onBindingCreated(binding: FragmentSetupMediaBinding) {
@@ -37,6 +46,7 @@ class SetupFragmentMedia : BaseFragment<FragmentSetupMediaBinding>(
             binding.apply {
                 listview1.let {
                     it.adapter = arrayAdapter
+                    it.roundAsGroup()
                     it.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
 
                     val stored = settingsManager.getStringSet(prefKey, null)

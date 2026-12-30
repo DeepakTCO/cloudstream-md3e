@@ -426,20 +426,16 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         val startLoading = Runnable {
             binding.apply {
-                gridview.numColumns = root.context.getSpanCount()
-                gridview.adapter =
-                    context?.let { LoadingPosterAdapter(it, 6 * 3) }
                 libraryLoadingOverlay.isVisible = true
-                libraryLoadingShimmer.startShimmer()
+                libraryLoadingShimmer.isVisible = true
                 emptyListTextview.isVisible = false
             }
         }
 
         val stopLoading = Runnable {
             binding.apply {
-                gridview.adapter = null
                 libraryLoadingOverlay.isVisible = false
-                libraryLoadingShimmer.stopShimmer()
+                libraryLoadingShimmer.isVisible = false
             }
         }
 

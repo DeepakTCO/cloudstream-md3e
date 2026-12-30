@@ -130,10 +130,6 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             )
 
             val hasBytes = it > 0
-            if (hasBytes) {
-                binding.downloadLoadingBytes.stopShimmer()
-            } else binding.downloadLoadingBytes.startShimmer()
-
             binding.downloadBytesBar.isVisible = hasBytes
             binding.downloadLoadingBytes.isGone = hasBytes
         }

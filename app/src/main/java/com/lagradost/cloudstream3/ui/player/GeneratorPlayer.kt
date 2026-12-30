@@ -718,7 +718,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         dialog.show()
         dialog.expandTall()
-        dialog.behavior.isDraggable = false
+        dialog.behavior.isDraggable = true
         binding.cancelBtt.setOnClickListener {
             dialog.dismissSafe()
         }
@@ -741,11 +741,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val currentTempMeta = getMetaData()
 
-        // bruh idk why it is not correct
-        val color =
-            ColorStateList.valueOf(context.colorFromAttribute(androidx.appcompat.R.attr.colorAccent))
-        binding.searchLoadingBar.progressTintList = color
-        binding.searchLoadingBar.indeterminateTintList = color
+        binding.searchLoadingBar.setIndicatorColor(context.colorFromAttribute(R.attr.colorPrimary))
 
         observeNullable(viewModel.currentSubtitleYear) {
             // When year is changed search again
@@ -784,7 +780,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         binding.subtitlesSearch.setOnQueryTextListener(object :
             androidx.appcompat.widget.SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
-                binding.searchLoadingBar.show()
+                binding.searchLoadingBar.isVisible = true
                 ioSafe {
                     val search =
                         SubtitleSearch(
@@ -816,7 +812,13 @@ class GeneratorPlayer : FullScreenPlayer() {
                             }
                         }
                     }
-                    val max = results.maxOfOrNull { it.size } ?: return@ioSafe
+                    val max = results.maxOfOrNull { it.size }
+                    if (max == null) {
+                        activity?.runOnUiThread {
+                            binding.searchLoadingBar.isVisible = false
+                        }
+                        return@ioSafe
+                    }
 
                     // very ugly
                     val items = ArrayList<AbstractSubtitleEntities.SubtitleEntity>()
@@ -830,7 +832,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     // ugly ik
                     activity?.runOnUiThread {
                         setSubtitlesList(items)
-                        binding.searchLoadingBar.hide()
+                        binding.searchLoadingBar.isVisible = false
                     }
                 }
 

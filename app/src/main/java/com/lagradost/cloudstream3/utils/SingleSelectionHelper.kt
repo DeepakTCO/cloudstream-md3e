@@ -238,6 +238,25 @@ object SingleSelectionHelper {
         val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
             LayoutInflater.from(this)
         )
+        if (isLayout(PHONE or EMULATOR)) {
+            val dialog = BottomSheetDialog(this)
+            dialog.setContentView(binding.root)
+            dialog.show()
+            dialog.expandTall(0.85f)
+            showDialog(
+                binding,
+                dialog,
+                items,
+                selectedIndex,
+                name,
+                showApply = true,
+                isMultiSelect = true,
+                callback,
+                dismissCallback
+            )
+            return
+        }
+
         val builder =
             SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
@@ -270,6 +289,25 @@ object SingleSelectionHelper {
         val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
             LayoutInflater.from(this)
         )
+        if (isLayout(PHONE or EMULATOR)) {
+            val dialog = BottomSheetDialog(this)
+            dialog.setContentView(binding.root)
+            dialog.show()
+            dialog.expandTall(0.85f)
+            showDialog(
+                binding,
+                dialog,
+                items,
+                listOf(selectedIndex),
+                name,
+                showApply,
+                false,
+                { if (it.isNotEmpty()) callback.invoke(it.first()) },
+                dismissCallback
+            )
+            return
+        }
+
         val builder =
             SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
