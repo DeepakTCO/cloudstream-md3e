@@ -189,6 +189,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.showProgress
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.USER_PROVIDER_API
 import com.lagradost.cloudstream3.utils.USER_SELECTED_HOMEPAGE_API
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.setTextHtml
@@ -1136,6 +1137,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
             builder.setCanceledOnTouchOutside(true)
             builder.show()
+            if (builder is BottomSheetDialog) {
+                builder.applySheetNavigationBarInsets()
+                builder.behavior.apply {
+                    isDraggable = true
+                    skipCollapsed = true
+                    maxWidth = resources.displayMetrics.widthPixels
+                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
             bottomPreviewPopup = builder
             binding
         })
