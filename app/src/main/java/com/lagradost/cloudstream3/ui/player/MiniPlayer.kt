@@ -70,7 +70,7 @@ object MiniPlayer {
     private const val TICK_MS = 2_000L
     private const val CONTROLS_MS = 3_000L
     private const val RANK0_LOWER_QUALITY_WAIT_MS = 300L
-    private const val RANK12_WAIT_FOR_RANK0_MS = 1_500L
+    private const val RANK12_WAIT_FOR_RANK0_MS = 900L
 
     private var activity: Activity? = null
     private var player: CS3IPlayer? = null

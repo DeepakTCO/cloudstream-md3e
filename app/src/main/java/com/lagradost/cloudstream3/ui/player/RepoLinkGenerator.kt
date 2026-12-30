@@ -190,6 +190,7 @@ class RepoLinkGenerator(
                     callback = { link ->
                         Log.d(TAG, "Loaded ExtractorLink: $link")
                         SourceSelectionStore.recordSource(appCtx, current.apiName, link)
+                        coordinator?.onDirectLink(link)
                         if (link.url.isBlank() || !currentLinksUrls.add(link.url)) {
                             return@loadLinks
                         }

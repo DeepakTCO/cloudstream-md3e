@@ -24,8 +24,9 @@ class SourceLoadCoordinator(
     val topSources: List<SourceSelectionStore.SourceEntry>,
 ) : SourceTargetHook {
     companion object {
-        private const val NO_TOP_MATCH_GRACE_MS = 250L
-        private const val TOP_WAIT_CAP_MS = 4_500L
+        // Short head-start windows so top-3 extractors run first without ever stalling the other 25+ sources.
+        private const val NO_TOP_MATCH_GRACE_MS = 120L
+        private const val TOP_HEAD_START_MS = 750L
         private val normalizeRegex = Regex("[^a-z0-9]")
 
         private fun normalize(value: String): String =
@@ -61,13 +62,8 @@ class SourceLoadCoordinator(
                 return index
             }
             val normEntry = normalize(entry.name)
-            if (normExtractor.length >= 3 && normEntry.length >= 3) {
-                if (normEntry == normExtractor ||
-                    normEntry.contains(normExtractor) ||
-                    normExtractor.contains(normEntry)
-                ) {
-                    return index
-                }
+            if (normExtractor.length >= 4 && normEntry == normExtractor) {
+                return index
             }
         }
         return -1
@@ -90,6 +86,20 @@ class SourceLoadCoordinator(
         val rank = SourceSelectionStore.getSourceRank(context, apiName, link)
         if (rank in 0..2) {
             rankEmitted.getOrPut(rank) { AtomicInteger(0) }.incrementAndGet()
+            if (rank == 0) {
+                releaseGate()
+            }
+        }
+    }
+
+    /** Notifies the coordinator when a plugin emits a link directly without calling `loadExtractor`. */
+    fun onDirectLink(link: ExtractorLink) {
+        val rank = SourceSelectionStore.getSourceRank(context, apiName, link)
+        if (rank in 0..2) {
+            rankEmitted.getOrPut(rank) { AtomicInteger(0) }.incrementAndGet()
+            if (rank == 0) {
+                releaseGate()
+            }
         }
     }
 
@@ -107,8 +117,9 @@ class SourceLoadCoordinator(
         val remainingActive = topActiveCount.decrementAndGet()
 
         val rank0Emitted = (rankEmitted[0]?.get() ?: 0) > 0
-        val anyTopEmitted = (0..2).any { (rankEmitted[it]?.get() ?: 0) > 0 }
-        if (rank0Emitted || (remainingActive <= 0 && anyTopEmitted)) {
+        // Release immediately once rank-0 emits OR all started top-3 extractors have finished
+        // (even if they returned 0 links), so other sources never wait on an unavailable top-3 source.
+        if (rank0Emitted || remainingActive <= 0) {
             releaseGate()
         }
     }
@@ -121,8 +132,8 @@ class SourceLoadCoordinator(
                 priorityGate.await()
             }
             if (priorityGate.isCompleted) return
-            if (topStartedCount.get() > 0) {
-                withTimeoutOrNull(TOP_WAIT_CAP_MS - NO_TOP_MATCH_GRACE_MS) {
+            if (topStartedCount.get() > 0 && topActiveCount.get() > 0) {
+                withTimeoutOrNull(TOP_HEAD_START_MS - NO_TOP_MATCH_GRACE_MS) {
                     priorityGate.await()
                 }
             }
@@ -130,8 +141,10 @@ class SourceLoadCoordinator(
             return
         }
 
-        withTimeoutOrNull(TOP_WAIT_CAP_MS) {
-            priorityGate.await()
+        if (topActiveCount.get() > 0) {
+            withTimeoutOrNull(TOP_HEAD_START_MS) {
+                priorityGate.await()
+            }
         }
         releaseGate()
     }

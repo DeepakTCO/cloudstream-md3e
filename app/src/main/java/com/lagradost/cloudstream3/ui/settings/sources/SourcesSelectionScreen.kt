@@ -10,7 +10,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,16 +44,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -404,11 +410,22 @@ object SourcesSelectionScreen : Screen {
     ) {
         val haptics = rememberAppHaptics()
         val density = LocalDensity.current
-        val rowStepPx = with(density) { 74.dp.toPx() }
+        val listState = rememberLazyListState()
+        val currentSources by rememberUpdatedState(sources)
+        val currentOnCommit by rememberUpdatedState(onCommitOrder)
+
+        val topClearPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+        val bottomClearPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+        val currentTopClearPx by rememberUpdatedState(topClearPx)
+        val currentBottomClearPx by rememberUpdatedState(bottomClearPx)
+        val edgeZonePx = with(density) { 88.dp.toPx() }
+        val minSpeedPx = with(density) { 4.dp.toPx() }
+        val maxSpeedPx = with(density) { 18.dp.toPx() }
+        val fallbackItemHeightPx = with(density) { 64.dp.toPx() }
 
         var localSources by remember { mutableStateOf(sources) }
         var draggingKey by remember { mutableStateOf<String?>(null) }
-        var dragOffsetY by remember { mutableFloatStateOf(0f) }
+        var desiredItemTop by remember { mutableFloatStateOf(0f) }
 
         LaunchedEffect(sources, draggingKey) {
             if (draggingKey == null) {
@@ -416,7 +433,87 @@ object SourcesSelectionScreen : Screen {
             }
         }
 
+        fun trySwapDraggedItem(key: String) {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val fullKey = "src_$key"
+            val currentVisiblePos = visible.indexOfFirst { it.key == fullKey }
+            if (currentVisiblePos == -1) return
+            val currentItem = visible[currentVisiblePos]
+            val currentIdx = localSources.indexOfFirst { it.name.equals(key, ignoreCase = true) }
+            if (currentIdx == -1) return
+
+            val itemCenter = desiredItemTop + currentItem.size * 0.5f
+            val prevItem = visible.getOrNull(currentVisiblePos - 1)?.takeIf {
+                (it.key as? String)?.startsWith("src_") == true
+            }
+            val nextItem = visible.getOrNull(currentVisiblePos + 1)?.takeIf {
+                (it.key as? String)?.startsWith("src_") == true
+            }
+
+            val targetIdx = when {
+                currentIdx > 0 && prevItem != null &&
+                    itemCenter < prevItem.offset + prevItem.size * 0.5f -> currentIdx - 1
+                currentIdx < localSources.lastIndex && nextItem != null &&
+                    itemCenter > nextItem.offset + nextItem.size * 0.5f -> currentIdx + 1
+                else -> return
+            }
+
+            val firstIdx = listState.firstVisibleItemIndex
+            val firstOffset = listState.firstVisibleItemScrollOffset
+            val mutable = localSources.toMutableList()
+            val moved = mutable.removeAt(currentIdx)
+            mutable.add(targetIdx, moved)
+            localSources = mutable
+            // Preserve slot anchor when swapping across the top visible item so LazyColumn does not
+            // scroll away chasing the displaced key.
+            if (targetIdx + 1 <= firstIdx || currentIdx + 1 <= firstIdx) {
+                listState.requestScrollToItem(firstIdx, firstOffset)
+            }
+            haptics.perform(HapticEvent.SEGMENT_TICK)
+        }
+
+        LaunchedEffect(draggingKey) {
+            val activeKey = draggingKey ?: return@LaunchedEffect
+            var lastFrameNanos = 0L
+            while (draggingKey == activeKey) {
+                val frameNanos = withFrameNanos { it }
+                val dtScale = if (lastFrameNanos == 0L) 1f else {
+                    ((frameNanos - lastFrameNanos) / 16_666_667f).coerceIn(0.5f, 2.5f)
+                }
+                lastFrameNanos = frameNanos
+
+                val layoutInfo = listState.layoutInfo
+                val currentItem = layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.key == "src_$activeKey" }
+                val itemHeight = currentItem?.size?.toFloat() ?: fallbackItemHeightPx
+                val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
+                val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
+                    .coerceAtLeast(topBound + edgeZonePx * 2f)
+
+                val itemTop = desiredItemTop
+                val itemBottom = desiredItemTop + itemHeight
+
+                val scrollDelta = when {
+                    itemTop < topBound + edgeZonePx && listState.canScrollBackward -> {
+                        val depth = ((topBound + edgeZonePx - itemTop) / edgeZonePx).coerceIn(0f, 1.35f)
+                        -(minSpeedPx + (maxSpeedPx - minSpeedPx) * depth) * dtScale
+                    }
+                    itemBottom > bottomBound - edgeZonePx && listState.canScrollForward -> {
+                        val depth = ((itemBottom - (bottomBound - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1.35f)
+                        (minSpeedPx + (maxSpeedPx - minSpeedPx) * depth) * dtScale
+                    }
+                    else -> 0f
+                }
+
+                if (scrollDelta != 0f) {
+                    listState.scrollBy(scrollDelta)
+                    trySwapDraggedItem(activeKey)
+                }
+            }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 8.dp,
@@ -443,6 +540,7 @@ object SourcesSelectionScreen : Screen {
                     key = { _, item -> "src_${item.name.lowercase()}" },
                 ) { index, entry ->
                     val itemKey = entry.name.lowercase()
+                    val fullItemKey = "src_$itemKey"
                     val isDragging = draggingKey == itemKey
                     val isTop3 = index < 3
                     val scale by animateFloatAsState(
@@ -458,7 +556,13 @@ object SourcesSelectionScreen : Screen {
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
-                                translationY = if (isDragging) dragOffsetY else 0f
+                                translationY = if (isDragging) {
+                                    val layoutOffset = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == fullItemKey }?.offset
+                                    if (layoutOffset != null) desiredItemTop - layoutOffset else 0f
+                                } else {
+                                    0f
+                                }
                                 shadowElevation = if (isDragging) 12f else 0f
                             }
                             .clip(RoundedCornerShape(22.dp))
@@ -542,48 +646,42 @@ object SourcesSelectionScreen : Screen {
                         }
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .pointerInput(itemKey, rowStepPx) {
-                                    detectDragGestures(
+                                .size(width = 42.dp, height = 42.dp)
+                                .pointerInput(itemKey) {
+                                    detectVerticalDragGestures(
                                         onDragStart = {
+                                            val startOffset = listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == fullItemKey }?.offset?.toFloat()
+                                                ?: return@detectVerticalDragGestures
                                             draggingKey = itemKey
-                                            dragOffsetY = 0f
+                                            desiredItemTop = startOffset
                                             haptics.perform(HapticEvent.DRAG_START)
                                         },
-                                        onDrag = { change, dragAmount ->
+                                        onVerticalDrag = { change, dragAmount ->
                                             change.consume()
-                                            dragOffsetY += dragAmount.y
-                                            val currentIdx = localSources.indexOfFirst {
-                                                it.name.equals(itemKey, ignoreCase = true)
-                                            }
-                                            if (currentIdx == -1) return@detectDragGestures
-                                            if (dragOffsetY > rowStepPx * 0.65f && currentIdx < localSources.lastIndex) {
-                                                val mutable = localSources.toMutableList()
-                                                val moved = mutable.removeAt(currentIdx)
-                                                mutable.add(currentIdx + 1, moved)
-                                                localSources = mutable
-                                                dragOffsetY -= rowStepPx
-                                                haptics.perform(HapticEvent.SEGMENT_TICK)
-                                            } else if (dragOffsetY < -rowStepPx * 0.65f && currentIdx > 0) {
-                                                val mutable = localSources.toMutableList()
-                                                val moved = mutable.removeAt(currentIdx)
-                                                mutable.add(currentIdx - 1, moved)
-                                                localSources = mutable
-                                                dragOffsetY += rowStepPx
-                                                haptics.perform(HapticEvent.SEGMENT_TICK)
-                                            }
+                                            if (draggingKey != itemKey) return@detectVerticalDragGestures
+                                            val layoutInfo = listState.layoutInfo
+                                            val itemHeight = layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == fullItemKey }?.size?.toFloat()
+                                                ?: fallbackItemHeightPx
+                                            val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
+                                            val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
+                                                .coerceAtLeast(topBound + itemHeight)
+                                            desiredItemTop = (desiredItemTop + dragAmount).coerceIn(
+                                                topBound - itemHeight * 0.2f,
+                                                bottomBound - itemHeight * 0.8f,
+                                            )
+                                            trySwapDraggedItem(itemKey)
                                         },
                                         onDragEnd = {
                                             val finalOrder = localSources.map { it.name }
                                             draggingKey = null
-                                            dragOffsetY = 0f
-                                            onCommitOrder(finalOrder)
+                                            currentOnCommit(finalOrder)
                                             haptics.perform(HapticEvent.CONFIRM)
                                         },
                                         onDragCancel = {
                                             draggingKey = null
-                                            dragOffsetY = 0f
-                                            localSources = sources
+                                            localSources = currentSources
                                         },
                                     )
                                 },
@@ -610,11 +708,17 @@ object SourcesSelectionScreen : Screen {
     ) {
         val haptics = rememberAppHaptics()
         val density = LocalDensity.current
-        val rowStepPx = with(density) { 68.dp.toPx() }
+        val spacingPx = with(density) { 10.dp.toPx() }
+        val fallbackRowStepPx = with(density) { 68.dp.toPx() }
+        val currentQualityOrder by rememberUpdatedState(qualityOrder)
+        val currentOnCommit by rememberUpdatedState(onCommitOrder)
 
         var localOrder by remember { mutableStateOf(qualityOrder) }
         var draggingQuality by remember { mutableIntStateOf(-1) }
-        var dragOffsetY by remember { mutableFloatStateOf(0f) }
+        var activeTranslationY by remember { mutableFloatStateOf(0f) }
+        var measuredRowHeightPx by remember { mutableIntStateOf(0) }
+        val rowStepPx = if (measuredRowHeightPx > 0) measuredRowHeightPx + spacingPx else fallbackRowStepPx
+        val currentRowStepPx by rememberUpdatedState(rowStepPx)
 
         LaunchedEffect(qualityOrder, draggingQuality) {
             if (draggingQuality == -1) {
@@ -639,144 +743,166 @@ object SourcesSelectionScreen : Screen {
             )
 
             localOrder.forEachIndexed { index, quality ->
-                val isDragging = draggingQuality == quality
-                val scale by animateFloatAsState(
-                    targetValue = if (isDragging) 1.03f else 1f,
-                    label = "quality_drag_scale",
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .zIndex(if (isDragging) 2f else 0f)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationY = if (isDragging) dragOffsetY else 0f
-                            shadowElevation = if (isDragging) 12f else 0f
-                        }
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            if (index == 0) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            }
-                        )
-                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (index == 0) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.secondaryContainer
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "${index + 1}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (index == 0) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = SourceSelectionStore.formatQualityTitle(quality),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                // key(quality) keeps pointerInput attached to the dragged quality across swaps so
+                // dragging does not get cancelled/stuck on the first reorder.
+                key(quality) {
+                    val isDragging = draggingQuality == quality
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.03f else 1f,
+                        label = "quality_drag_scale",
                     )
-                    IconButton(
-                        enabled = index > 0,
-                        onClick = {
-                            haptics.perform(HapticEvent.SEGMENT_TICK)
-                            onMove(index, index - 1)
-                        },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.round_keyboard_arrow_up_24),
-                            contentDescription = "Move up",
-                            tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        enabled = index < localOrder.lastIndex,
-                        onClick = {
-                            haptics.perform(HapticEvent.SEGMENT_TICK)
-                            onMove(index, index + 1)
-                        },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_down_24),
-                            contentDescription = "Move down",
-                            tint = if (index < localOrder.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Box(
+
+                    Row(
                         modifier = Modifier
-                            .size(38.dp)
-                            .pointerInput(quality, rowStepPx) {
-                                detectDragGestures(
-                                    onDragStart = {
-                                        draggingQuality = quality
-                                        dragOffsetY = 0f
-                                        haptics.perform(HapticEvent.DRAG_START)
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffsetY += dragAmount.y
-                                        val currentIdx = localOrder.indexOf(quality)
-                                        if (currentIdx == -1) return@detectDragGestures
-                                        if (dragOffsetY > rowStepPx * 0.65f && currentIdx < localOrder.lastIndex) {
-                                            val mutable = localOrder.toMutableList()
-                                            val moved = mutable.removeAt(currentIdx)
-                                            mutable.add(currentIdx + 1, moved)
-                                            localOrder = mutable
-                                            dragOffsetY -= rowStepPx
-                                            haptics.perform(HapticEvent.SEGMENT_TICK)
-                                        } else if (dragOffsetY < -rowStepPx * 0.65f && currentIdx > 0) {
-                                            val mutable = localOrder.toMutableList()
-                                            val moved = mutable.removeAt(currentIdx)
-                                            mutable.add(currentIdx - 1, moved)
-                                            localOrder = mutable
-                                            dragOffsetY += rowStepPx
-                                            haptics.perform(HapticEvent.SEGMENT_TICK)
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        val finalOrder = localOrder.toList()
-                                        draggingQuality = -1
-                                        dragOffsetY = 0f
-                                        onCommitOrder(finalOrder)
-                                        haptics.perform(HapticEvent.CONFIRM)
-                                    },
-                                    onDragCancel = {
-                                        draggingQuality = -1
-                                        dragOffsetY = 0f
-                                        localOrder = qualityOrder
-                                    },
-                                )
-                            },
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (size.height > 0 && measuredRowHeightPx != size.height) {
+                                    measuredRowHeightPx = size.height
+                                }
+                            }
+                            .zIndex(if (isDragging) 2f else 0f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationY = if (isDragging) activeTranslationY else 0f
+                                shadowElevation = if (isDragging) 12f else 0f
+                            }
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                if (index == 0) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                }
+                            )
+                            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_drag_handle_24),
-                            contentDescription = "Drag to reorder",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index == 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (index == 0) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = SourceSelectionStore.formatQualityTitle(quality),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            enabled = index > 0,
+                            onClick = {
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                onMove(index, index - 1)
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.round_keyboard_arrow_up_24),
+                                contentDescription = "Move up",
+                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            enabled = index < localOrder.lastIndex,
+                            onClick = {
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                onMove(index, index + 1)
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_down_24),
+                                contentDescription = "Move down",
+                                tint = if (index < localOrder.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 44.dp, height = 42.dp)
+                                .pointerInput(quality) {
+                                    var dragStartIndex = -1
+                                    var totalDragY = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            val startIdx = localOrder.indexOf(quality)
+                                            if (startIdx == -1) return@detectVerticalDragGestures
+                                            dragStartIndex = startIdx
+                                            totalDragY = 0f
+                                            draggingQuality = quality
+                                            activeTranslationY = 0f
+                                            haptics.perform(HapticEvent.DRAG_START)
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            if (dragStartIndex == -1 || draggingQuality != quality) {
+                                                return@detectVerticalDragGestures
+                                            }
+                                            totalDragY += dragAmount
+                                            val step = currentRowStepPx
+                                            val lastIdx = localOrder.lastIndex
+                                            val targetTop = (dragStartIndex * step + totalDragY)
+                                                .coerceIn(0f, lastIdx * step)
+                                            val currentIdx = localOrder.indexOf(quality)
+                                            if (currentIdx == -1) return@detectVerticalDragGestures
+                                            val targetIdx = ((targetTop + step * 0.5f) / step)
+                                                .toInt()
+                                                .coerceIn(0, lastIdx)
+                                            if (targetIdx != currentIdx) {
+                                                val mutable = localOrder.toMutableList()
+                                                val moved = mutable.removeAt(currentIdx)
+                                                mutable.add(targetIdx, moved)
+                                                localOrder = mutable
+                                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                            }
+                                            activeTranslationY = targetTop - targetIdx * step
+                                        },
+                                        onDragEnd = {
+                                            val finalOrder = localOrder.toList()
+                                            dragStartIndex = -1
+                                            totalDragY = 0f
+                                            draggingQuality = -1
+                                            activeTranslationY = 0f
+                                            currentOnCommit(finalOrder)
+                                            haptics.perform(HapticEvent.CONFIRM)
+                                        },
+                                        onDragCancel = {
+                                            dragStartIndex = -1
+                                            totalDragY = 0f
+                                            draggingQuality = -1
+                                            activeTranslationY = 0f
+                                            localOrder = currentQualityOrder
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_drag_handle_24),
+                                contentDescription = "Drag to reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }

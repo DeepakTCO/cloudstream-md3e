@@ -47,6 +47,8 @@ object SourceSelectionStore {
     private val _configFlow = MutableStateFlow(SourceSelectionConfig())
     val configFlow: StateFlow<SourceSelectionConfig> = _configFlow.asStateFlow()
 
+    private const val CURRENT_SCHEMA_VERSION = 2
+
     data class SourceEntry(
         val name: String = "",
         val hosts: List<String> = emptyList(),
@@ -60,6 +62,7 @@ object SourceSelectionStore {
     )
 
     data class SourceSelectionConfig(
+        val schemaVersion: Int = 1,
         val qualityOrder: List<Int> = DEFAULT_QUALITY_ORDER,
         val extensions: Map<String, ExtensionSourceConfig> = emptyMap(),
         val bootstrappedFromDiskCache: Boolean = false,
@@ -110,20 +113,39 @@ object SourceSelectionStore {
         synchronized(lock) {
             if (loaded) return _configFlow.value
             val file = configFile(ctx)
+            var migrated = false
             val parsed = if (file.exists()) {
                 try {
                     val raw = mapper.readValue<SourceSelectionConfig>(file)
-                    raw.copy(qualityOrder = normalizeQualityOrder(raw.qualityOrder))
+                    val normalizedQuality = normalizeQualityOrder(raw.qualityOrder)
+                    if (raw.schemaVersion < CURRENT_SCHEMA_VERSION) {
+                        // Preserve every captured source name, extractor hint, and exact user order,
+                        // but clear v1 hosts which mixed shared streaming CDN/referer hosts.
+                        val cleanedExtensions = raw.extensions.mapValues { (_, ext) ->
+                            ext.copy(sources = ext.sources.map { it.copy(hosts = emptyList()) })
+                        }
+                        migrated = true
+                        raw.copy(
+                            schemaVersion = CURRENT_SCHEMA_VERSION,
+                            qualityOrder = normalizedQuality,
+                            extensions = cleanedExtensions,
+                        )
+                    } else {
+                        raw.copy(qualityOrder = normalizedQuality)
+                    }
                 } catch (e: Exception) {
                     logError(e)
-                    SourceSelectionConfig()
+                    SourceSelectionConfig(schemaVersion = CURRENT_SCHEMA_VERSION)
                 }
             } else {
-                SourceSelectionConfig()
+                SourceSelectionConfig(schemaVersion = CURRENT_SCHEMA_VERSION)
             }
             _configFlow.value = parsed
             configVersion++
             loaded = true
+            if (migrated) {
+                persistAsync(ctx, parsed)
+            }
             if (!parsed.bootstrappedFromDiskCache) {
                 bootstrapFromDiskCacheAsync(ctx)
             }
@@ -136,7 +158,7 @@ object SourceSelectionStore {
             try {
                 val dir = VideoLinksDiskCache.cacheDir(context)
                 val files = dir.listFiles { f -> f.isFile && f.extension == "json" }.orEmpty()
-                val discovered = mutableListOf<Triple<String, String, List<String>>>()
+                val discovered = mutableListOf<Pair<String, String>>()
                 for (file in files) {
                     try {
                         val entry = mapper.readValue<VideoLinksDiskCache.DiskLinkEntry>(file)
@@ -144,25 +166,26 @@ object SourceSelectionStore {
                         if (apiName.isBlank()) continue
                         for (link in entry.links) {
                             val name = cleanSourceName(link.source, link.name) ?: continue
-                            val hosts = listOfNotNull(extractHost(link.url), extractHost(link.referer))
-                            discovered.add(Triple(apiName, name, hosts))
+                            // Never seed hosts from cached playback CDN URLs or referers.
+                            discovered.add(apiName to name)
                         }
                     } catch (_: Exception) {
                         // Skip unreadable cache files safely.
                     }
                 }
                 synchronized(lock) {
-                    var current = _configFlow.value
+                    val current = _configFlow.value
                     var extensions = current.extensions
                     var changed = false
-                    for ((apiName, sourceName, hosts) in discovered) {
-                        val updated = mergeSourceLocked(extensions, apiName, sourceName, hosts, null)
+                    for ((apiName, sourceName) in discovered) {
+                        val updated = mergeSourceLocked(extensions, apiName, sourceName, emptyList(), null)
                         if (updated !== extensions) {
                             extensions = updated
                             changed = true
                         }
                     }
                     val next = current.copy(
+                        schemaVersion = CURRENT_SCHEMA_VERSION,
                         extensions = extensions,
                         bootstrappedFromDiskCache = true,
                     )
@@ -246,8 +269,9 @@ object SourceSelectionStore {
     }
 
     /**
-     * Permanently records a captured source (plus optional host/extractor hints for deliberate
-     * top-3 targeting on future loads). Never changes existing user ordering.
+     * Permanently records a captured source (plus optional extractor name/input-URL host hint
+     * for deliberate top-3 targeting on future loads). Never changes existing user ordering and
+     * never records playback CDN/referer hosts.
      */
     fun recordSource(
         context: Context?,
@@ -262,11 +286,23 @@ object SourceSelectionStore {
         val ctx = resolveContext(context) ?: return
         ensureLoaded(ctx)
 
-        val hosts = listOfNotNull(
-            extractHost(inputUrl),
-            extractHost(link.url),
-            extractHost(link.referer),
-        )
+        val cleanExtractor = extractorName?.trim()?.takeIf { it.isNotBlank() }
+        val cleanInputHost = if (cleanExtractor != null) extractHost(inputUrl) else null
+
+        // Lock-free fast path so concurrent 30-source loads do not contend on already-known sources.
+        val existingEntry = _configFlow.value.extensions[cleanApi]?.sources
+            ?.firstOrNull { it.name.equals(sourceName, ignoreCase = true) }
+        if (existingEntry != null) {
+            val hostKnown = cleanInputHost == null ||
+                existingEntry.hosts.size >= MAX_HOSTS_PER_SOURCE ||
+                existingEntry.hosts.contains(cleanInputHost)
+            val extractorKnown = cleanExtractor == null ||
+                existingEntry.extractorNames.size >= MAX_EXTRACTORS_PER_SOURCE ||
+                existingEntry.extractorNames.any { it.equals(cleanExtractor, ignoreCase = true) }
+            if (hostKnown && extractorKnown) return
+        }
+
+        val hosts = listOfNotNull(cleanInputHost)
 
         val snapshotToSave = synchronized(lock) {
             val current = _configFlow.value
@@ -275,7 +311,7 @@ object SourceSelectionStore {
                 cleanApi,
                 sourceName,
                 hosts,
-                extractorName,
+                cleanExtractor,
             )
             if (updatedExtensions === current.extensions) {
                 null

@@ -2963,7 +2963,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                     cancelAutoStart()
                                     startPlayer()
                                 } else {
-                                    scheduleAutoStart(tier = 2, delayMs = 1_500L)
+                                    scheduleAutoStart(tier = 2, delayMs = 900L)
                                 }
                             }
                         }
