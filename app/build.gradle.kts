@@ -108,11 +108,20 @@ android {
     }
 
     defaultConfig {
+        val overrideVersionName = project.findProperty("appVersionName")?.toString()?.takeIf { it.isNotBlank() }
+        val overrideVersionCode = project.findProperty("appVersionCode")?.toString()?.toIntOrNull()
+        val isDebugOnlyBuild = gradle.startParameter.taskNames.any {
+            it.contains("Debug", ignoreCase = true)
+        } && gradle.startParameter.taskNames.none {
+            it.contains("Release", ignoreCase = true)
+        }
+
         applicationId = "com.materialstream.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = libs.versions.versionCode.get().toInt()
-        versionName = libs.versions.versionName.get()
+        versionCode = overrideVersionCode ?: libs.versions.versionCode.get().toInt()
+        versionName = overrideVersionName
+            ?: if (isDebugOnlyBuild) "test" else libs.versions.versionName.get()
 
         manifestPlaceholders["target_sdk_version"] = libs.versions.targetSdk.get()
 
@@ -152,6 +161,11 @@ android {
             isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
+            signingConfig = if (signingConfigs.names.contains("prerelease")) {
+                signingConfigs.getByName("prerelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -174,14 +188,11 @@ android {
         }
         create("prerelease") {
             dimension = "state"
-            applicationIdSuffix = ".prerelease"
             if (signingConfigs.names.contains("prerelease")) {
                 signingConfig = signingConfigs.getByName("prerelease")
             } else {
                 logger.warn("No prerelease signing config!")
             }
-            versionNameSuffix = "-PRE"
-            versionCode = (System.currentTimeMillis() / 60000).toInt()
         }
     }
 
