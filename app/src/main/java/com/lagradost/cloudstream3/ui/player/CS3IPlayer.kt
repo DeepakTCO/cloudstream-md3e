@@ -274,7 +274,7 @@ class CS3IPlayer : IPlayer {
     }
 
     fun String.stripTrackId(): String {
-        return this.replace(Regex("""^\d+:"""), "")
+        return this.replace(TRACK_PREFIX_REGEX, "")
     }
 
     fun initSubtitles(
@@ -507,10 +507,9 @@ class CS3IPlayer : IPlayer {
         private fun matchesTrackId(candidateId: String?, currentId: String?): Boolean {
             var candidate = candidateId
             if (candidate == currentId) return true
-            val prefix = Regex("""^\d+:""")
             while (!candidate.isNullOrEmpty()) {
-                if (!prefix.containsMatchIn(candidate)) return false
-                candidate = candidate.replaceFirst(prefix, "").takeIf { it.isNotEmpty() }
+                if (!TRACK_PREFIX_REGEX.containsMatchIn(candidate)) return false
+                candidate = candidate.replaceFirst(TRACK_PREFIX_REGEX, "").takeIf { it.isNotEmpty() }
                 if (candidate == currentId) return true
             }
             return false
@@ -785,6 +784,7 @@ class CS3IPlayer : IPlayer {
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
+        private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
 
         /**
          * Single shared engine, to minimize the overhead of maintaining many as:

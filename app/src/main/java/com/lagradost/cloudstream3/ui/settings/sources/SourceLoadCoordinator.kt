@@ -33,6 +33,8 @@ class SourceLoadCoordinator(
             "eng", "en", "server", "auto", "stream", "backup", "mirror",
         )
 
+        private val nonAlnumRegex = Regex("[^a-z0-9]+")
+
         private fun normalizeFast(value: String): String = buildString(value.length) {
             for (ch in value) {
                 val c = ch.lowercaseChar()
@@ -42,7 +44,7 @@ class SourceLoadCoordinator(
 
         private fun baseNormalize(value: String): String {
             val parts = value.lowercase()
-                .split(Regex("[^a-z0-9]+"))
+                .split(nonAlnumRegex)
                 .filter { it.isNotBlank() }
                 .toMutableList()
             while (parts.size > 1 && parts.last() in suffixTokens) {

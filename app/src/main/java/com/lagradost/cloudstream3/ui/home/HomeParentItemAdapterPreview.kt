@@ -542,19 +542,28 @@ class HomeParentItemAdapterPreview(
             previewViewpager.setPageTransformer(HomeScrollTransformer())
 
             previewViewpager.adapter = previewAdapter
+            resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            resumeRecyclerView.setHasFixedSize(true)
+            resumeRecyclerView.setItemViewCacheSize(6)
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            bookmarkRecyclerView.setHasFixedSize(true)
+            bookmarkRecyclerView.setItemViewCacheSize(6)
             bookmarkRecyclerView.adapter = bookmarkAdapter
 
             resumeRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
                 nextRight = FOCUS_SELF
             )
+            (resumeRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                ?.initialPrefetchItemCount = 6
 
             bookmarkRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
                 nextRight = FOCUS_SELF
             )
+            (bookmarkRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                ?.initialPrefetchItemCount = 6
 
             fixPaddingStatusbarMargin(topPadding)
 

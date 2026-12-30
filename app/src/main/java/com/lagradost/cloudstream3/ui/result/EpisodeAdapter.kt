@@ -150,9 +150,15 @@ class EpisodeAdapter(
                     if (isLayout(TV or EMULATOR)) TV_EP_SIZE.toPx else ViewGroup.LayoutParams.MATCH_PARENT
 
                 binding.apply {
-                    episodeLinHolder.layoutParams.width = setWidth
-                    episodeHolderLarge.layoutParams.width = setWidth
-                    episodeHolder.layoutParams.width = setWidth
+                    if (episodeLinHolder.layoutParams.width != setWidth) {
+                        episodeLinHolder.layoutParams.width = setWidth
+                    }
+                    if (episodeHolderLarge.layoutParams.width != setWidth) {
+                        episodeHolderLarge.layoutParams.width = setWidth
+                    }
+                    if (episodeHolder.layoutParams.width != setWidth) {
+                        episodeHolder.layoutParams.width = setWidth
+                    }
 
                     if (isLayout(PHONE or EMULATOR) && CommonActivity.appliedTheme == R.style.AmoledMode) {
                         episodeHolderLarge.radius = 0.0f

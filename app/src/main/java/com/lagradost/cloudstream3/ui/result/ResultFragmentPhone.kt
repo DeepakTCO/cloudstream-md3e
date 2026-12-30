@@ -612,8 +612,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 this.orientation = RecyclerView.HORIZONTAL
             }*/
             resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
+            resultCastItems.setHasFixedSize(true)
+            resultCastItems.setItemViewCacheSize(8)
             resultCastItems.adapter = ActorAdaptor()
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
+            resultEpisodes.setItemViewCacheSize(10)
             resultEpisodes.adapter =
                 EpisodeAdapter(
                     api?.hasDownloadSupport == true,
@@ -855,6 +858,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultRecommendationsList.apply {
                 spanCount = 3
                 setRecycledViewPool(SearchAdapter.sharedPool)
+                setHasFixedSize(true)
+                setItemViewCacheSize(10)
                 adapter =
                     SearchAdapter(
                         this,

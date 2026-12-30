@@ -148,6 +148,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
         if (isSingleProvider && firstProvider != null) {
             binding.quickSearchAutofitResults.apply {
                 setRecycledViewPool(SearchAdapter.sharedPool)
+                setHasFixedSize(true)
+                setItemViewCacheSize(12)
                 adapter = SearchAdapter(
                     this,
                 ) { callback ->
@@ -185,6 +187,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             }
         } else {
             binding.quickSearchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            binding.quickSearchMasterRecycler.setHasFixedSize(true)
+            binding.quickSearchMasterRecycler.setItemViewCacheSize(8)
             binding.quickSearchMasterRecycler.adapter =
                 ParentItemAdapter(
                     id = "quickSearchMasterRecycler".hashCode(),

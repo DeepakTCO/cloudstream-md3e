@@ -131,40 +131,37 @@ open class ParentItemAdapter(
 
             homeChildMoreInfo.text = info.name
 
-            // Reuse a single scroll listener per horizontal RecyclerView to prevent listener leaks on vertical scroll.
-            val existingListener = homeChildRecyclerview.getTag(R.id.home_child_recyclerview)
-                as? RecyclerView.OnScrollListener
-            if (existingListener != null) {
-                homeChildRecyclerview.removeOnScrollListener(existingListener)
+            // Reuse a single scroll listener per horizontal RecyclerView to avoid allocation and listener churn.
+            var listener = homeChildRecyclerview.getTag(R.id.home_child_recyclerview)
+                as? ChildScrollListener
+            if (listener == null) {
+                listener = ChildScrollListener(item.list.name)
+                homeChildRecyclerview.setTag(R.id.home_child_recyclerview, listener)
+                homeChildRecyclerview.addOnScrollListener(listener)
+            } else if (listener.name != item.list.name) {
+                listener.name = item.list.name
+                listener.expandCount = 0
             }
-            val newListener = object : RecyclerView.OnScrollListener() {
-                var expandCount = 0
-                val name = item.list.name
-
-                override fun onScrollStateChanged(
-                    recyclerView: RecyclerView,
-                    newState: Int
-                ) {
-                    super.onScrollStateChanged(recyclerView, newState)
-
-                    val adapter = recyclerView.adapter
-                    if (adapter !is HomeChildItemAdapter) return
-
-                    val count = adapter.itemCount
-                    val hasNext = adapter.hasNext
-                    if (!recyclerView.isRecyclerScrollable() && hasNext && expandCount != count) {
-                        expandCount = count
-                        expandCallback?.invoke(name)
-                    }
-                }
-            }
-            homeChildRecyclerview.setTag(R.id.home_child_recyclerview, newListener)
-            homeChildRecyclerview.addOnScrollListener(newListener)
 
             if (isLayout(PHONE or EMULATOR)) {
                 homeChildMoreInfo.setOnClickListener {
                     moreInfoClickCallback.invoke(item)
                 }
+            }
+        }
+    }
+
+    private inner class ChildScrollListener(var name: String) : RecyclerView.OnScrollListener() {
+        var expandCount = 0
+
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            super.onScrollStateChanged(recyclerView, newState)
+            val adapter = recyclerView.adapter
+            if (adapter !is HomeChildItemAdapter) return
+            val count = adapter.itemCount
+            if (!recyclerView.isRecyclerScrollable() && adapter.hasNext && expandCount != count) {
+                expandCount = count
+                expandCallback?.invoke(name)
             }
         }
     }

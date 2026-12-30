@@ -251,6 +251,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)?.tag =
                 "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
+            searchAutofitResults.setHasFixedSize(true)
+            searchAutofitResults.setItemViewCacheSize(12)
             searchAutofitResults.adapter = adapter
             searchLoadingBar.alpha = 0f
         }
@@ -693,6 +695,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            searchMasterRecycler.setHasFixedSize(true)
+            searchMasterRecycler.setItemViewCacheSize(8)
             searchMasterRecycler.adapter = masterAdapter
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 
