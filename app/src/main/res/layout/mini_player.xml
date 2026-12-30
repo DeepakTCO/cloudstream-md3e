@@ -20,6 +20,11 @@
             app:surface_type="texture_view"
             app:use_controller="false" />
 
+        <View
+            android:id="@+id/mini_player_touch"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <com.google.android.material.progressindicator.CircularProgressIndicator
             android:id="@+id/mini_player_loading"
             android:layout_width="wrap_content"
@@ -43,6 +48,20 @@
             android:visibility="gone" />
 
         <ImageButton
+            android:id="@+id/mini_player_expand"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="4dp"
+            android:background="@drawable/mini_player_button"
+            android:contentDescription="@string/home_more_info"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/baseline_fullscreen_24"
+            android:visibility="gone"
+            app:tint="@android:color/white" />
+
+        <ImageButton
             android:id="@+id/mini_player_close"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -53,6 +72,7 @@
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_baseline_close_24"
+            android:visibility="gone"
             app:tint="@android:color/white" />
 
         <ImageButton
@@ -66,6 +86,7 @@
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/np_ic_pause"
+            android:visibility="gone"
             app:tint="@android:color/white" />
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

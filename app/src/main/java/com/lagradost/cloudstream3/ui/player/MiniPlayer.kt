@@ -69,6 +69,7 @@ object MiniPlayer {
     )
 
     private const val TICK_MS = 2_000L
+    private const val CONTROLS_MS = 3_000L
 
     private var activity: Activity? = null
     private var player: CS3IPlayer? = null
@@ -80,8 +81,17 @@ object MiniPlayer {
     private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val handler = Handler(Looper.getMainLooper())
     private var inSystemPip = false
-    private var onLeftSide = false
-    private var raisedBy = 0
+
+    /** Where the user left the window: distance from the left edge, null until first moved. */
+    private var positionX: Int? = null
+
+    /** Height above the resting place just over the dock. */
+    private var lift = 0
+    private var controlsShown = false
+    private val hideControls = Runnable {
+        controlsShown = false
+        refresh()
+    }
     private var buffering = false
 
     /** Only set while links are still being fetched. */
@@ -158,8 +168,9 @@ object MiniPlayer {
         session = newSession
         expandAction = onExpand
         card = view
-        onLeftSide = false
-        raisedBy = 0
+        positionX = null
+        lift = 0
+        controlsShown = false
         buffering = false
         failedLinks.clear()
 
@@ -171,10 +182,15 @@ object MiniPlayer {
         view.findViewById<ImageButton>(R.id.mini_player_play).setOnClickListener {
             player?.handleEvent(CSPlayerEvent.PlayPauseToggle, PlayerEventSource.UI)
             handler.post { refresh() }
+            restartHideTimer()
         }
         view.findViewById<View>(R.id.mini_player_skip).setOnClickListener { start() }
-        view.setOnTouchListener(DragListener())
-        view.setOnClickListener { expand() }
+        view.findViewById<View>(R.id.mini_player_expand).setOnClickListener { expand() }
+        // A layer above the video takes the drags and taps, so the video view cannot swallow them.
+        view.findViewById<View>(R.id.mini_player_touch).apply {
+            setOnTouchListener(DragListener(view))
+            setOnClickListener { toggleControls() }
+        }
 
         root.addView(view)
         place()
@@ -308,6 +324,17 @@ object MiniPlayer {
         refresh()
     }
 
+    private fun toggleControls() {
+        controlsShown = !controlsShown
+        refresh()
+        restartHideTimer()
+    }
+
+    private fun restartHideTimer() {
+        handler.removeCallbacks(hideControls)
+        if (controlsShown) handler.postDelayed(hideControls, CONTROLS_MS)
+    }
+
     private fun expand() {
         val current = session ?: return
         val open = expandAction ?: return
@@ -369,7 +396,7 @@ object MiniPlayer {
         view.findViewById<ImageButton>(R.id.mini_player_play).apply {
             setImageResource(if (playing) R.drawable.np_ic_pause else R.drawable.np_ic_play)
             imageTintList = ColorStateList.valueOf(android.graphics.Color.WHITE)
-            isVisible = !inSystemPip && !waiting
+            isVisible = !inSystemPip && !waiting && controlsShown
         }
         view.findViewById<View>(R.id.mini_player_loading).isVisible = waiting
         view.findViewById<MaterialButton>(R.id.mini_player_skip).apply {
@@ -381,7 +408,8 @@ object MiniPlayer {
             @SuppressLint("SetTextI18n")
             text = "${context.getString(R.string.skip_loading)} ($usable)"
         }
-        view.findViewById<ImageButton>(R.id.mini_player_close).isVisible = !inSystemPip
+        view.findViewById<View>(R.id.mini_player_close).isVisible = !inSystemPip && controlsShown
+        view.findViewById<View>(R.id.mini_player_expand).isVisible = !inSystemPip && controlsShown
         video?.keepScreenOn = playing || waiting
         PlayerPipHelper.updatePIPModeActions(
             activity,
@@ -420,37 +448,40 @@ object MiniPlayer {
         val width: Int
         val height: Int
         val gravity: Int
-        val margin: Int
+        var left = 0
         var bottom = 0
         if (inSystemPip) {
             // The system window shows the whole activity, so the video has to fill it.
             width = ViewGroup.LayoutParams.MATCH_PARENT
             height = ViewGroup.LayoutParams.MATCH_PARENT
             gravity = Gravity.CENTER
-            margin = 0
-            view.translationX = 0f
-            view.translationY = 0f
         } else {
             val ratio = (player?.getAspectRatio()?.toFloat() ?: (16f / 9f)).coerceIn(0.5f, 2.39f)
             val shortSide = minOf(root.width, root.height).takeIf { it > 0 } ?: return
             width = if (ratio >= 1f) minOf((shortSide * 0.6f).toInt(), 320.toPx)
             else (shortSide * 0.34f).toInt()
             height = (width / ratio).toInt()
-            gravity = Gravity.BOTTOM or if (onLeftSide) Gravity.LEFT else Gravity.RIGHT
-            margin = 12.toPx
-            bottom = bottomObstruction(host, root) + 12.toPx + raisedBy
+            gravity = Gravity.BOTTOM or Gravity.LEFT
+            val margin = 12.toPx
+            val rightmost = (root.width - width - margin).coerceAtLeast(margin)
+            left = (positionX ?: rightmost).coerceIn(margin, rightmost)
+            val resting = bottomObstruction(host, root) + margin
+            val statusBar = ViewCompat.getRootWindowInsets(root)
+                ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+            val highest = (root.height - height - resting - statusBar - margin).coerceAtLeast(0)
+            // Clamped for display only, so an opening keyboard does not lose the chosen place.
+            bottom = resting + lift.coerceIn(0, highest)
         }
         view.radius = if (inSystemPip) 0f else 20.toPx.toFloat()
 
         // Only write when something changed, as this runs after every layout.
         if (params.width == width && params.height == height && params.gravity == gravity &&
-            params.leftMargin == margin && params.rightMargin == margin &&
-            params.bottomMargin == bottom
+            params.leftMargin == left && params.bottomMargin == bottom
         ) return
         params.width = width
         params.height = height
         params.gravity = gravity
-        params.setMargins(margin, 0, margin, bottom)
+        params.setMargins(left, 0, 0, bottom)
         view.layoutParams = params
     }
 
@@ -481,53 +512,50 @@ object MiniPlayer {
         receiver = null
     }
 
-    /** Drag to move; let go to snap to the nearer side. A tap without movement opens the player. */
-    private class DragListener : View.OnTouchListener {
+    /** Drag to put the window anywhere above the dock. A tap without movement shows the controls. */
+    private class DragListener(private val window: View) : View.OnTouchListener {
         private var startX = 0f
         private var startY = 0f
+        private var startLeft = 0
+        private var startLift = 0
         private var dragging = false
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             if (inSystemPip) return false
-            val root = view.parent as? View ?: return false
-            val dx = event.rawX - startX
-            val dy = event.rawY - startY
+            val params = window.layoutParams as? FrameLayout.LayoutParams ?: return false
+            val host = activity ?: return false
+            val root = window.parent as? View ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
                     startY = event.rawY
+                    startLeft = params.leftMargin
+                    // What is on screen, which may be lower than what was asked for.
+                    startLift = (params.bottomMargin - bottomObstruction(host, root) - 12.toPx)
+                        .coerceAtLeast(0)
                     dragging = false
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
                     val slop = ViewConfiguration.get(view.context).scaledTouchSlop
                     if (!dragging && (abs(dx) > slop || abs(dy) > slop)) dragging = true
                     if (dragging) {
-                        view.translationX = dx
-                        // Never below its resting place, so it cannot cover the dock.
-                        view.translationY = dy.coerceAtMost(0f)
+                        positionX = startLeft + dx.toInt()
+                        lift = (startLift - dy.toInt()).coerceAtLeast(0)
+                        place()
                     }
                 }
 
-                MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
-                        view.performClick()
-                        return true
-                    }
-                    val left = view.left + view.translationX
-                    onLeftSide = left + view.width / 2f < root.width / 2f
-                    val lift = -view.translationY.coerceAtMost(0f)
-                    val highest = (view.top - 48.toPx).coerceAtLeast(0)
-                    raisedBy += lift.toInt().coerceAtMost(highest)
-                    view.translationX = 0f
-                    view.translationY = 0f
-                    place()
-                }
-
-                MotionEvent.ACTION_CANCEL -> {
-                    view.translationX = 0f
-                    view.translationY = 0f
+                MotionEvent.ACTION_UP -> if (dragging) {
+                    // Forget any distance the finger went past the edges.
+                    positionX = params.leftMargin
+                    lift = (params.bottomMargin - bottomObstruction(host, root) - 12.toPx)
+                        .coerceAtLeast(0)
+                } else {
+                    view.performClick()
                 }
             }
             return true
