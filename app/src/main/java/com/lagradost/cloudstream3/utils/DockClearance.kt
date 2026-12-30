@@ -28,14 +28,20 @@ import com.lagradost.cloudstream3.R
  * Safe to run on every layout pass. A dock top below the screen restores the original values.
  */
 object DockClearance {
+    private val barsScratch = ArrayList<View>(4)
+    private val floatingScratch = ArrayList<View>(8)
+    private val listsScratch = ArrayList<ViewGroup>(8)
+    private val locationScratch = IntArray(2)
+
     fun apply(page: ViewGroup, dockTop: Int, gap: Int) {
-        val bars = mutableListOf<View>()
-        val floating = mutableListOf<View>()
-        val lists = mutableListOf<ViewGroup>()
-        visit(page, bars, floating, lists)
+        barsScratch.clear()
+        floatingScratch.clear()
+        listsScratch.clear()
+        visit(page, barsScratch, floatingScratch, listsScratch)
 
         var floatingLimit = dockTop - gap
-        bars.forEach { bar ->
+        for (i in 0 until barsScratch.size) {
+            val bar = barsScratch[i]
             // A floating tray keeps its declared bottom margin as the gap above the dock,
             // ignoring any insets.bottom already added by fixSystemBarsPadding.
             val paramsMargin = (bar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
@@ -43,9 +49,16 @@ object DockClearance {
             val barTop = lift(bar, dockTop - margin) - bar.height
             if (barTop < dockTop) floatingLimit = minOf(floatingLimit, barTop - gap)
         }
-        floating.forEach { lift(it, floatingLimit) }
+        for (i in 0 until floatingScratch.size) {
+            lift(floatingScratch[i], floatingLimit)
+        }
         // Lists scroll under the dock and any tray, but their last row can scroll above both.
-        lists.forEach { padList(it, floatingLimit) }
+        for (i in 0 until listsScratch.size) {
+            padList(listsScratch[i], floatingLimit)
+        }
+        barsScratch.clear()
+        floatingScratch.clear()
+        listsScratch.clear()
     }
 
     private fun visit(
@@ -106,9 +119,8 @@ object DockClearance {
     /** Bottom edge of the view in the window, ignoring any translation. */
     private fun View.layoutBottomInWindow(): Int {
         val parentView = parent as View
-        val location = IntArray(2)
-        parentView.getLocationInWindow(location)
-        return location[1] - parentView.scrollY + bottom
+        parentView.getLocationInWindow(locationScratch)
+        return locationScratch[1] - parentView.scrollY + bottom
     }
 
     /** Moves the view up so it ends at [limit]. Returns its resulting bottom edge. */
@@ -129,15 +141,14 @@ object DockClearance {
         val base = list.getTag(R.id.edge_to_edge_base_padding) as? IntArray
             ?: intArrayOf(list.paddingLeft, list.paddingTop, list.paddingRight, list.paddingBottom)
                 .also { list.setTag(R.id.edge_to_edge_base_padding, it) }
-        val location = IntArray(2)
-        list.getLocationInWindow(location)
-        val overlap = location[1] + list.height - dockTop
+        list.getLocationInWindow(locationScratch)
+        val overlap = locationScratch[1] + list.height - dockTop
         val padded = list.getTag(R.id.edge_to_edge_dock_padded) == true
         if (overlap <= 0 && !padded) return
 
         val target = base[3] + overlap.coerceAtLeast(0)
         list.setTag(R.id.edge_to_edge_dock_padded, overlap > 0)
-        if (overlap > 0) list.clipToPadding = false
+        if (overlap > 0 && list.clipToPadding) list.clipToPadding = false
         if (list.paddingBottom != target) list.updatePadding(bottom = target)
     }
 }

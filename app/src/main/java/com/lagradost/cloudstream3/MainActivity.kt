@@ -1926,17 +1926,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         selectedDestination = navigationSelectedDestination.intValue,
                         preferences = preferences,
                         onDestinationSelected = { destinationId ->
-                            if (destinationId == R.id.navigation_search) {
-                                if (navController.currentDestination?.id != R.id.navigation_source_search) {
-                                    navController.navigate(
-                                        R.id.navigation_source_search,
-                                        null,
-                                        NavigationMotion.topLevelOptions(this@MainActivity, navController),
-                                    )
-                                }
-                            } else {
-                                binding?.navView?.menu?.findItem(destinationId)?.let { item ->
-                                    navigateToPrimaryDestination(item, navController)
+                            navigationSelectedDestination.intValue = destinationId
+                            binding?.navigationComposeView?.post {
+                                if (isDestroyed) return@post
+                                if (destinationId == R.id.navigation_search) {
+                                    if (navController.currentDestination?.id != R.id.navigation_source_search) {
+                                        navController.navigate(
+                                            R.id.navigation_source_search,
+                                            null,
+                                            NavigationMotion.topLevelOptions(this@MainActivity, navController),
+                                        )
+                                    }
+                                } else {
+                                    binding?.navView?.menu?.findItem(destinationId)?.let { item ->
+                                        navigateToPrimaryDestination(item, navController)
+                                    }
                                 }
                             }
                         },

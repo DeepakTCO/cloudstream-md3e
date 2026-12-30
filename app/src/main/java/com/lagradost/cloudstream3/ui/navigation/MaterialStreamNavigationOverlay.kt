@@ -17,17 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,7 +81,19 @@ fun MaterialStreamNavigationOverlay(
     val settingsOutline = ImageVector.vectorResource(R.drawable.settings_icon_outline)
     val settingsFilled = ImageVector.vectorResource(R.drawable.settings_icon_filled)
 
-    val items = remember(homeLabel, searchLabel, libraryLabel, settingsLabel) {
+    val items = remember(
+        homeLabel,
+        searchLabel,
+        libraryLabel,
+        settingsLabel,
+        homeOutline,
+        homeFilled,
+        searchIcon,
+        libraryOutline,
+        libraryFilled,
+        settingsOutline,
+        settingsFilled,
+    ) {
         listOf(
             AsgardNavItem(
                 icon = homeOutline,
@@ -178,22 +185,12 @@ private fun NavigationItems(
 ) {
     val haptics = rememberAppHaptics()
     val selectedWeight = if (expandsSelected) SELECTED_ITEM_WEIGHT else 1f
-    val dockBounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    var lastSelectedIndex by remember { mutableStateOf(selectedIndex) }
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex == lastSelectedIndex) return@LaunchedEffect
-        lastSelectedIndex = selectedIndex
-        dockBounce.animateTo(
-            targetValue = 0.985f,
-            animationSpec = androidx.compose.animation.core.tween(durationMillis = 65),
-        )
-        dockBounce.animateTo(
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-            ),
-        )
+    val onSelect = remember(destinationIds, onDestinationSelected, haptics) {
+        { index: Int ->
+            haptics.perform(HapticEvent.SEGMENT_TICK)
+            destinationIds.getOrNull(index)?.let(onDestinationSelected)
+            Unit
+        }
     }
     val longPressWithHaptic = remember(onDestinationLongPress, haptics) {
         { id: Int ->
@@ -204,19 +201,12 @@ private fun NavigationItems(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = dockBounce.value
-                scaleY = dockBounce.value
-            }
             .navigationLongPress(destinationIds, selectedIndex, selectedWeight, longPressWithHaptic),
     ) {
         AsgardNavigationBar(
             items = items,
             selectedIndex = selectedIndex,
-            onSelect = { index ->
-                haptics.perform(HapticEvent.SEGMENT_TICK)
-                destinationIds.getOrNull(index)?.let(onDestinationSelected)
-            },
+            onSelect = onSelect,
             configuration = configuration,
         )
     }

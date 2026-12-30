@@ -279,6 +279,11 @@ object SettingsUIScreen : SearchableSettings {
                             1 to stringResource(R.string.navigation_animation_medium),
                             2 to stringResource(R.string.navigation_animation_high),
                         ),
+                        onValueChanged = { newValue ->
+                            settings.ui.navigationAnimationIntensity.set(newValue)
+                            com.lagradost.cloudstream3.ui.navigation.NavigationMotion.invalidateCache()
+                            return@ListPreference false
+                        }
                     )
                 )
             ),

@@ -22,10 +22,18 @@ object NavigationMotion {
         val popExit: Int,
     )
 
+    @Volatile
+    private var cachedIntensity: Int? = null
+
+    fun invalidateCache() {
+        cachedIntensity = null
+    }
+
     private fun animations(context: Context): AnimationSet {
-        val intensity = PreferenceManager.getDefaultSharedPreferences(context)
+        val intensity = cachedIntensity ?: PreferenceManager.getDefaultSharedPreferences(context)
             .getInt(ANIMATION_INTENSITY_KEY, 1)
             .coerceIn(0, 2)
+            .also { cachedIntensity = it }
 
         return when (intensity) {
             0 -> AnimationSet(-1, -1, -1, -1)

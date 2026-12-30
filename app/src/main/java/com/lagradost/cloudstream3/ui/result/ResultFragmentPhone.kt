@@ -235,6 +235,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
         fixSystemBarsPadding(view, padTop = true)
+        activity?.window?.decorView?.let { decor ->
+            androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+                ?.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                )
+                ?.let { insets ->
+                    view.setPadding(
+                        insets.left,
+                        insets.top,
+                        insets.right,
+                        view.paddingBottom,
+                    )
+                }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

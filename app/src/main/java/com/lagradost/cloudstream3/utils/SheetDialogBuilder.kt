@@ -242,10 +242,36 @@ fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
     behavior.skipCollapsed = true
     behavior.state = BottomSheetBehavior.STATE_EXPANDED
 
-    // Lets lists scroll without dragging the sheet closed, and rounds each group of options.
+    // Lets every column list scroll independently without BottomSheetBehavior stealing vertical drags,
+    // while still allowing swipe-to-dismiss when dragging down from the top edge of a list.
+    @SuppressLint("ClickableViewAccessibility")
     fun prepareLists(view: View) {
         if (view is ListView) {
             view.isNestedScrollingEnabled = true
+            var downY = 0f
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downY = event.y
+                        v.parent?.requestDisallowInterceptTouchEvent(
+                            v.canScrollVertically(-1) || v.canScrollVertically(1)
+                        )
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val draggingDown = event.y > downY
+                        val canScroll = if (draggingDown) {
+                            v.canScrollVertically(-1)
+                        } else {
+                            v.canScrollVertically(1)
+                        }
+                        v.parent?.requestDisallowInterceptTouchEvent(canScroll)
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL,
+                    -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
             view.roundAsGroup()
         }
         if (view is ViewGroup) for (i in 0 until view.childCount) prepareLists(view.getChildAt(i))
@@ -267,8 +293,17 @@ fun ListView.roundAsGroup() {
         }
     }
     clipToOutline = true
-    viewTreeObserver.addOnPreDrawListener {
-        invalidateOutline()
-        true
-    }
+    setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+        override fun onScrollStateChanged(view: android.widget.AbsListView?, scrollState: Int) = Unit
+        override fun onScroll(
+            view: android.widget.AbsListView?,
+            firstVisibleItem: Int,
+            visibleItemCount: Int,
+            totalItemCount: Int,
+        ) {
+            invalidateOutline()
+        }
+    })
+    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> invalidateOutline() }
+    post { invalidateOutline() }
 }
