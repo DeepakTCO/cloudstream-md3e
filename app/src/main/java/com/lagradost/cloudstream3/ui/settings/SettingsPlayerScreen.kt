@@ -57,11 +57,14 @@ object SettingsPlayerScreen : SearchableSettings {
         }
 
         var cacheSize by remember { mutableLongStateOf(0L) }
+        var persistentCacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
         val cacheDir = LocalContext.current.cacheDir
         LaunchedEffect(cacheCleared) {
             withContext(Dispatchers.IO) {
                 cacheSize = getFolderSize(cacheDir)
+                persistentCacheSize = com.lagradost.cloudstream3.ui.player.CS3IPlayer
+                    .getPersistentVideoCacheSize(context)
             }
         }
 
@@ -403,6 +406,25 @@ object SettingsPlayerScreen : SearchableSettings {
                             ioSafe {
                                 cacheDir.deleteRecursively()
                                 cacheCleared += 1
+                            }
+                        }),
+
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.hard_drive_24px),
+                        title = stringResource(R.string.video_persistent_cache_clear_settings),
+                        subtitle = stringResource(
+                            R.string.video_persistent_cache_clear_desc,
+                            formatShortFileSize(LocalContext.current, persistentCacheSize),
+                        ),
+                        onClick = {
+                            ioSafe {
+                                com.lagradost.cloudstream3.ui.player.CS3IPlayer
+                                    .clearPersistentVideoCache(context)
+                                cacheCleared += 1
+                                com.lagradost.cloudstream3.CommonActivity.showToast(
+                                    R.string.video_persistent_cache_cleared,
+                                    android.widget.Toast.LENGTH_SHORT,
+                                )
                             }
                         })
                 )

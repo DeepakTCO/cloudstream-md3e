@@ -247,6 +247,16 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
+        context?.let { ctx ->
+            val playing = player.getIsPlaying()
+            if (isPlayerActive.get()) {
+                com.lagradost.cloudstream3.services.PlayerKeepAliveService.startOrUpdate(
+                    ctx,
+                    getPlayerVideoTitle(),
+                    playing,
+                )
+            }
+        }
         if (player.getIsPlaying()) {
             viewModel.forceClearCache = false
         } else if (currentPlayerStatus == CSPlayerLoading.IsPaused) {
@@ -575,6 +585,23 @@ class GeneratorPlayer : FullScreenPlayer() {
                 ),
                 preview = true,
                 autoPlay = explicitAutoPlay,
+            )
+            val ep = viewModel.state.generatorState?.meta as? ResultEpisode
+            if (ep != null && url != null) {
+                val allLinks = viewModel.state.links.mapNotNull { it.first }
+                VideoLinksDiskCache.save(
+                    context = ctx,
+                    apiName = ep.apiName,
+                    episodeId = ep.id,
+                    links = allLinks,
+                    subtitles = subtitles,
+                    lastPlayed = url,
+                )
+            }
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.startOrUpdate(
+                ctx,
+                getPlayerVideoTitle(),
+                explicitAutoPlay ?: true,
             )
             persistSession(sync = false)
         }
@@ -1157,19 +1184,45 @@ class GeneratorPlayer : FullScreenPlayer() {
                 var currentHiddenFooter: View? = null
                 var filteredLinks: List<DisplayLink> = emptyList()
 
+                fun isSameVideoLink(a: VideoLink?, b: VideoLink?): Boolean {
+                    if (a === b) return true
+                    if (a == null || b == null) return false
+                    val aLink = a.first
+                    val bLink = b.first
+                    if (aLink != null && bLink != null) {
+                        return aLink.url == bLink.url &&
+                            aLink.source == bLink.source &&
+                            aLink.name == bLink.name
+                    }
+                    val aUri = a.second
+                    val bUri = b.second
+                    return aUri != null && bUri != null && aUri.uri == bUri.uri
+                }
+
                 fun refreshLinks(qualityProfile: Int) {
                     val currentLinkUsed = currentSelectedLink
                     // Always display current linkFooter
                     val sortedLinks = viewModel.state.sortLinks(qualityProfile)
 
-                    filteredLinks =
-                        sortedLinks.filter { it.shouldUseLink || it.link == currentLinkUsed }
+                    val matched = sortedLinks.filter {
+                        it.shouldUseLink || isSameVideoLink(it.link, currentLinkUsed)
+                    }
+                    filteredLinks = if (
+                        currentLinkUsed != null &&
+                        matched.none { isSameVideoLink(it.link, currentLinkUsed) }
+                    ) {
+                        listOf(DisplayLink(currentLinkUsed, shouldUseLink = true, priority = 0)) + matched
+                    } else {
+                        matched
+                    }
 
-                    if (sortedLinks.isEmpty()) {
+                    if (filteredLinks.isEmpty()) {
                         sourceDialog.findViewById<LinearLayout>(R.id.sort_sources_holder)?.isGone =
                             true
                     } else {
-                        startSource = filteredLinks.indexOfFirst { it.link == currentLinkUsed }
+                        startSource = filteredLinks.indexOfFirst {
+                            isSameVideoLink(it.link, currentLinkUsed)
+                        }.coerceAtLeast(0)
                         sourceIndex = startSource
 
                         val sourcesArrayAdapter =
@@ -1627,17 +1680,21 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         if (!hasNextMirror()) {
             if (::viewModel.isInitialized &&
-                viewModel.restoredFromDiskCache &&
                 !attemptedExpiredLinkRefresh &&
                 viewModel.generator is RepoLinkGenerator
             ) {
-                attemptedExpiredLinkRefresh = true
-                pendingExpiredReloadPositionMs =
-                    (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
-                        ?: viewModel.savedPositionMs.takeIf { it > 0L }
-                viewModel.forceClearCache = true
-                viewModel.loadLinks()
-                return
+                val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+                    context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
+                } == true
+                if (viewModel.restoredFromDiskCache || hasDiskCachedEp) {
+                    attemptedExpiredLinkRefresh = true
+                    pendingExpiredReloadPositionMs =
+                        (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                            ?: viewModel.savedPositionMs.takeIf { it > 0L }
+                    viewModel.forceClearCache = true
+                    viewModel.loadLinks()
+                    return
+                }
             }
             viewModel.forceClearCache = true
         }
@@ -1674,7 +1731,14 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val links = viewModel.state.sortLinks(currentQualityProfile)
 
-        val firstAvailableLink = links.firstOrNull { it.shouldUseLink }?.link
+        val lastPlayedUrl = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+            context?.let { ctx -> VideoLinksDiskCache.getLastPlayed(ctx, ep.apiName, ep.id)?.url }
+        }
+        val preferredCachedLink = lastPlayedUrl?.let { targetUrl ->
+            links.firstOrNull { it.link.first?.url == targetUrl && it.shouldUseLink }?.link
+                ?: links.firstOrNull { it.link.first?.url == targetUrl }?.link
+        }
+        val firstAvailableLink = preferredCachedLink ?: links.firstOrNull { it.shouldUseLink }?.link
         if (firstAvailableLink == null) {
             noLinksFound()
             return
@@ -1818,6 +1882,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         context?.applicationContext?.let { ctx ->
             PlayerSessionCache.clear(ctx, onlyUuid = sessionUuid)
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.onCloseRequested = null
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.stop(ctx)
         }
     }
 
@@ -2565,9 +2631,35 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val snapshot = PlayerSessionCache.load(ctx, expectedUuid = uuid)
                 if (snapshot != null) {
                     restoredSnapshot = snapshot
-                    restoredLinks = snapshot.links.map { it.toVideoLink() }.toSet()
-                    restoredSubtitles = snapshot.subtitles.toSet()
-                    restoredSelectedLink = snapshot.selectedLink?.toVideoLink()
+                    val sessionLinks = snapshot.links.map { it.toVideoLink() }
+                    val ep = snapshot.episodes.getOrNull(snapshot.episodeIndex)
+                    val diskLinks = ep?.let {
+                        VideoLinksDiskCache.load(ctx, it.apiName, it.id)?.links?.map { cached ->
+                            cached.toExtractorLink() to null
+                        }
+                    }.orEmpty()
+                    val combined = linkedMapOf<String, VideoLink>()
+                    (sessionLinks + diskLinks).forEach { candidate ->
+                        val key = candidate.first?.let { "${it.source}|${it.name}|${it.url}" }
+                            ?: candidate.second?.uri?.toString()
+                            ?: return@forEach
+                        combined.putIfAbsent(key, candidate)
+                    }
+                    val rawSelected = snapshot.selectedLink?.toVideoLink()
+                    if (rawSelected != null) {
+                        val selKey = rawSelected.first?.let { "${it.source}|${it.name}|${it.url}" }
+                            ?: rawSelected.second?.uri?.toString()
+                        if (selKey != null) {
+                            restoredSelectedLink = combined.getOrPut(selKey) { rawSelected }
+                        } else {
+                            restoredSelectedLink = rawSelected
+                        }
+                    }
+                    restoredLinks = combined.values.toSet()
+                    val diskSubs = ep?.let {
+                        VideoLinksDiskCache.load(ctx, it.apiName, it.id)?.subtitles
+                    }.orEmpty()
+                    restoredSubtitles = (snapshot.subtitles + diskSubs).toSet()
                     val rebuilt = PlayerSessionCache.buildRestoredGenerator(
                         snapshot = snapshot,
                         links = restoredLinks,
@@ -2578,6 +2670,10 @@ class GeneratorPlayer : FullScreenPlayer() {
                     index = snapshot.episodeIndex
                 }
             }
+        }
+
+        com.lagradost.cloudstream3.services.PlayerKeepAliveService.onCloseRequested = {
+            activity?.runOnUiThread { exitPlayer() }
         }
 
         unwrapBundle(savedInstanceState)
@@ -2776,6 +2872,23 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             if (turnVisible && wasGone) {
                 binding.overlayLoadingSkipButton.requestFocus()
+            }
+
+            if (isPlayerActive.get() && viewModel.state.links.isNotEmpty()) {
+                val ep = viewModel.state.generatorState?.meta as? ResultEpisode
+                context?.let { ctx ->
+                    if (ep != null) {
+                        VideoLinksDiskCache.save(
+                            context = ctx,
+                            apiName = ep.apiName,
+                            episodeId = ep.id,
+                            links = viewModel.state.links.mapNotNull { it.first },
+                            subtitles = viewModel.state.subtitles,
+                            lastPlayed = currentSelectedLink?.first,
+                        )
+                    }
+                    persistSession(sync = false)
+                }
             }
         }
     }

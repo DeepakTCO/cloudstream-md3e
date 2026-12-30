@@ -39,8 +39,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.cronet.CronetDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -956,19 +958,70 @@ class CS3IPlayer : IPlayer {
             )
         }
 
-        private fun getCache(context: Context, cacheSize: Long): SimpleCache? {
-            return try {
-                val databaseProvider = StandaloneDatabaseProvider(context)
-                SimpleCache(
-                    File(
-                        context.cacheDir, "exoplayer"
-                    ).also { deleteFileOnExit(it) }, // Ensures always fresh file
-                    LeastRecentlyUsedCacheEvictor(cacheSize),
-                    databaseProvider
-                )
-            } catch (e: Exception) {
-                logError(e)
-                null
+        private val cacheLock = Any()
+
+        fun getPersistentMediaCacheDir(context: Context): File =
+            File(context.applicationContext.filesDir, "media_cache")
+
+        fun getPersistentVideoCacheSize(context: Context): Long {
+            val appContext = context.applicationContext
+            var total = 0L
+            fun dirSize(file: File): Long {
+                if (!file.exists()) return 0L
+                if (file.isFile) return file.length()
+                return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
+            }
+            total += dirSize(getPersistentMediaCacheDir(appContext))
+            total += dirSize(VideoLinksDiskCache.cacheDir(appContext))
+            total += dirSize(File(appContext.filesDir, "active_player_session.json"))
+            return total
+        }
+
+        fun clearPersistentVideoCache(context: Context) {
+            val appContext = context.applicationContext
+            synchronized(cacheLock) {
+                try {
+                    simpleCache?.let { cache ->
+                        cache.keys.toList().forEach { key ->
+                            runCatching { cache.removeResource(key) }
+                        }
+                        runCatching { cache.release() }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+                simpleCache = null
+                try {
+                    getPersistentMediaCacheDir(appContext).deleteRecursively()
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+            synchronized(RepoLinkGenerator.cache) {
+                RepoLinkGenerator.cache.clear()
+            }
+            VideoLinksDiskCache.clearAll(appContext)
+            PlayerSessionCache.clear(appContext)
+        }
+
+        private fun getCache(context: Context, @Suppress("UNUSED_PARAMETER") cacheSize: Long): SimpleCache? {
+            return synchronized(cacheLock) {
+                simpleCache?.let { return@synchronized it }
+                try {
+                    val dir = getPersistentMediaCacheDir(context)
+                    if (!dir.exists()) dir.mkdirs()
+                    val databaseProvider = StandaloneDatabaseProvider(context.applicationContext)
+                    SimpleCache(
+                        dir,
+                        NoOpCacheEvictor(),
+                        databaseProvider
+                    ).also {
+                        simpleCache = it
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                    null
+                }
             }
         }
 
@@ -1424,12 +1477,19 @@ class CS3IPlayer : IPlayer {
         val dataSourceFactory = if (onlineSource == null) {
             null
         } else {
-            if (simpleCache == null)
-                simpleCache = getCache(context, simpleCacheSize)
+            val activeCache = simpleCache ?: getCache(context, simpleCacheSize)
 
             val cacheFactory = CacheDataSource.Factory().apply {
-                simpleCache?.let { setCache(it) }
+                if (activeCache != null) {
+                    setCache(activeCache)
+                    setCacheWriteDataSinkFactory(
+                        CacheDataSink.Factory()
+                            .setCache(activeCache)
+                            .setFragmentSize(CacheDataSink.DEFAULT_FRAGMENT_SIZE)
+                    )
+                }
                 setUpstreamDataSourceFactory(onlineSource)
+                setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             }
             cacheFactory
         }

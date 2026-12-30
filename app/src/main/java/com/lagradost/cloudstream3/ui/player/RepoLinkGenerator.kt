@@ -69,10 +69,7 @@ class RepoLinkGenerator(
         val lastCountedSuffix = ConcurrentHashMap<String, AtomicInteger>()
 
         synchronized(currentCache) {
-            val outdatedCache =
-                unixTime - currentCache.lastCachedTimestamp > 60 * 20 // 20 minutes
-
-            if (outdatedCache || clearCache) {
+            if (clearCache) {
                 currentCache.linkCache.clear()
                 currentCache.subtitleCache.clear()
                 currentCache.saturated = false
@@ -106,7 +103,44 @@ class RepoLinkGenerator(
 
         val result = APIRepository(
             getApiFromNameNull(current.apiName) ?: throw Exception("This provider does not exist")
-        ).loadLinks(
+        )
+        val appCtx = com.lagradost.cloudstream3.CloudStreamApp.context
+
+        if (clearCache && appCtx != null) {
+            VideoLinksDiskCache.remove(appCtx, current.apiName, current.id)
+        } else if (!clearCache && appCtx != null) {
+            val shouldLoadFromDisk = synchronized(currentCache) {
+                currentCache.linkCache.isEmpty()
+            }
+            if (shouldLoadFromDisk) {
+                val diskEntry = VideoLinksDiskCache.load(appCtx, current.apiName, current.id)
+                if (diskEntry != null && diskEntry.links.isNotEmpty()) {
+                    val diskLinks = diskEntry.links.map { it.toExtractorLink() }
+                    val diskSubs = diskEntry.subtitles
+                    synchronized(currentCache) {
+                        currentCache.linkCache.addAll(diskLinks)
+                        currentCache.subtitleCache.addAll(diskSubs)
+                        currentCache.lastCachedTimestamp = unixTime
+                        currentCache.saturated = true
+                        currentCache.linkCache.forEach { link ->
+                            if (currentLinksUrls.add(link.url) && sourceTypes.contains(link.type)) {
+                                callback(link to null)
+                            }
+                        }
+                        currentCache.subtitleCache.forEach { sub ->
+                            if (currentSubsUrls.add(sub.url)) {
+                                lastCountedSuffix.getOrPut(sub.originalName) { AtomicInteger(0) }
+                                    .incrementAndGet()
+                                subtitleCallback(sub)
+                            }
+                        }
+                    }
+                    return true
+                }
+            }
+        }
+
+        val loaded = result.loadLinks(
             current.data,
             isCasting = isCasting,
             subtitleCallback = { file ->
@@ -154,8 +188,17 @@ class RepoLinkGenerator(
         synchronized(currentCache) {
             currentCache.saturated = currentCache.linkCache.isNotEmpty()
             currentCache.lastCachedTimestamp = unixTime
+            if (appCtx != null && currentCache.linkCache.isNotEmpty()) {
+                VideoLinksDiskCache.save(
+                    context = appCtx,
+                    apiName = current.apiName,
+                    episodeId = current.id,
+                    links = currentCache.linkCache,
+                    subtitles = currentCache.subtitleCache,
+                )
+            }
         }
 
-        return result
+        return loaded
     }
 }
