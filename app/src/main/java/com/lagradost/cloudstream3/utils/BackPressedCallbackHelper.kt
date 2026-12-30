@@ -67,21 +67,8 @@ object BackPressedCallbackHelper {
         }
         if (callbackMap.containsKey(id)) return
 
-        // We use WeakReference to protect against potential leaks.
         val activityRef = WeakReference(this)
         val newCallback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                onStart?.invoke()
-            }
-
-            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                onProgress?.invoke(backEvent)
-            }
-
-            override fun handleOnBackCancelled() {
-                onCancel?.invoke()
-            }
-
             override fun handleOnBackPressed() {
                 CallbackHelper(activityRef, this).callback()
             }

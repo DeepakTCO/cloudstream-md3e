@@ -733,24 +733,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
             activity?.let { act ->
                 com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
-                    act.attachPredictiveBackCallback(
-                        id = this@ResultFragmentPhone.toString(),
-                        onProgress = { backEvent ->
-                            if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                                com.lagradost.cloudstream3.utils.BounceAnimations.run {
-                                    resultMainHolder.applyPredictiveBackProgress(backEvent)
-                                }
-                            }
-                        },
-                        onCancel = {
-                            com.lagradost.cloudstream3.utils.BounceAnimations.run {
-                                resultMainHolder.resetPredictiveBackSpring()
-                            }
-                        },
-                    ) {
-                        com.lagradost.cloudstream3.utils.BounceAnimations.run {
-                            resultMainHolder.resetPredictiveBackSpring()
-                        }
+                    act.attachBackPressedCallback(id = this@ResultFragmentPhone.toString()) {
                         if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
                             runDefault()
                         } else resultOverlappingPanels.closePanels()

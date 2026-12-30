@@ -2,23 +2,35 @@ package com.lagradost.cloudstream3.utils
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.widget.TextView
-import com.lagradost.cloudstream3.plugins.PluginManager
 import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
- * Blocks promotional, donation, UPI, community, and countdown popups injected by
- * third-party extensions (both standalone Dialog windows and DecorView overlays)
- * while leaving all CloudStream dialogs and legitimate extension settings untouched.
+ * Intercepts and suppresses promotional, donation, UPI, community, and countdown popups
+ * injected by third-party extensions **before their first frame is rendered** so they never
+ * flash on screen, while leaving all CloudStream dialogs and legitimate extension settings untouched.
  */
 object PluginPopupBlocker {
     private const val TAG = "PluginPopupBlocker"
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val inspectedRoots = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    private val attachedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+
+    @Volatile
+    private var activeActivityRef: WeakReference<Activity>? = null
+
+    @Volatile
+    private var windowListHooked = false
 
     private val strongPromoPhrases = listOf(
         "buy me a coffee",
@@ -64,25 +76,21 @@ object PluginPopupBlocker {
     )
 
     fun attach(activity: Activity) {
+        activeActivityRef = WeakReference(activity)
+        installWindowListHook()
+        if (!attachedActivities.add(activity)) return
+
         val decor = activity.window?.decorView as? ViewGroup ?: return
         val activityRef = WeakReference(activity)
         val listener = object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View?, child: View?) {
                 val act = activityRef.get() ?: return
                 if (child == null) return
-                // Never touch core window chrome or fragment containers.
                 if (child.id == android.R.id.content ||
                     child.id == android.R.id.statusBarBackground ||
                     child.id == android.R.id.navigationBarBackground
                 ) return
-                // Delay one tick so inflated child TextViews exist before checking.
-                child.postDelayed({
-                    if (isPromoView(child)) {
-                        Log.i(TAG, "Blocked plugin promo overlay in decorView")
-                        (child.parent as? ViewGroup)?.removeView(child)
-                        act.window?.decorView?.requestLayout()
-                    }
-                }, 100L)
+                guardOverlayView(act, child, isSeparateWindow = false)
             }
 
             override fun onChildViewRemoved(parent: View?, child: View?) = Unit
@@ -92,29 +100,166 @@ object PluginPopupBlocker {
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
         content?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View?, child: View?) {
+                val act = activityRef.get() ?: return
                 if (child == null) return
-                child.postDelayed({
-                    if (isPromoView(child)) {
-                        Log.i(TAG, "Blocked plugin promo overlay in content")
-                        (child.parent as? ViewGroup)?.removeView(child)
-                    }
-                }, 80L)
+                guardOverlayView(act, child, isSeparateWindow = false)
             }
 
             override fun onChildViewRemoved(parent: View?, child: View?) = Unit
         })
     }
 
+    /**
+     * Hooks WindowManagerGlobal.mViews so newly added Dialog windows are inspected synchronously
+     * inside Dialog.show() and blocked via OnPreDrawListener BEFORE a single pixel or dim layer
+     * reaches the screen.
+     */
+    @SuppressLint("PrivateApi")
+    private fun installWindowListHook() {
+        if (windowListHooked) return
+        try {
+            val wmgClass = Class.forName("android.view.WindowManagerGlobal")
+            val wmg = wmgClass.getMethod("getInstance").invoke(null) ?: return
+            val mViewsField = wmgClass.getDeclaredField("mViews").apply { isAccessible = true }
+            val current = mViewsField.get(wmg)
+            if (current is HookedWindowList) {
+                windowListHooked = true
+                return
+            }
+            @Suppress("UNCHECKED_CAST")
+            val existing = current as? ArrayList<View> ?: return
+            val hooked = HookedWindowList(existing)
+            mViewsField.set(wmg, hooked)
+            windowListHooked = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "WindowManagerGlobal hook unavailable, using fallback: ${t.message}")
+        }
+    }
+
+    private class HookedWindowList(initial: List<View>) : ArrayList<View>(initial) {
+        override fun add(element: View): Boolean {
+            val added = super.add(element)
+            onWindowRootAdded(element)
+            return added
+        }
+
+        override fun add(index: Int, element: View) {
+            super.add(index, element)
+            onWindowRootAdded(element)
+        }
+    }
+
+    private fun onWindowRootAdded(root: View) {
+        val act = activeActivityRef?.get() ?: return
+        if (act.isFinishing || act.isDestroyed) return
+        if (root === act.window?.decorView) return
+
+        val checkNow = {
+            if (isPromoView(root)) {
+                suppressWindowRoot(act, root)
+            } else {
+                guardOverlayView(act, root, isSeparateWindow = true)
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            checkNow()
+        } else {
+            mainHandler.post(checkNow)
+        }
+    }
+
+    /**
+     * Checks immediately and attaches a pre-draw guard so even if a plugin populates its dialog
+     * text right after `show()`, the promo frame is cancelled (`return false`) and never drawn.
+     */
+    private fun guardOverlayView(activity: Activity, root: View, isSeparateWindow: Boolean) {
+        if (isPromoView(root)) {
+            if (isSeparateWindow) {
+                suppressWindowRoot(activity, root)
+            } else {
+                suppressOverlayChild(activity, root)
+            }
+            return
+        }
+        if (!inspectedRoots.add(root)) return
+
+        val activityRef = WeakReference(activity)
+        val rootRef = WeakReference(root)
+        var checksRemaining = 6
+        val preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val r = rootRef.get() ?: return true
+                val act = activityRef.get() ?: return true
+                if (isPromoView(r)) {
+                    r.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+                    if (isSeparateWindow) {
+                        suppressWindowRoot(act, r)
+                    } else {
+                        suppressOverlayChild(act, r)
+                    }
+                    // Returning false cancels this draw pass completely so zero pixels flash.
+                    return false
+                }
+                checksRemaining--
+                if (checksRemaining <= 0) {
+                    r.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+                }
+                return true
+            }
+        }
+        root.viewTreeObserver.takeIf { it.isAlive }?.addOnPreDrawListener(preDrawListener)
+    }
+
     fun onWindowFocusLost(activity: Activity) {
+        activeActivityRef = WeakReference(activity)
         val ref = WeakReference(activity)
-        // Re-check a few times because plugins often populate dialog text or countdowns after show().
-        val delays = longArrayOf(40L, 160L, 400L, 900L, 1600L)
+        // Run immediately first, then re-check briefly in case text is populated asynchronously.
+        dismissPluginPromoWindows(activity)
+        val delays = longArrayOf(0L, 16L, 50L, 150L, 400L)
         delays.forEach { delayMs ->
             mainHandler.postDelayed({
                 val act = ref.get() ?: return@postDelayed
                 if (act.isFinishing || act.isDestroyed) return@postDelayed
                 dismissPluginPromoWindows(act)
             }, delayMs)
+        }
+    }
+
+    private fun suppressOverlayChild(activity: Activity, child: View) {
+        Log.i(TAG, "Blocked plugin promo overlay before draw")
+        child.visibility = View.GONE
+        child.alpha = 0f
+        child.post {
+            (child.parent as? ViewGroup)?.removeView(child)
+            activity.window?.decorView?.requestLayout()
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun suppressWindowRoot(activity: Activity, root: View) {
+        Log.i(TAG, "Blocked extension promotional popup before draw")
+        root.visibility = View.GONE
+        root.alpha = 0f
+        // Immediately strip dim-behind from the backing window so the screen doesn't even flicker dark.
+        clearWindowDim(root)
+        mainHandler.post {
+            val dismissed = tryDismissBackingDialog(root)
+            if (!dismissed) {
+                runCatching {
+                    activity.windowManager.removeViewImmediate(root)
+                }.onFailure {
+                    runCatching {
+                        val wmgClass = Class.forName("android.view.WindowManagerGlobal")
+                        val wmg = wmgClass.getMethod("getInstance").invoke(null) ?: return@runCatching
+                        val removeView = wmgClass.getMethod(
+                            "removeView",
+                            View::class.java,
+                            Boolean::class.javaPrimitiveType,
+                        )
+                        removeView.invoke(wmg, root, true)
+                    }
+                }
+            }
         }
     }
 
@@ -132,30 +277,22 @@ object PluginPopupBlocker {
             for (root in views) {
                 if (root === activityDecor) continue
                 if (!isPromoView(root)) continue
-
-                Log.i(TAG, "Dismissing extension promotional popup window")
-                // First hide immediately so the user never sees it flash.
-                root.visibility = View.GONE
-                root.alpha = 0f
-
-                val dismissed = tryDismissBackingDialog(root)
-                if (!dismissed) {
-                    runCatching {
-                        activity.windowManager.removeViewImmediate(root)
-                    }.onFailure {
-                        runCatching {
-                            val removeView = wmgClass.getMethod(
-                                "removeView",
-                                View::class.java,
-                                Boolean::class.javaPrimitiveType,
-                            )
-                            removeView.invoke(wmg, root, true)
-                        }
-                    }
-                }
+                suppressWindowRoot(activity, root)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Could not inspect windows: ${t.message}")
+        }
+    }
+
+    private fun clearWindowDim(decorRoot: View) {
+        runCatching {
+            val windowField = decorRoot.javaClass.getDeclaredField("mWindow").apply {
+                isAccessible = true
+            }
+            val window = windowField.get(decorRoot) as? android.view.Window ?: return
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0f)
+            window.setWindowAnimations(0)
         }
     }
 
@@ -167,7 +304,9 @@ object PluginPopupBlocker {
             val window = windowField.get(decorRoot) ?: return false
             val callbackMethod = window.javaClass.getMethod("getCallback")
             val callback = callbackMethod.invoke(window)
-            if (callback is android.app.Dialog) {
+            if (callback is Dialog) {
+                callback.window?.setWindowAnimations(0)
+                callback.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 callback.setOnCancelListener(null)
                 callback.setOnDismissListener(null)
                 callback.dismiss()

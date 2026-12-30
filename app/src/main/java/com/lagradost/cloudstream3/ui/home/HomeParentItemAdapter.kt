@@ -99,6 +99,15 @@ open class ParentItemAdapter(
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
                 homeChildRecyclerview.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+                homeChildRecyclerview.setHasFixedSize(true)
+                homeChildRecyclerview.setItemViewCacheSize(6)
+                homeChildRecyclerview.setLinearListLayout(
+                    isHorizontal = true,
+                    nextLeft = startFocus,
+                    nextRight = endFocus,
+                )
+                (homeChildRecyclerview.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                    ?.initialPrefetchItemCount = 6
                 homeChildRecyclerview.adapter = HomeChildItemAdapter(
                     id = id + position + 100,
                     clickCallback = clickCallback,
@@ -120,15 +129,15 @@ open class ParentItemAdapter(
                 }
             }
 
-            homeChildRecyclerview.setLinearListLayout(
-                isHorizontal = true,
-                nextLeft = startFocus,
-                nextRight = endFocus,
-            )
             homeChildMoreInfo.text = info.name
 
-            homeChildRecyclerview.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
+            // Reuse a single scroll listener per horizontal RecyclerView to prevent listener leaks on vertical scroll.
+            val existingListener = homeChildRecyclerview.getTag(R.id.home_child_recyclerview)
+                as? RecyclerView.OnScrollListener
+            if (existingListener != null) {
+                homeChildRecyclerview.removeOnScrollListener(existingListener)
+            }
+            val newListener = object : RecyclerView.OnScrollListener() {
                 var expandCount = 0
                 val name = item.list.name
 
@@ -143,22 +152,15 @@ open class ParentItemAdapter(
 
                     val count = adapter.itemCount
                     val hasNext = adapter.hasNext
-                    /*println(
-                        "scolling ${recyclerView.isRecyclerScrollable()} ${
-                            recyclerView.canScrollHorizontally(
-                                1
-                            )
-                        }"
-                    )*/
-                    //!recyclerView.canScrollHorizontally(1)
                     if (!recyclerView.isRecyclerScrollable() && hasNext && expandCount != count) {
                         expandCount = count
                         expandCallback?.invoke(name)
                     }
                 }
-            })
+            }
+            homeChildRecyclerview.setTag(R.id.home_child_recyclerview, newListener)
+            homeChildRecyclerview.addOnScrollListener(newListener)
 
-            //(recyclerView.adapter as HomeChildItemAdapter).notifyDataSetChanged()
             if (isLayout(PHONE or EMULATOR)) {
                 homeChildMoreInfo.setOnClickListener {
                     moreInfoClickCallback.invoke(item)

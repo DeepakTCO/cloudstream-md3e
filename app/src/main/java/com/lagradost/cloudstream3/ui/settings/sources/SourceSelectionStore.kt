@@ -49,6 +49,13 @@ object SourceSelectionStore {
 
     private const val CURRENT_SCHEMA_VERSION = 2
 
+    data class SourcePerfStat(
+        val successCount: Int = 0,
+        val failureCount: Int = 0,
+        val avgStartMs: Long = 0L,
+        val lastUpdatedMs: Long = System.currentTimeMillis(),
+    )
+
     data class SourceEntry(
         val name: String = "",
         val hosts: List<String> = emptyList(),
@@ -59,6 +66,8 @@ object SourceSelectionStore {
     data class ExtensionSourceConfig(
         val apiName: String = "",
         val sources: List<SourceEntry> = emptyList(),
+        val manuallyOrdered: Boolean = false,
+        val autoOrderTail: Boolean = true,
     )
 
     data class SourceSelectionConfig(
@@ -66,7 +75,14 @@ object SourceSelectionStore {
         val qualityOrder: List<Int> = DEFAULT_QUALITY_ORDER,
         val extensions: Map<String, ExtensionSourceConfig> = emptyMap(),
         val bootstrappedFromDiskCache: Boolean = false,
+        val globalSourcePreference: List<String> = emptyList(),
+        val sourceStats: Map<String, SourcePerfStat> = emptyMap(),
     )
+
+    private val sourceNormRegex = Regex("[^a-z0-9]")
+
+    private fun normalizeSourceKey(name: String): String =
+        name.trim().lowercase().replace(sourceNormRegex, "")
 
     private fun configFile(context: Context): File =
         File(File(context.applicationContext.filesDir, DIR_NAME), FILE_NAME)
@@ -178,7 +194,15 @@ object SourceSelectionStore {
                     var extensions = current.extensions
                     var changed = false
                     for ((apiName, sourceName) in discovered) {
-                        val updated = mergeSourceLocked(extensions, apiName, sourceName, emptyList(), null)
+                        val updated = mergeSourceLocked(
+                            extensions = extensions,
+                            apiName = apiName,
+                            sourceName = sourceName,
+                            newHosts = emptyList(),
+                            extractorName = null,
+                            globalPref = current.globalSourcePreference,
+                            stats = current.sourceStats,
+                        )
                         if (updated !== extensions) {
                             extensions = updated
                             changed = true
@@ -229,12 +253,89 @@ object SourceSelectionStore {
         return fallback.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Lower score = ranked higher.
+     * - 0: Matches user's global cross-extension preference order (sub-ordered by that index).
+     * - 1: Proven working & fast sources (ordered by reliability then startup latency).
+     * - 2: Unseen / neutral sources (keep discovery order).
+     * - 3: Consistently failing sources (sunk to the bottom).
+     */
+    private fun sortAutoSegment(
+        entries: List<SourceEntry>,
+        globalPref: List<String>,
+        stats: Map<String, SourcePerfStat>,
+    ): List<SourceEntry> {
+        if (entries.size <= 1) return entries
+        val prefIndexByKey = HashMap<String, Int>(globalPref.size)
+        globalPref.forEachIndexed { idx, prefName ->
+            val key = normalizeSourceKey(prefName)
+            if (key.isNotBlank() && key !in prefIndexByKey) {
+                prefIndexByKey[key] = idx
+            }
+        }
+        return entries.withIndex().sortedWith(
+            compareBy<IndexedValue<SourceEntry>>(
+                { indexed ->
+                    val key = normalizeSourceKey(indexed.value.name)
+                    if (key in prefIndexByKey) 0 else {
+                        val st = stats[key]
+                        when {
+                            st != null && st.successCount > 0 -> 1
+                            st != null && st.failureCount >= 2 && st.successCount == 0 -> 3
+                            else -> 2
+                        }
+                    }
+                },
+                { indexed ->
+                    val key = normalizeSourceKey(indexed.value.name)
+                    prefIndexByKey[key] ?: Int.MAX_VALUE
+                },
+                { indexed ->
+                    val key = normalizeSourceKey(indexed.value.name)
+                    val st = stats[key]
+                    if (st != null && st.successCount > 0) {
+                        val total = (st.successCount + st.failureCount).coerceAtLeast(1)
+                        val failPenalty = ((st.failureCount.toDouble() / total) * 10_000.0).toLong()
+                        failPenalty + st.avgStartMs.coerceIn(0L, 60_000L)
+                    } else {
+                        0L
+                    }
+                },
+                { indexed -> indexed.index },
+            )
+        ).map { it.value }
+    }
+
+    private fun applyAutoOrderLocked(
+        extConfig: ExtensionSourceConfig,
+        globalPref: List<String>,
+        stats: Map<String, SourcePerfStat>,
+    ): ExtensionSourceConfig {
+        val sources = extConfig.sources
+        if (sources.size <= 1) return extConfig
+
+        val updatedSources = if (!extConfig.manuallyOrdered) {
+            // New / never manually overridden extension: apply global preference + learned speed/reliability.
+            sortAutoSegment(sources, globalPref, stats)
+        } else if (extConfig.autoOrderTail && sources.size > 3) {
+            // User locked top 3 manually; auto-rank sources after top 3 unless user overrides tail order.
+            val pinnedTop3 = sources.take(3)
+            val tail = sortAutoSegment(sources.drop(3), globalPref, stats)
+            pinnedTop3 + tail
+        } else {
+            sources
+        }
+        return if (updatedSources == sources) extConfig else extConfig.copy(sources = updatedSources)
+    }
+
     private fun mergeSourceLocked(
         extensions: Map<String, ExtensionSourceConfig>,
         apiName: String,
         sourceName: String,
         newHosts: List<String>,
         extractorName: String?,
+        globalPref: List<String>,
+        stats: Map<String, SourcePerfStat>,
     ): Map<String, ExtensionSourceConfig> {
         val extConfig = extensions[apiName] ?: ExtensionSourceConfig(apiName = apiName)
         val existingIdx = extConfig.sources.indexOfFirst { it.name.equals(sourceName, ignoreCase = true) }
@@ -246,8 +347,9 @@ object SourceSelectionStore {
                 hosts = newHosts.distinct().take(MAX_HOSTS_PER_SOURCE),
                 extractorNames = listOfNotNull(cleanExtractor).take(MAX_EXTRACTORS_PER_SOURCE),
             )
-            val updatedExt = extConfig.copy(sources = extConfig.sources + entry)
-            return extensions + (apiName to updatedExt)
+            val appended = extConfig.copy(sources = extConfig.sources + entry)
+            val ordered = applyAutoOrderLocked(appended, globalPref, stats)
+            return extensions + (apiName to ordered)
         }
 
         val existing = extConfig.sources[existingIdx]
@@ -270,8 +372,8 @@ object SourceSelectionStore {
 
     /**
      * Permanently records a captured source (plus optional extractor name/input-URL host hint
-     * for deliberate top-3 targeting on future loads). Never changes existing user ordering and
-     * never records playback CDN/referer hosts.
+     * for deliberate top-3 targeting on future loads). Automatically applies cross-extension
+     * preference ordering and learned playback-speed ranking without overriding manual choices.
      */
     fun recordSource(
         context: Context?,
@@ -307,11 +409,13 @@ object SourceSelectionStore {
         val snapshotToSave = synchronized(lock) {
             val current = _configFlow.value
             val updatedExtensions = mergeSourceLocked(
-                current.extensions,
-                cleanApi,
-                sourceName,
-                hosts,
-                cleanExtractor,
+                extensions = current.extensions,
+                apiName = cleanApi,
+                sourceName = sourceName,
+                newHosts = hosts,
+                extractorName = cleanExtractor,
+                globalPref = current.globalSourcePreference,
+                stats = current.sourceStats,
             )
             if (updatedExtensions === current.extensions) {
                 null
@@ -325,6 +429,81 @@ object SourceSelectionStore {
         if (snapshotToSave != null) {
             persistAsync(ctx, snapshotToSave)
         }
+    }
+
+    /** Records that [link] started playing in [elapsedMs] ms and re-ranks eligible tails. */
+    fun recordPlaybackSuccess(
+        context: Context?,
+        apiName: String?,
+        link: ExtractorLink?,
+        elapsedMs: Long,
+    ) {
+        val ctx = resolveContext(context) ?: return
+        val sourceName = cleanSourceName(link?.source, link?.name) ?: return
+        val key = normalizeSourceKey(sourceName)
+        if (key.isBlank()) return
+        ensureLoaded(ctx)
+
+        val clampedMs = elapsedMs.coerceIn(1L, 60_000L)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val prev = current.sourceStats[key] ?: SourcePerfStat()
+            val newSuccess = (prev.successCount + 1).coerceAtMost(1_000)
+            val newAvg = if (prev.successCount == 0) {
+                clampedMs
+            } else {
+                ((prev.avgStartMs * 3L) + clampedMs) / 4L
+            }
+            val updatedStats = current.sourceStats + (key to prev.copy(
+                successCount = newSuccess,
+                avgStartMs = newAvg,
+                lastUpdatedMs = System.currentTimeMillis(),
+            ))
+            val updatedExtensions = current.extensions.mapValues { (_, ext) ->
+                applyAutoOrderLocked(ext, current.globalSourcePreference, updatedStats)
+            }
+            current.copy(
+                sourceStats = updatedStats,
+                extensions = updatedExtensions,
+            ).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    /** Records a playback failure for [link] and sinks consistently failing sources after top 3. */
+    fun recordPlaybackFailure(
+        context: Context?,
+        apiName: String?,
+        link: ExtractorLink?,
+    ) {
+        val ctx = resolveContext(context) ?: return
+        val sourceName = cleanSourceName(link?.source, link?.name) ?: return
+        val key = normalizeSourceKey(sourceName)
+        if (key.isBlank()) return
+        ensureLoaded(ctx)
+
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val prev = current.sourceStats[key] ?: SourcePerfStat()
+            val updatedStats = current.sourceStats + (key to prev.copy(
+                failureCount = (prev.failureCount + 1).coerceAtMost(1_000),
+                lastUpdatedMs = System.currentTimeMillis(),
+            ))
+            val updatedExtensions = current.extensions.mapValues { (_, ext) ->
+                applyAutoOrderLocked(ext, current.globalSourcePreference, updatedStats)
+            }
+            current.copy(
+                sourceStats = updatedStats,
+                extensions = updatedExtensions,
+            ).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
     }
 
     fun setQualityOrder(context: Context, newOrder: List<Int>) {
@@ -351,6 +530,31 @@ object SourceSelectionStore {
         setQualityOrder(ctx, current)
     }
 
+    /**
+     * Merges a manually ordered extension's source list into the global cross-extension preference
+     * order so newly discovered extensions automatically adopt the user's preferred ordering.
+     */
+    private fun mergeGlobalPreference(
+        existing: List<String>,
+        reordered: List<SourceEntry>,
+    ): List<String> {
+        val result = mutableListOf<String>()
+        val seenKeys = mutableSetOf<String>()
+        for (entry in reordered) {
+            val key = normalizeSourceKey(entry.name)
+            if (key.isNotBlank() && seenKeys.add(key)) {
+                result.add(entry.name)
+            }
+        }
+        for (prevName in existing) {
+            val key = normalizeSourceKey(prevName)
+            if (key.isNotBlank() && seenKeys.add(key)) {
+                result.add(prevName)
+            }
+        }
+        return result.take(128)
+    }
+
     fun setExtensionSourcesOrder(context: Context, apiName: String, orderedNames: List<String>) {
         val cleanApi = apiName.trim()
         if (cleanApi.isBlank()) return
@@ -375,9 +579,32 @@ object SourceSelectionStore {
                     reordered.add(entry)
                 }
             }
-            if (reordered == ext.sources) return
-            val updated = current.extensions + (cleanApi to ext.copy(sources = reordered))
-            current.copy(extensions = updated).also {
+            if (reordered == ext.sources && ext.manuallyOrdered) return
+
+            // Detect whether the user explicitly changed anything after the top 3.
+            val oldTail = ext.sources.drop(3).map { it.name.lowercase() }
+            val newTail = reordered.drop(3).map { it.name.lowercase() }
+            val tailChanged = oldTail != newTail && ext.sources.size > 3
+            val keepAutoTail = if (tailChanged) false else ext.autoOrderTail
+
+            val updatedGlobalPref = mergeGlobalPreference(current.globalSourcePreference, reordered)
+            val updatedExt = ext.copy(
+                sources = reordered,
+                manuallyOrdered = true,
+                autoOrderTail = keepAutoTail,
+            )
+            // Immediately propagate the new global preference to other extensions that haven't been manually ordered.
+            val updatedExtensions = current.extensions.mapValues { (name, otherExt) ->
+                if (name == cleanApi) {
+                    updatedExt
+                } else {
+                    applyAutoOrderLocked(otherExt, updatedGlobalPref, current.sourceStats)
+                }
+            }
+            current.copy(
+                extensions = updatedExtensions,
+                globalSourcePreference = updatedGlobalPref,
+            ).also {
                 _configFlow.value = it
                 configVersion++
             }

@@ -25,6 +25,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
 /** An [AlertDialog] presented as a card sliding up from the bottom. TV keeps centred dialogs. */
@@ -290,6 +291,30 @@ fun BottomSheetDialog.expandTall(fraction: Float = 0.9f) {
     val metrics = context.resources.displayMetrics
     sheet.layoutParams = sheet.layoutParams.apply { height = (metrics.heightPixels * fraction).toInt() }
     behavior.maxWidth = metrics.widthPixels
+    behavior.skipCollapsed = true
+    behavior.isHideable = true
+    behavior.isDraggable = true
+    behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    prepareScrollableSheets(sheet)
+}
+
+/**
+ * Lets the sheet wrap its content dynamically as items grow, capping its height at the top of
+ * the screen (below the status bar) where its internal ListView smoothly becomes scrollable.
+ */
+fun BottomSheetDialog.expandDynamic(topMarginDp: Int = 12) {
+    val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+    applySheetNavigationBarInsets()
+    val metrics = context.resources.displayMetrics
+    val statusBar = androidx.core.view.ViewCompat.getRootWindowInsets(sheet)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top
+        ?: context.getStatusBarHeight()
+    val maxHeight = (metrics.heightPixels - statusBar - topMarginDp.toPx).coerceAtLeast(320.toPx)
+    sheet.layoutParams = sheet.layoutParams.apply {
+        height = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+    behavior.maxWidth = metrics.widthPixels
+    behavior.maxHeight = maxHeight
     behavior.skipCollapsed = true
     behavior.isHideable = true
     behavior.isDraggable = true

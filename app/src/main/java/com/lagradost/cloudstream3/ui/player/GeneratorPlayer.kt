@@ -264,6 +264,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         updatePlayerInfo()
     }
 
+    private var playbackAttemptStartMs: Long = 0L
+    private var recordedAttemptForLink: VideoLink? = null
+
     override fun playerStatusChanged() {
         super.playerStatusChanged()
         context?.let { ctx ->
@@ -274,6 +277,21 @@ class GeneratorPlayer : FullScreenPlayer() {
                     getPlayerVideoTitle(),
                     playing,
                 )
+            }
+            if (playing && playbackAttemptStartMs > 0L) {
+                val activeLink = currentSelectedLink
+                if (activeLink != null && activeLink !== recordedAttemptForLink) {
+                    recordedAttemptForLink = activeLink
+                    val elapsedMs = (System.currentTimeMillis() - playbackAttemptStartMs).coerceAtLeast(1L)
+                    playbackAttemptStartMs = 0L
+                    val apiName = viewModel.currentApiName()
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.recordPlaybackSuccess(
+                        ctx,
+                        apiName,
+                        activeLink.first,
+                        elapsedMs,
+                    )
+                }
             }
         }
         if (player.getIsPlaying()) {
@@ -1653,7 +1671,15 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun playerError(exception: Throwable) {
         currentSelectedLink?.let { link ->
             viewModel.modifyState { this.addError(link) }
+            context?.let { ctx ->
+                com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.recordPlaybackFailure(
+                    ctx,
+                    viewModel.currentApiName(),
+                    link.first,
+                )
+            }
         }
+        playbackAttemptStartMs = 0L
 
         val currentUrl =
             currentSelectedLink?.let { it.first?.url ?: it.second?.uri?.toString() } ?: "unknown"

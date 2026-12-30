@@ -951,6 +951,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             ensureSystemBarsVisibleForDestination()
+            com.lagradost.cloudstream3.utils.PluginPopupBlocker.attach(this)
         } else {
             com.lagradost.cloudstream3.utils.PluginPopupBlocker.onWindowFocusLost(this)
         }
@@ -1712,8 +1713,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         afterPluginsLoadedEvent.invoke(false)
                     }
 
-                    //Automatically download not existing plugins, using mode specified.
-                    /*val autoDownloadPlugin = AutoDownloadMode.getEnum(
+                    // Automatically download not existing plugins, using mode specified.
+                    val autoDownloadPlugin = AutoDownloadMode.getEnum(
                         settingsManager.getInt(
                             getString(R.string.auto_download_plugins_key),
                             0
@@ -1724,7 +1725,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             this@MainActivity,
                             autoDownloadPlugin
                         )
-                    }*/
+                    }
                 }
 
                 ioSafe {
@@ -2416,9 +2417,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             migrateResumeWatching()
             com.lagradost.cloudstream3.ui.player.CS3IPlayer.pruneExpiredCache(this@MainActivity)
         }
-        window.decorView.post {
-            com.lagradost.cloudstream3.utils.PluginPopupBlocker.attach(this@MainActivity)
-        }
+        com.lagradost.cloudstream3.utils.PluginPopupBlocker.attach(this@MainActivity)
 
         main {
             val channelId =

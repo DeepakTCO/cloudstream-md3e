@@ -614,7 +614,7 @@ class PlayerView @JvmOverloads constructor(
                             .scaleX(1f)
                             .scaleY(1f)
                             .setDuration(220L)
-                            .setInterpolator(android.view.animation.OvershootInterpolator(1.8f))
+                            .setInterpolator(android.view.animation.DecelerateInterpolator())
                             .start()
                     }
                 }

@@ -75,13 +75,16 @@ object NavigationMotion {
             .build()
     }
 
-    /** Match NavigationUI's top-level tab behaviour: one copy per tab and saved tab state. */
+    /** Match NavigationUI's top-level tab behaviour and CloudStream's standard page transition. */
     fun topLevelOptions(context: Context, navController: NavController): NavOptions {
-        val options = NavOptions.Builder()
+        return NavOptions.Builder()
             .setLaunchSingleTop(true)
             .setRestoreState(true)
             .setPopUpTo(navController.graph.findStartDestination().id, false, true)
+            .setEnterAnim(R.anim.enter_anim)
+            .setExitAnim(R.anim.exit_anim)
+            .setPopEnterAnim(R.anim.pop_enter)
+            .setPopExitAnim(R.anim.pop_exit)
             .build()
-        return withAnimations(context, options)
     }
 }

@@ -103,6 +103,8 @@ object MiniPlayer {
     private var loadingObserver: Observer<VideoLive<Resource<Unit>>>? = null
     private val failedLinks = mutableSetOf<VideoLink>()
     private var currentLink: VideoLink? = null
+    private var playbackAttemptStartMs: Long = 0L
+    private var recordedAttemptForLink: VideoLink? = null
 
     val isActive: Boolean get() = card != null
 
@@ -296,6 +298,8 @@ object MiniPlayer {
         // Open background extraction gate immediately now that top link is starting.
         model.releasePriorityGate()
         currentLink = link
+        playbackAttemptStartMs = System.currentTimeMillis()
+        recordedAttemptForLink = null
         link.first?.let { extractor ->
             extractor.extractorData?.let { data ->
                 ioSafe { getApiFromNameNull(extractor.source)?.extractorVerifierJob(data) }
@@ -364,6 +368,8 @@ object MiniPlayer {
 
         activity = null
         currentLink = null
+        playbackAttemptStartMs = 0L
+        recordedAttemptForLink = null
         player = null
         session = null
         card = null
@@ -418,6 +424,17 @@ object MiniPlayer {
         when (event) {
             is StatusEvent -> handler.post {
                 buffering = event.isPlaying == CSPlayerLoading.IsBuffering
+                if (event.isPlaying == CSPlayerLoading.IsPlaying && playbackAttemptStartMs > 0L) {
+                    val activeLink = currentLink
+                    val ctx = activity
+                    if (activeLink != null && ctx != null && activeLink !== recordedAttemptForLink) {
+                        recordedAttemptForLink = activeLink
+                        val elapsedMs = (System.currentTimeMillis() - playbackAttemptStartMs).coerceAtLeast(1L)
+                        playbackAttemptStartMs = 0L
+                        val apiName = (session?.meta as? ResultEpisode)?.apiName
+                        SourceSelectionStore.recordPlaybackSuccess(ctx, apiName, activeLink.first, elapsedMs)
+                    }
+                }
                 refresh()
             }
             is PlayerAttachedEvent -> handler.post {
@@ -430,6 +447,12 @@ object MiniPlayer {
             is ErrorEvent -> handler.post {
                 logError(event.error)
                 val failed = currentLink
+                val ctx = activity
+                if (failed != null && ctx != null) {
+                    val apiName = (session?.meta as? ResultEpisode)?.apiName
+                    SourceSelectionStore.recordPlaybackFailure(ctx, apiName, failed.first)
+                }
+                playbackAttemptStartMs = 0L
                 if (loader != null && failed != null) {
                     // Try the next link, as the full screen player would.
                     failedLinks.add(failed)

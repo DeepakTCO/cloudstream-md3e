@@ -262,7 +262,7 @@ object SearchResultBuilder {
                     bar?.progress = (pos.position / 1000).toInt()
                     bar?.visibility = View.VISIBLE
                 }
-                playImg?.visibility = View.VISIBLE
+                playImg?.visibility = View.GONE
                 if (card.type?.isMovieType() == false && showEpisodeText) {
                     episodeText?.context?.getShortSeasonText(card.episode, card.season)?.let {text->
                         episodeText.text = text

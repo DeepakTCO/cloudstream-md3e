@@ -90,6 +90,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import com.lagradost.cloudstream3.utils.expandDynamic
 
 private const val TAG = "HomeFragment"
 
@@ -413,7 +414,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             builder.setContentView(binding.root)
             builder.show()
-            builder.expandTall(0.68f)
+            builder.expandDynamic()
             builder.let { dialog ->
                 val isMultiLang = getApiProviderLangSettings().let { set ->
                     set.size > 1 || set.contains(AllLanguagesName)
@@ -453,6 +454,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             .inflate(R.layout.sort_bottom_single_provider_choice, parent, false)
                         val titleText = view.findViewById<TextView>(R.id.text1)
                         val pinIcon = view.findViewById<ImageView>(R.id.pinicon)
+                        val checkIcon = view.findViewById<ImageView>(R.id.check_icon)
                         val settingsIcon = view.findViewById<ImageView>(R.id.action_settings)
 
                         val name = getItem(position)
@@ -460,7 +462,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val providerApi = currentValidApis[position]
                         val isPinned =
                             pinnedphashset.contains(providerApi.name)
+                        val isSelected = providerApi.name == currentApiName
+
                         pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
+                        checkIcon?.visibility = if (isSelected) View.VISIBLE else View.GONE
 
                         val pluginInstance = providerApi.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
                         val isDownloadedPluginWithSettings = pluginInstance?.openSettings != null && !isLayout(TV)
@@ -475,6 +480,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                     logError(e)
                                 }
                             }
+                        } else {
+                            settingsIcon.setOnClickListener(null)
                         }
 
                         return view

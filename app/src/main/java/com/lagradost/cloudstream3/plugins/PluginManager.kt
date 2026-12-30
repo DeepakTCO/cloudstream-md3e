@@ -406,9 +406,11 @@ object PluginManager {
 
             //Omit lang not selected on language setting
             if (mode == AutoDownloadMode.FilterByLang) {
-                val lang = sitePlugin.language ?: return@mapNotNull null
+                val lang = sitePlugin.language?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 //If set to 'universal', don't skip any language
-                if (!providerLang.contains(AllLanguagesName) && !providerLang.contains(lang)) {
+                val langMatches = providerLang.contains(AllLanguagesName) ||
+                    providerLang.any { it.equals(lang, ignoreCase = true) }
+                if (!langMatches) {
                     return@mapNotNull null
                 }
                 //Log.i(TAG, "sitePlugin lang => $lang")
@@ -434,19 +436,23 @@ object PluginManager {
                 pluginData.onlineData.repositoryData.url,
                 !pluginData.isDisabled
             ).let { success ->
-                if (success)
-                    newDownloadPlugins.add(pluginData.onlineData.plugin.name)
+                if (success) {
+                    synchronized(newDownloadPlugins) {
+                        newDownloadPlugins.add(pluginData.onlineData.plugin.name)
+                    }
+                }
             }
         }
 
-        main {
-            val uitext = txt(R.string.plugins_downloaded, newDownloadPlugins.size)
-            createNotification(activity, uitext, newDownloadPlugins)
+        if (newDownloadPlugins.isNotEmpty()) {
+            afterPluginsLoadedEvent.invoke(true)
+            main {
+                val uitext = txt(R.string.plugins_downloaded, newDownloadPlugins.size)
+                createNotification(activity, uitext, newDownloadPlugins)
+            }
+        } else {
+            afterPluginsLoadedEvent.invoke(false)
         }
-
-        // ioSafe {
-        afterPluginsLoadedEvent.invoke(false)
-        // }
 
         Log.i(TAG, "Plugin download done!")
     }

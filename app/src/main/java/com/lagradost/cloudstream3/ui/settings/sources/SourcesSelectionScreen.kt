@@ -1,6 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.sources
 
-import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -123,13 +123,8 @@ object SourcesSelectionScreen : Screen {
             }
         }
 
-        PredictiveBackHandler(enabled = selectedApiName != null) { progress ->
-            try {
-                progress.collect { }
-                selectedApiName = null
-            } catch (_: CancellationException) {
-                // Gesture cancelled; remain on the extension source list.
-            }
+        BackHandler(enabled = selectedApiName != null) {
+            selectedApiName = null
         }
 
         val qualitySummary = remember(config.qualityOrder) {

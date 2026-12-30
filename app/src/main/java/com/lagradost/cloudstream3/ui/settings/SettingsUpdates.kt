@@ -253,15 +253,22 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
         }
 
         getPref(R.string.auto_download_plugins_key)?.setOnPreferenceClickListener {
-            val prefNames = resources.getStringArray(R.array.auto_download_plugin)
-            val prefValues =
-                enumValues<AutoDownloadMode>().sortedBy { x -> x.value }.map { x -> x.value }
+            val prefNames = listOf(
+                getString(R.string.none),
+                getString(R.string.all),
+                getString(R.string.subtitles_filter_lang),
+            )
+            val prefValues = listOf(
+                AutoDownloadMode.Disable.value,
+                AutoDownloadMode.All.value,
+                AutoDownloadMode.FilterByLang.value,
+            )
 
             val current = settingsManager.getInt(getString(R.string.auto_download_plugins_key), 0)
 
             activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current),
+                prefNames,
+                prefValues.indexOf(current).coerceAtLeast(0),
                 getString(R.string.automatic_plugin_download_mode_title),
                 true,
                 {}

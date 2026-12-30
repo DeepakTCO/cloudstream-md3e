@@ -33,9 +33,10 @@
             android:id="@+id/background_card"
             android:layout_width="114dp"
             android:layout_height="180dp"
-            android:elevation="10dp"
+            android:elevation="0dp"
             app:cardBackgroundColor="?attr/primaryGrayBackground"
-            app:cardCornerRadius="@dimen/poster_corner_radius">
+            app:cardCornerRadius="@dimen/poster_corner_radius"
+            app:cardElevation="0dp">
 
             <ImageView
                 android:id="@+id/imageView"
@@ -47,23 +48,27 @@
                 android:scaleType="centerCrop"
                 tools:src="@drawable/example_poster" />
 
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/search_item_download_play"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
-            <FrameLayout
-                android:id="@+id/watch_progress_container"
-                android:layout_width="wrap_content"
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/watchProgress"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center">
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/search_item_download_play"
-                    style="@style/HomePlayUnderlayProgress"
-                    />
-                <com.google.android.material.progressindicator.CircularProgressIndicator
-                    android:id="@+id/watchProgress"
-                    style="@style/HomeCircularProgress"
-                    tools:progress="50" />
-
-            </FrameLayout>
+                android:layout_gravity="bottom"
+                android:indeterminate="false"
+                android:visibility="gone"
+                app:indicatorColor="?attr/colorPrimary"
+                app:indicatorTrackGapSize="0dp"
+                app:trackColor="#4D000000"
+                app:trackCornerRadius="0dp"
+                app:trackStopIndicatorSize="0dp"
+                app:trackThickness="3dp"
+                tools:progress="55"
+                tools:visibility="visible" />
 <!--            <FrameLayout-->
 <!--                android:id="@+id/small_watch_progress_container"-->
 <!--                android:layout_width="wrap_content"-->
