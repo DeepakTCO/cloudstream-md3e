@@ -157,7 +157,8 @@
         -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|layoutDirection|locale"
             android:exported="false"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
@@ -165,6 +166,7 @@
 
         <activity
             android:name=".ui.account.AccountSelectActivity2"
+            android:alwaysRetainTaskState="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true">
             <intent-filter android:exported="true">

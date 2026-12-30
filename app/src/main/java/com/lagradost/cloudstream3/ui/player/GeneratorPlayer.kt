@@ -219,6 +219,12 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         currentSelectedSubtitles = subtitle
+        if (::viewModel.isInitialized) {
+            viewModel.activeSelectedSubtitle = subtitle
+            if (userInitiated) {
+                persistSession()
+            }
+        }
         //Log.i(TAG, "setSubtitles = $subtitle")
         return player.setPreferredSubtitles(subtitle)
     }
@@ -509,7 +515,15 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
+    private var pendingExpiredReloadPositionMs: Long? = null
+    private var attemptedExpiredLinkRefresh: Boolean = false
+
+    private fun loadLink(
+        link: VideoLink?,
+        sameEpisode: Boolean,
+        explicitStartPosition: Long? = null,
+        explicitAutoPlay: Boolean? = null,
+    ) {
         if (link == null) return
         isPlayerActive.set(true)
         // manage UI
@@ -528,6 +542,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
+        if (::viewModel.isInitialized) {
+            viewModel.activeSelectedLink = link
+        }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
@@ -539,20 +556,27 @@ class GeneratorPlayer : FullScreenPlayer() {
         context?.let { ctx ->
             val (url, uri) = link
             val subtitles = viewModel.state.subtitles
+            val startPos = explicitStartPosition ?: if (sameEpisode) null else {
+                val pendingPos = pendingExpiredReloadPositionMs
+                if (pendingPos != null && pendingPos > 0L) {
+                    pendingExpiredReloadPositionMs = null
+                    pendingPos
+                } else if (isNextEpisode) 0L else getPos()
+            }
             player.loadPlayer(
                 ctx,
                 sameEpisode,
                 url,
                 uri,
-                startPosition = if (sameEpisode) null else {
-                    if (isNextEpisode) 0L else getPos()
-                },
+                startPosition = startPos,
                 subtitles,
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(
                     subtitles, settings = true, downloads = true
                 ),
-                preview = true
+                preview = true,
+                autoPlay = explicitAutoPlay,
             )
+            persistSession(sync = false)
         }
 
         if (!sameEpisode) {
@@ -1602,6 +1626,19 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
 
         if (!hasNextMirror()) {
+            if (::viewModel.isInitialized &&
+                viewModel.restoredFromDiskCache &&
+                !attemptedExpiredLinkRefresh &&
+                viewModel.generator is RepoLinkGenerator
+            ) {
+                attemptedExpiredLinkRefresh = true
+                pendingExpiredReloadPositionMs =
+                    (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                        ?: viewModel.savedPositionMs.takeIf { it > 0L }
+                viewModel.forceClearCache = true
+                viewModel.loadLinks()
+                return
+            }
             viewModel.forceClearCache = true
         }
         super.playerError(exception)
@@ -1735,7 +1772,73 @@ class GeneratorPlayer : FullScreenPlayer() {
         loadLink(nextLink.link, true)
     }
 
+    private fun persistSession(sync: Boolean = false) {
+        val ctx = context?.applicationContext ?: return
+        if (!::viewModel.isInitialized) return
+        val sessionUuid = viewModel.sessionUuid ?: arguments?.getString("uuid") ?: return
+        val selected = currentSelectedLink ?: viewModel.activeSelectedLink ?: return
+        val cachedSelected = PlayerSessionCache.CachedVideoLink.from(selected) ?: return
+
+        val currentPos = player.getPosition()?.takeIf { it > 0L }
+            ?: lastRecordedPosition.takeIf { it > 0L }
+            ?: viewModel.savedPositionMs
+        val currentDuration = player.getDuration()?.takeIf { it > 0L } ?: 0L
+        viewModel.savedPositionMs = currentPos
+        viewModel.savedWasPlaying = player.getIsPlaying()
+        viewModel.activeSelectedLink = selected
+        viewModel.activeSelectedSubtitle = currentSelectedSubtitles
+
+        val episodes = viewModel.generator?.videos
+            ?.filterIsInstance<ResultEpisode>()
+            .orEmpty()
+        val cachedLinks = viewModel.state.links.mapNotNull(PlayerSessionCache.CachedVideoLink::from)
+        val snapshot = PlayerSessionCache.PlayerSessionSnapshot(
+            uuid = sessionUuid,
+            episodeIndex = viewModel.episodeIndex,
+            positionMs = currentPos,
+            durationMs = currentDuration,
+            selectedLink = cachedSelected,
+            selectedSubtitle = currentSelectedSubtitles,
+            links = cachedLinks.ifEmpty { listOf(cachedSelected) },
+            subtitles = viewModel.state.subtitles.toList(),
+            episodes = episodes,
+            fallbackId = viewModel.generator?.getId(viewModel.episodeIndex),
+        )
+        PlayerSessionCache.save(ctx, snapshot, sync = sync)
+    }
+
+    private fun clearSessionCache() {
+        val sessionUuid = if (::viewModel.isInitialized) {
+            viewModel.sessionUuid ?: arguments?.getString("uuid")
+        } else {
+            arguments?.getString("uuid")
+        }
+        if (sessionUuid != null) {
+            generators.remove(sessionUuid)
+        }
+        context?.applicationContext?.let { ctx ->
+            PlayerSessionCache.clear(ctx, onlyUuid = sessionUuid)
+        }
+    }
+
+    override fun onUserExitPlayer() {
+        clearSessionCache()
+    }
+
+    override fun onPause() {
+        persistSession(sync = false)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        persistSession(sync = false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        if (isRemoving) {
+            clearSessionCache()
+        }
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
         super.onDestroy()
@@ -2408,13 +2511,32 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     fun exitPlayer() {
+        clearSessionCache()
         playerHostView?.exitFullscreen()
         player.release()
         activity?.popCurrentPage()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putInt("index", viewModel.episodeIndex)
+        val currentUuid = if (::viewModel.isInitialized) {
+            viewModel.sessionUuid ?: arguments?.getString("uuid")
+        } else {
+            arguments?.getString("uuid")
+        }
+        if (currentUuid != null) {
+            outState.putString("uuid", currentUuid)
+        }
+        if (::viewModel.isInitialized) {
+            outState.putInt("index", viewModel.episodeIndex)
+            val pos = player.getPosition()?.takeIf { it > 0L }
+                ?: lastRecordedPosition.takeIf { it > 0L }
+                ?: viewModel.savedPositionMs
+            if (pos > 0L) {
+                outState.putLong("saved_position", pos)
+            }
+            outState.putBoolean("was_playing", player.getIsPlaying())
+        }
+        persistSession(sync = true)
         super.onSaveInstanceState(outState)
     }
 
@@ -2423,8 +2545,40 @@ class GeneratorPlayer : FullScreenPlayer() {
         sync = ViewModelProvider(this)[SyncViewModel::class.java]
 
         val uuid = savedInstanceState?.getString("uuid") ?: arguments?.getString("uuid")
-        val index = savedInstanceState?.getInt("index") ?: arguments?.getInt("index")
-        val generator = generators[uuid]
+        val argIndex = if (savedInstanceState?.containsKey("index") == true) {
+            savedInstanceState.getInt("index")
+        } else {
+            arguments?.getInt("index")
+        }
+        val savedPos = savedInstanceState?.getLong("saved_position", 0L) ?: 0L
+        val savedWasPlaying = savedInstanceState?.getBoolean("was_playing", false) ?: false
+
+        var generator = uuid?.let { generators[it] } ?: viewModel.generator
+        var index = argIndex
+        var restoredSnapshot: PlayerSessionCache.PlayerSessionSnapshot? = null
+        var restoredLinks: Set<VideoLink> = emptySet()
+        var restoredSubtitles: Set<SubtitleData> = emptySet()
+        var restoredSelectedLink: VideoLink? = null
+
+        if (generator == null && uuid != null) {
+            context?.let { ctx ->
+                val snapshot = PlayerSessionCache.load(ctx, expectedUuid = uuid)
+                if (snapshot != null) {
+                    restoredSnapshot = snapshot
+                    restoredLinks = snapshot.links.map { it.toVideoLink() }.toSet()
+                    restoredSubtitles = snapshot.subtitles.toSet()
+                    restoredSelectedLink = snapshot.selectedLink?.toVideoLink()
+                    val rebuilt = PlayerSessionCache.buildRestoredGenerator(
+                        snapshot = snapshot,
+                        links = restoredLinks,
+                        subtitles = restoredSubtitles,
+                    )
+                    generators[uuid] = rebuilt
+                    generator = rebuilt
+                    index = snapshot.episodeIndex
+                }
+            }
+        }
 
         unwrapBundle(savedInstanceState)
         unwrapBundle(arguments)
@@ -2432,11 +2586,33 @@ class GeneratorPlayer : FullScreenPlayer() {
         super.onBindingCreated(binding, savedInstanceState)
 
         // Avoid showing no links found
-        if (generator == null || index == null) {
+        val activeGenerator = generator
+        val activeIndex = index
+        if (activeGenerator == null || activeIndex == null) {
             exitPlayer()
             return
         }
-        viewModel.attachGenerator(generator, index)
+        viewModel.sessionUuid = uuid
+
+        val snapshotToRestore = restoredSnapshot
+        if (snapshotToRestore != null) {
+            viewModel.restoreCachedState(
+                newGenerator = activeGenerator,
+                index = activeIndex,
+                cachedLinks = restoredLinks,
+                cachedSubtitles = restoredSubtitles,
+            )
+            val resumePos = snapshotToRestore.positionMs.takeIf { it > 0L } ?: savedPos
+            viewModel.savedPositionMs = resumePos
+            viewModel.savedWasPlaying = false
+            viewModel.activeSelectedLink = restoredSelectedLink
+            viewModel.activeSelectedSubtitle = snapshotToRestore.selectedSubtitle
+            currentSelectedLink = restoredSelectedLink
+            currentSelectedSubtitles = snapshotToRestore.selectedSubtitle
+            lastRecordedPosition = resumePos
+        } else {
+            viewModel.attachGenerator(activeGenerator, activeIndex)
+        }
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -2475,12 +2651,24 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         preferredAutoSelectSubtitles = getAutoSelectLanguageTagIETF()
 
-        val selectedLink = currentSelectedLink
+        val selectedLink = currentSelectedLink ?: viewModel.activeSelectedLink
         if (selectedLink == null) {
             viewModel.loadLinks()
         } else {
-            // Recreated view, so we need to recreate the
-            loadLink(selectedLink, true)
+            // Restored from ViewModel or PlayerSessionCache: resume right on the cached
+            // frame and link without re-fetching links or unexpectedly auto-playing audio.
+            val resumePos = (viewModel.savedPositionMs.takeIf { it > 0L } ?: savedPos)
+                .takeIf { it > 0L }
+            val autoPlay = if (snapshotToRestore != null) false else {
+                if (savedInstanceState != null) savedWasPlaying else null
+            }
+            loadLink(
+                link = selectedLink,
+                sameEpisode = true,
+                explicitStartPosition = resumePos,
+                explicitAutoPlay = autoPlay,
+            )
+            showPlayerMetadata()
         }
 
         com.lagradost.cloudstream3.utils.BounceAnimations.run {

@@ -180,6 +180,24 @@ class PlayerGeneratorViewModel : ViewModel() {
     @Volatile
     var episodeIndex: Int = 0
 
+    @Volatile
+    var sessionUuid: String? = null
+
+    @Volatile
+    var activeSelectedLink: VideoLink? = null
+
+    @Volatile
+    var activeSelectedSubtitle: SubtitleData? = null
+
+    @Volatile
+    var savedPositionMs: Long = 0L
+
+    @Volatile
+    var savedWasPlaying: Boolean = false
+
+    @Volatile
+    var restoredFromDiskCache: Boolean = false
+
     /**
      * The state of the video player, only modify it by modifyState to make sure observe is called,
      * and avoid concurrency issues.
@@ -322,6 +340,41 @@ class PlayerGeneratorViewModel : ViewModel() {
         Log.i(TAG, "attachGenerator with generator=$newGenerator and index=$index")
         generator = newGenerator
         episodeIndex = index
+    }
+
+    /**
+     * Restores cached links/subtitles/metadata from [PlayerSessionCache] without emitting
+     * [Resource.Loading], which would otherwise release the player and reset UI state.
+     */
+    @Synchronized
+    fun restoreCachedState(
+        newGenerator: VideoGenerator<*>,
+        index: Int,
+        cachedLinks: Set<VideoLink>,
+        cachedSubtitles: Set<SubtitleData>,
+    ) {
+        generator = newGenerator
+        episodeIndex = index
+        restoredFromDiskCache = true
+        val newInstance = state.instance + 1
+        state = VideoState(
+            subtitles = cachedSubtitles.toPersistentSet(),
+            links = cachedLinks.toPersistentSet(),
+            loading = Resource.Success(Unit),
+            generatorState = GeneratorState(
+                meta = newGenerator.videos.getOrNull(index),
+                nextMeta = newGenerator.videos.getOrNull(index + 1),
+                id = newGenerator.getId(index),
+                response = (newGenerator as? RepoLinkGenerator)?.page,
+                index = index,
+                allMeta = newGenerator.videos,
+            ),
+            instance = newInstance,
+        )
+        _currentSubtitles.postValue(VideoLive(state.subtitles, newInstance))
+        _currentStamps.postValue(VideoLive(state.stamps, newInstance))
+        _currentLinks.postValue(VideoLive(state.links, newInstance))
+        _loadingLinks.postValue(VideoLive(state.loading, newInstance))
     }
 
     /**

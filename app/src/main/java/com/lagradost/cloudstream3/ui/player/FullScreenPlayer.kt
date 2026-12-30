@@ -267,6 +267,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         return false
     }
 
+    protected open fun onUserExitPlayer() {}
+
     override fun exitedPipMode() {
         animateLayoutChanges()
     }
@@ -527,6 +529,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                         // netflix capture back and hide ~monke
                         onClickChange()
                     } else {
+                        onUserExitPlayer()
                         activity?.popCurrentPage("FullScreenPlayer")
                     }
                 }
@@ -1645,6 +1648,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerGoBack.setOnClickListener {
                 onPlayerInteraction()
+                onUserExitPlayer()
                 activity?.popCurrentPage("FullScreenPlayer")
             }
 

@@ -234,6 +234,18 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 window.isStatusBarContrastEnforced = false
             }
         }
+        // Cache the view's original padding BEFORE applying synchronous insets so that
+        // fixSystemBarsPadding()'s OnApplyWindowInsetsListener doesn't treat the
+        // pre-applied status-bar padding as base padding and double it.
+        val base = (view.getTag(R.id.edge_to_edge_base_padding) as? IntArray)
+            ?: intArrayOf(
+                view.paddingLeft,
+                view.paddingTop,
+                view.paddingRight,
+                view.paddingBottom,
+            ).also {
+                view.setTag(R.id.edge_to_edge_base_padding, it)
+            }
         fixSystemBarsPadding(view, padTop = true)
         activity?.window?.decorView?.let { decor ->
             androidx.core.view.ViewCompat.getRootWindowInsets(decor)
@@ -243,9 +255,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 )
                 ?.let { insets ->
                     view.setPadding(
-                        insets.left,
-                        insets.top,
-                        insets.right,
+                        base[0] + insets.left,
+                        base[1] + insets.top,
+                        base[2] + insets.right,
                         view.paddingBottom,
                     )
                 }
