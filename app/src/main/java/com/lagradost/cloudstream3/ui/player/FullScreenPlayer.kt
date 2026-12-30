@@ -680,7 +680,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             dialog.setOnDismissListener {
                 selectSubtitlesDialog = null
-                activity?.hideSystemUI()
+                if (isResumed && !isRemoving) {
+                    activity?.hideSystemUI()
+                }
             }
             applyBtt.setOnClickListener {
                 selectSubtitlesDialog = null
@@ -753,7 +755,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
         val dismiss = DialogInterface.OnDismissListener {
-            activity?.hideSystemUI()
+            if (isResumed && !isRemoving) {
+                activity?.hideSystemUI()
+            }
             if (isPlaying) {
                 player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
             }
@@ -1003,7 +1007,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
         // ── Dialog lifecycle ───────────────────────────────────────────────
         val dismissListener = DialogInterface.OnDismissListener {
-            activity?.hideSystemUI()
+            if (isResumed && !isRemoving) {
+                activity?.hideSystemUI()
+            }
             selectCompressorDialog = null
         }
         val dialog: Dialog = if (!isLayout(TV)) {

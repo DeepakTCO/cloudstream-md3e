@@ -457,6 +457,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 act.showSystemUI()
             }
             act.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+            val restoreBars = Runnable {
+                if (isAdded && isResumed) {
+                    com.lagradost.cloudstream3.utils.UIHelper.run {
+                        act.showSystemUI()
+                    }
+                    view?.let { fixLayout(it) }
+                }
+            }
+            act.window.decorView.post(restoreBars)
+            act.window.decorView.postDelayed(restoreBars, 250L)
         }
         view?.let { fixLayout(it) }
         context?.let { ctx ->

@@ -541,7 +541,9 @@ class PlayerView @JvmOverloads constructor(
                     // Prevents java.lang.IllegalArgumentException: Receiver not registered
                     safe { activity?.unregisterReceiver(it) }
                 }
-                activity?.hideSystemUI()
+                if (isFullScreen) {
+                    activity?.hideSystemUI()
+                }
                 hideKeyboard(this)
             }
         } catch (e: Exception) {

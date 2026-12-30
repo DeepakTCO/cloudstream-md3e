@@ -1125,7 +1125,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (isPlaying) {
                         player.handleEvent(CSPlayerEvent.Play)
                     }
-                    activity?.hideSystemUI()
+                    if (isResumed && !isRemoving) {
+                        activity?.hideSystemUI()
+                    }
                 }
 
                 if (subsProvidersIsActive) {
@@ -1537,7 +1539,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (isPlaying) {
                         player.handleEvent(CSPlayerEvent.Play)
                     }
-                    activity?.hideSystemUI()
+                    if (isResumed && !isRemoving) {
+                        activity?.hideSystemUI()
+                    }
                 }
 
                 val videosArrayAdapter =

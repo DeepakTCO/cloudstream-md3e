@@ -187,6 +187,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.requestRW
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
 import com.lagradost.cloudstream3.utils.UIHelper.showProgress
+import com.lagradost.cloudstream3.utils.UIHelper.showSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.USER_PROVIDER_API
 import com.lagradost.cloudstream3.utils.USER_SELECTED_HOMEPAGE_API
@@ -688,8 +689,44 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    private fun isFullscreenDestination(destinationId: Int?): Boolean =
+        destinationId == R.id.navigation_player || destinationId == R.id.navigation_easter_egg
+
+    private fun ensureSystemBarsVisibleForDestination(destinationId: Int? = null) {
+        if (isFinishing || isDestroyed) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
+        val currentId = destinationId ?: (
+            (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                ?.navController?.currentDestination?.id
+            )
+        if (isFullscreenDestination(currentId)) return
+        val applyNow = {
+            if (!isFinishing && !isDestroyed) {
+                val activeId = (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                    ?.navController?.currentDestination?.id
+                if (!isFullscreenDestination(activeId) &&
+                    !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
+                ) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val lp = window.attributes
+                        if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT) {
+                            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                            window.attributes = lp
+                        }
+                    }
+                    showSystemUI()
+                    applyNavigationSystemBarAppearance()
+                }
+            }
+        }
+        applyNow()
+        window.decorView.post { applyNow() }
+        window.decorView.postDelayed({ applyNow() }, 250L)
+    }
+
     private fun updateNavBar(destination: NavDestination) {
         this.hideKeyboard()
+        ensureSystemBarsVisibleForDestination(destination.id)
 
         // Fucks up anime info layout since that has its own layout
         binding?.castMiniControllerHolder?.isVisible =
@@ -910,7 +947,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) {
+        if (hasFocus) {
+            ensureSystemBarsVisibleForDestination()
+        } else {
             com.lagradost.cloudstream3.utils.PluginPopupBlocker.onWindowFocusLost(this)
         }
     }
