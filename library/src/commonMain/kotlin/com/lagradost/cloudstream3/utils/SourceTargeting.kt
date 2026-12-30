@@ -43,5 +43,6 @@ class SourceTargetContext(
     val apiName: String,
     val hook: SourceTargetHook,
 ) : AbstractCoroutineContextElement(SourceTargetContext) {
+    @InternalAPI
     companion object Key : CoroutineContext.Key<SourceTargetContext>
 }
