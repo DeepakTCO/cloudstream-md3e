@@ -687,8 +687,14 @@ class PlayerView @JvmOverloads constructor(
                     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
                         showErrorToast("${context.getString(R.string.source_error)}\n$errorName ($code)\n$msg")
 
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                        val httpCode = (exception.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                            ?.responseCode
+                        val detail = if (httpCode != null) "HTTP $httpCode • $errorName ($code)" else "$errorName ($code)"
+                        showErrorToast("${context.getString(R.string.remote_error)}\n$detail")
+                    }
+
                     PlaybackException.ERROR_CODE_REMOTE_ERROR,
-                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                     PlaybackException.ERROR_CODE_TIMEOUT,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

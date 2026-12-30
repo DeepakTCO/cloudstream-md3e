@@ -4,17 +4,20 @@
     android:id="@+id/toast_layout_root"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    app:cardBackgroundColor="?attr/popupItemColor"
+    app:cardBackgroundColor="?attr/primaryGrayBackground"
     app:cardCornerRadius="26dp"
-    app:cardElevation="6dp"
-    app:strokeWidth="0dp">
+    app:cardElevation="8dp"
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="1dp">
 
     <TextView
         android:id="@+id/text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/nunito"
         android:gravity="center"
-        android:paddingHorizontal="20dp"
+        android:maxWidth="320dp"
+        android:paddingHorizontal="22dp"
         android:paddingVertical="12dp"
         android:textColor="?attr/textColor"
         android:textSize="14sp"

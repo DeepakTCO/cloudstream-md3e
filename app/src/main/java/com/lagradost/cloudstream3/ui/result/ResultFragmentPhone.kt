@@ -1668,29 +1668,43 @@ private object RoundedMediaRouteDialogFactory : MediaRouteDialogFactory() {
 private fun styleCastDialog(dialog: Dialog) {
     val ctx = dialog.context
     val window = dialog.window ?: return
+    val rawSurface = com.google.android.material.color.MaterialColors.getColor(
+        ctx,
+        com.google.android.material.R.attr.colorSurfaceContainerHigh,
+        ctx.colorFromAttribute(R.attr.primaryGrayBackground),
+    )
+    val solidSurface = androidx.core.graphics.ColorUtils.setAlphaComponent(rawSurface, 255)
+    val rawOutline = com.google.android.material.color.MaterialColors.getColor(
+        ctx,
+        com.google.android.material.R.attr.colorOutlineVariant,
+        ctx.colorFromAttribute(R.attr.grayTextColor),
+    )
+    val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(rawOutline, 95)
     val card = GradientDrawable().apply {
-        setColor(ctx.colorFromAttribute(R.attr.popupItemColor))
+        setColor(solidSurface)
+        setStroke(1.toPx, strokeColor)
         cornerRadius = 28.toPx.toFloat()
     }
     window.setBackgroundDrawable(InsetDrawable(card, 16.toPx, 0, 16.toPx, 0))
-    window.setDimAmount(0.55f)
+    window.setDimAmount(0.6f)
     dialog.setCanceledOnTouchOutside(true)
 
-    fun styleLists(view: View) {
+    fun styleContent(view: View) {
         if (view is ListView) {
             view.divider = null
             view.dividerHeight = 0
             view.clipToPadding = false
+            view.setPadding(8.toPx, 4.toPx, 8.toPx, 12.toPx)
             view.roundAsGroup()
             return
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                styleLists(view.getChildAt(i))
+                styleContent(view.getChildAt(i))
             }
         }
     }
-    window.decorView.post { styleLists(window.decorView) }
+    window.decorView.post { styleContent(window.decorView) }
 }
 
 class RoundedMediaRouteChooserDialogFragment : MediaRouteChooserDialogFragment() {

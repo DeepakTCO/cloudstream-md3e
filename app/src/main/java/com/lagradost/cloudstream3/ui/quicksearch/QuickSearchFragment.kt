@@ -292,15 +292,6 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             }
         }
 
-        if (isLayout(PHONE or EMULATOR)) {
-            binding.quickSearchBack.apply {
-                isVisible = true
-                setOnClickListener {
-                    activity?.popCurrentPage()
-                }
-            }
-        }
-
         if (isLayout(TV)) {
             binding.quickSearch.requestFocus()
         }

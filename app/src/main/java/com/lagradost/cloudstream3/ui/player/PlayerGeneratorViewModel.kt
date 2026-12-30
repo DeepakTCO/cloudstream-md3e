@@ -496,4 +496,40 @@ class PlayerGeneratorViewModel : ViewModel() {
             }
         }
     }
+
+    /**
+     * Re-fetches fresh links (`clearCache = true`) without emitting [Resource.Loading],
+     * so an active player never snaps back to the full-screen Skip Loading overlay.
+     */
+    fun refreshLinksInBackground(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
+        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex")
+        currentJob?.cancel()
+        val index = episodeIndex
+        val activeInstance = state.instance
+        currentJob = viewModelScope.launchSafe {
+            safeApiCall {
+                generator?.generateLinks(
+                    sourceTypes = sourceTypes,
+                    clearCache = true,
+                    callback = { link ->
+                        if (isActive) {
+                            modifyState {
+                                if (instance != activeInstance) this else add(link)
+                            }
+                        }
+                    },
+                    isCasting = false,
+                    offset = index,
+                    subtitleCallback = { sub ->
+                        if (isActive && isValidSubtitle(sub)) {
+                            modifyState {
+                                if (instance != activeInstance) this else add(sub)
+                            }
+                        }
+                    },
+                )
+                Unit
+            }
+        }
+    }
 }

@@ -564,6 +564,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var pendingExpiredReloadPositionMs: Long? = null
     private var attemptedExpiredLinkRefresh: Boolean = false
+    private var pendingBackgroundRefresh: Boolean = false
     private var retriedAutoMimeForUrl: String? = null
 
     private fun loadLink(
@@ -1722,24 +1723,26 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
-        // If links came from disk cache and failed with HTTP 403/404/410 (2004) or exhausted mirrors,
-        // refresh fresh links immediately in-place while preserving position instead of cascading stale errors.
+        // If cached links are exhausted or stale and failed with HTTP 403/404/410 (2004),
+        // refresh fresh links in the background while staying inside the player UI (never
+        // wiping back to the full-screen Skip Loading overlay).
         if (::viewModel.isInitialized &&
             !attemptedExpiredLinkRefresh &&
-            viewModel.generator is RepoLinkGenerator
+            viewModel.generator is RepoLinkGenerator &&
+            !hasNextMirror()
         ) {
             val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
                 context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
             } == true
-            val shouldRefreshNow = (viewModel.restoredFromDiskCache || hasDiskCachedEp) &&
-                (isHttpError || !hasNextMirror())
+            val shouldRefreshNow = viewModel.restoredFromDiskCache || hasDiskCachedEp || isHttpError
             if (shouldRefreshNow) {
                 attemptedExpiredLinkRefresh = true
+                pendingBackgroundRefresh = true
                 pendingExpiredReloadPositionMs =
                     (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
                         ?: viewModel.savedPositionMs.takeIf { it > 0L }
                 viewModel.forceClearCache = true
-                viewModel.loadLinks()
+                viewModel.refreshLinksInBackground()
                 return
             }
         }
@@ -1868,11 +1871,13 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun getNextLink(): DisplayLink? {
+        val errored = viewModel.state.erroredLinks
         val links = viewModel.state.sortLinks(viewModel.currentApiName())
-        val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
-        val nextPotentialLink =
-            links.withIndex().firstOrNull { it.index > currentIndex && it.value.shouldUseLink }
-        return nextPotentialLink?.value
+        return links.firstOrNull {
+            it.shouldUseLink &&
+                it.link != currentSelectedLink &&
+                it.link !in errored
+        }
     }
 
     override fun hasNextMirror(): Boolean {
@@ -2669,6 +2674,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         lastRecordedPosition = 0L
         currentSelectedSubtitles = null
         currentSelectedLink = null
+        pendingBackgroundRefresh = false
+        attemptedExpiredLinkRefresh = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true
@@ -2976,7 +2983,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             when (loading) {
                 is Resource.Loading -> {
-                    releasePlayer()
+                    if (!isPlayerActive.get()) {
+                        releasePlayer()
+                    }
                 }
 
                 is Resource.Success -> {
@@ -2999,6 +3008,23 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             val apiName = viewModel.currentApiName()
             val sortedLinks = viewModel.state.sortLinks(apiName)
+            if (pendingBackgroundRefresh) {
+                val errored = viewModel.state.erroredLinks
+                val fresh = sortedLinks.firstOrNull {
+                    it.shouldUseLink && it.link !in errored
+                }
+                if (fresh != null) {
+                    pendingBackgroundRefresh = false
+                    val resumePos = pendingExpiredReloadPositionMs
+                    pendingExpiredReloadPositionMs = null
+                    loadLink(
+                        link = fresh.link,
+                        sameEpisode = true,
+                        explicitStartPosition = resumePos,
+                    )
+                    return@observe
+                }
+            }
             val usableLinks = sortedLinks.count { link -> link.shouldUseLink }
 
             val turnVisible = !isPlayerActive.get() && usableLinks > 0 && viewModel.generator?.canSkipLoading == true
