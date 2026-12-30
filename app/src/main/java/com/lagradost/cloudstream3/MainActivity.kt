@@ -690,7 +690,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     private fun isFullscreenDestination(destinationId: Int?): Boolean =
-        destinationId == R.id.navigation_player || destinationId == R.id.navigation_easter_egg
+        destinationId == R.id.navigation_player || destinationId == R.id.easterEggMonkeFragment
 
     private fun ensureSystemBarsVisibleForDestination(destinationId: Int? = null) {
         if (isFinishing || isDestroyed) return
