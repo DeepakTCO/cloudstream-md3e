@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import android.content.ContextWrapper
 import android.Manifest
@@ -781,6 +783,132 @@ object UIHelper {
         }
 
         showAsSheet(popup, onMenuItemClick)
+        return popup
+    }
+
+    /**
+     * Shows a solid-opaque, text-only Material 3 Expressive rounded overflow menu anchored to this
+     * View. Uses a [com.google.android.material.card.MaterialCardView] with an opaque color int so
+     * it never renders glassy or translucent across OEM ROMs, Material 3 versions, or themes.
+     */
+    fun View.showExpressivePopupMenu(
+        items: List<Pair<Int, String>>,
+        onItemClick: (id: Int) -> Unit,
+    ): android.widget.PopupWindow? {
+        if (items.isEmpty()) return null
+        val ctx = context
+        val dm = ctx.resources.displayMetrics
+        val dp = dm.density
+
+        val bgColor = (ctx.colorFromAttribute(R.attr.popupItemColor) or 0xFF000000.toInt())
+        val textColor = ctx.colorFromAttribute(R.attr.textColor)
+        val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 26)
+        val typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_medium)
+        val itemHorizontalPad = (20f * dp).toInt()
+        val itemVerticalPad = (12f * dp).toInt()
+        val minItemWidth = (196f * dp).toInt()
+        val maxPopupWidth = (dm.widthPixels * 0.85f).toInt()
+        val screenMargin = (12f * dp).toInt()
+        val anchorGap = (6f * dp).toInt()
+
+        val card = com.google.android.material.card.MaterialCardView(ctx).apply {
+            setCardBackgroundColor(bgColor)
+            radius = 22f * dp
+            cardElevation = 10f * dp
+            useCompatPadding = true
+            strokeWidth = (1f * dp).toInt().coerceAtLeast(1)
+            this.strokeColor = strokeColor
+            clipChildren = true
+            clipToPadding = true
+        }
+
+        val list = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val vPad = (8f * dp).toInt()
+            setPadding(0, vPad, 0, vPad)
+            minimumWidth = minItemWidth
+        }
+
+        val popup = android.widget.PopupWindow(
+            card,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = true
+            elevation = 0f
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            animationStyle = 0
+        }
+
+        items.forEach { (id, title) ->
+            val tv = android.widget.TextView(ctx).apply {
+                text = title
+                textSize = 15f
+                setTextColor(textColor)
+                if (typeface != null) this.typeface = typeface
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                minHeight = (46f * dp).toInt()
+                minimumWidth = minItemWidth
+                maxWidth = maxPopupWidth
+                maxLines = 2
+                setPadding(itemHorizontalPad, itemVerticalPad, itemHorizontalPad, itemVerticalPad)
+                isClickable = true
+                isFocusable = true
+                background = ContextCompat.getDrawable(ctx, R.drawable.md3e_popup_item_ripple)
+                setOnClickListener { view ->
+                    view.performAppHaptic(HapticEvent.PRESS)
+                    popup.dismiss()
+                    onItemClick(id)
+                }
+            }
+            list.addView(
+                tv,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        card.addView(
+            list,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(maxPopupWidth, View.MeasureSpec.AT_MOST)
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        card.measure(widthSpec, heightSpec)
+        val cardW = card.measuredWidth
+        val cardH = card.measuredHeight
+
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val desiredX = loc[0] + width - cardW + card.paddingRight
+        val x = desiredX.coerceIn(screenMargin, (dm.widthPixels - cardW - screenMargin).coerceAtLeast(screenMargin))
+        val belowY = loc[1] + height + anchorGap - card.paddingTop
+        val y = if (belowY + cardH > dm.heightPixels - (24f * dp).toInt()) {
+            (loc[1] - cardH - anchorGap + card.paddingBottom).coerceAtLeast(screenMargin)
+        } else {
+            belowY
+        }
+
+        card.pivotX = cardW.toFloat()
+        card.pivotY = 0f
+        card.scaleX = 0.94f
+        card.scaleY = 0.94f
+        card.alpha = 1f
+        popup.showAtLocation(rootView, Gravity.TOP or Gravity.START, x, y)
+        card.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(140L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
         return popup
     }
 }
