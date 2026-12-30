@@ -163,7 +163,7 @@ object MiniPlayer {
 
         val links = Observer<VideoLive<Set<VideoLink>>?> {
             if (player == null) {
-                safe {
+                val startedNow = safe {
                     val apiName = model.currentApiName()
                     val topSources = SourceSelectionStore.getTopSources(host, apiName, 3)
                     if (topSources.isNotEmpty()) {
@@ -186,21 +186,29 @@ object MiniPlayer {
                             hasRank0TopQuality -> {
                                 cancelAutoStart()
                                 start()
-                                return@Observer
+                                true
                             }
-                            hasRank0 -> scheduleAutoStart(tier = 1, delayMs = RANK0_LOWER_QUALITY_WAIT_MS)
+                            hasRank0 -> {
+                                scheduleAutoStart(tier = 1, delayMs = RANK0_LOWER_QUALITY_WAIT_MS)
+                                false
+                            }
                             hasRank12 -> {
                                 if (model.isTopRankSettled(0)) {
                                     cancelAutoStart()
                                     start()
-                                    return@Observer
+                                    true
                                 } else {
                                     scheduleAutoStart(tier = 2, delayMs = RANK12_WAIT_FOR_RANK0_MS)
+                                    false
                                 }
                             }
+                            else -> false
                         }
+                    } else {
+                        false
                     }
-                }
+                } == true
+                if (startedNow) return@Observer
             }
             refresh()
         }

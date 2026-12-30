@@ -140,7 +140,7 @@ object SourcesSelectionScreen : Screen {
                         if (selectedApiName != null) {
                             selectedApiName = null
                         } else {
-                            handleBack()
+                            handleBack?.invoke()
                         }
                     },
                     scrollBehavior = scrollBehavior,
