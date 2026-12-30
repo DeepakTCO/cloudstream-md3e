@@ -73,7 +73,7 @@
                     <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/episode_play_icon"
                         style="@style/EpisodePlayUnderlayProgress"
-                        />
+                        android:visibility="gone" />
                     <com.google.android.material.progressindicator.CircularProgressIndicator
                         android:id="@+id/episode_progress"
                         style="@style/EpisodeCircularProgress"

@@ -65,6 +65,7 @@ object SearchResultBuilder {
 
         val bg: CardView = itemView.findViewById(R.id.background_card)
 
+        val progressContainer: View? = itemView.findViewById(R.id.watch_progress_container)
         val bar: ProgressBar? = itemView.findViewById(R.id.watchProgress)
         val playImg: ImageView? = itemView.findViewById(R.id.search_item_download_play)
         val episodeText: TextView? = itemView.findViewById(R.id.episode_text)
@@ -75,6 +76,7 @@ object SearchResultBuilder {
 
         // Do logic
 
+        progressContainer?.isVisible = false
         bar?.isVisible = false
         playImg?.isVisible = false
         textIsDub?.isVisible = false
@@ -261,8 +263,9 @@ object SearchResultBuilder {
                     bar?.max = (pos.duration / 1000).toInt()
                     bar?.progress = (pos.position / 1000).toInt()
                     bar?.visibility = View.VISIBLE
+                    progressContainer?.visibility = View.VISIBLE
                 }
-                playImg?.visibility = View.VISIBLE
+                playImg?.visibility = View.GONE
                 if (card.type?.isMovieType() == false && showEpisodeText) {
                     episodeText?.context?.getShortSeasonText(card.episode, card.season)?.let {text->
                         episodeText.text = text

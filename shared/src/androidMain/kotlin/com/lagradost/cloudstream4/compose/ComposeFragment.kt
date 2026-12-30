@@ -7,10 +7,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -27,15 +29,23 @@ fun Screen.createComposeView(
     inflater: LayoutInflater,
     container: ViewGroup?,
     savedInstanceState: Bundle?,
+    syncBackground: Boolean = false,
 ): View = ComposeView(inflater.context).apply {
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    val hostView = if (syncBackground) this else null
     setContent {
-        CloudStreamThemeAppSettings(this@createComposeView::Content)
+        CloudStreamThemeAppSettings(
+            backgroundHostView = hostView,
+            content = this@createComposeView::Content,
+        )
     }
 }
 
 @Composable
-fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
+fun CloudStreamThemeAppSettings(
+    backgroundHostView: View? = null,
+    content: @Composable () -> Unit,
+) {
     val settings = rememberAppSettings()
     val mode by settings.ui.theme.collectAsState()
     val dynamicColors by settings.ui.dynamicColors.collectAsState()
@@ -54,6 +64,12 @@ fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
         dynamicColors = dynamicColors,
         amoledDark = amoledDark,
     ) {
+        if (backgroundHostView != null) {
+            val backgroundColor = MaterialTheme.colorScheme.background.toArgb()
+            SideEffect {
+                backgroundHostView.setBackgroundColor(backgroundColor)
+            }
+        }
         val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current) {
             "No OnBackPressedDispatcherOwner was provided via LocalOnBackPressedDispatcherOwner"
         }.onBackPressedDispatcher

@@ -212,28 +212,23 @@ class EpisodeAdapter(
                         name//if(card.isFiller == true) episodeText.context.getString(R.string.filler).format(name) else name
                     episodeText.isSelected = true // is needed for text repeating
 
-                    if (item.videoWatchState == VideoWatchState.Watched) {
-                        // This cannot be done in getDisplayPosition() as when you have not watched something
-                        // the duration and position is 0
-                        //episodeProgress.max = 1
-                        //episodeProgress.progress = 1
+                    val displayPos = item.getDisplayPosition()
+                    val isWatched = item.videoWatchState == VideoWatchState.Watched ||
+                        (displayPos >= item.duration && displayPos > 0)
+
+                    if (isWatched) {
                         episodePlayIcon.setImageResource(R.drawable.ic_baseline_check_24)
+                        episodePlayIcon.isVisible = true
                         episodeProgress.isVisible = false
                     } else {
-                        val displayPos = item.getDisplayPosition()
                         val durationSec = (item.duration / 1000).toInt()
                         val progressSec = (displayPos / 1000).toInt()
 
-                        if (displayPos >= item.duration && displayPos > 0) {
-                            episodePlayIcon.setImageResource(R.drawable.ic_baseline_check_24)
-                            episodeProgress.isVisible = false
-                        } else {
-                            episodePlayIcon.setImageResource(R.drawable.np_ic_play)
-                            episodeProgress.apply {
-                                max = durationSec
-                                progress = progressSec
-                                isVisible = displayPos > 0L
-                            }
+                        episodePlayIcon.isVisible = false
+                        episodeProgress.apply {
+                            max = durationSec
+                            progress = progressSec
+                            isVisible = displayPos > 0L
                         }
                     }
 
@@ -310,7 +305,7 @@ class EpisodeAdapter(
                                 )
                             )
                         } else {
-                            episodePlayIcon.isVisible = true
+                            episodePlayIcon.isVisible = isWatched
                             episodeUpcomingIcon.isVisible = false
 
                             val formattedAirDate = SimpleDateFormat.getDateInstance(
@@ -323,7 +318,7 @@ class EpisodeAdapter(
                         }
                     } else {
                         episodeUpcomingIcon.isVisible = false
-                        episodePlayIcon.isVisible = true
+                        episodePlayIcon.isVisible = isWatched
                         episodeDate.isVisible = false
                     }
 

@@ -50,18 +50,37 @@
 
             <FrameLayout
                 android:id="@+id/watch_progress_container"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center">
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:layout_gravity="bottom"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/continue_watching_progress_pill"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:visibility="gone"
+                tools:visibility="visible">
 
                 <com.google.android.material.imageview.ShapeableImageView
                     android:id="@+id/search_item_download_play"
-                    style="@style/HomePlayUnderlayProgress"
-                    />
-                <com.google.android.material.progressindicator.CircularProgressIndicator
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+
+                <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/watchProgress"
-                    style="@style/HomeCircularProgress"
-                    tools:progress="50" />
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:indeterminate="false"
+                    app:indicatorColor="?attr/colorPrimary"
+                    app:indicatorTrackGapSize="0dp"
+                    app:trackColor="#4DFFFFFF"
+                    app:trackCornerRadius="4dp"
+                    app:trackStopIndicatorSize="0dp"
+                    app:trackThickness="4dp"
+                    tools:progress="25" />
 
             </FrameLayout>
 <!--            <FrameLayout-->
