@@ -359,6 +359,16 @@
     <string name="video_cache_retention_3_days">3 days</string>
     <string name="video_cache_retention_5_days">5 days</string>
     <string name="video_cache_retention_7_days">7 days</string>
+    <string name="category_sources_selection">Sources Selection</string>
+    <string name="sources_selection_subtitle">Extension source order &amp; quality priority</string>
+    <string name="sources_selection_quality_button">Quality</string>
+    <string name="sources_selection_quality_title">Quality Priority</string>
+    <string name="sources_selection_quality_note">Only 4K, 1080p, and 720p are prioritized here. Other qualities (1440p, 480p, 360p, etc.) show up below them.</string>
+    <string name="sources_selection_extension_help">Top 3 sources are targeted first while searching and play immediately. The rest keep loading in the background. Drag or use arrows to reorder.</string>
+    <string name="sources_selection_empty_extensions">No extensions installed yet. Install an extension to customize its source order.</string>
+    <string name="sources_selection_empty_sources">No sources captured for %s yet. Play something using it and every source name will appear here permanently.</string>
+    <string name="sources_selection_top_badge">Top %d</string>
+    <string name="sources_selection_unloaded">Not currently loaded</string>
     <string name="android_tv_interface_on_seek_settings">Player Shown - Seek Amount</string>
     <string name="android_tv_interface_on_seek_settings_summary">The seek amount used when the player is visible</string>
     <string name="android_tv_interface_off_seek_settings">Player Hidden - Seek Amount</string>

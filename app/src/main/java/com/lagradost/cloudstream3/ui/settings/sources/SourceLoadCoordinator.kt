@@ -1,0 +1,172 @@
+package com.lagradost.cloudstream3.ui.settings.sources
+
+import android.content.Context
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.SourceTargetHook
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Coordinates deliberate top-3 source targeting during a single `loadLinks` run.
+ *
+ * - Matched top-3 extractors execute immediately with zero waiting.
+ * - Non-top-3 extractors briefly pause at [priorityGate] so top-3 extractors win network/CPU
+ *   priority without starvation, then immediately run in the background once:
+ *   - Playback starts early, OR
+ *   - Top-3 extractors settle, OR
+ *   - A short safety timeout expires (preventing deadlocks on sequential or stalling plugins).
+ */
+class SourceLoadCoordinator(
+    private val context: Context?,
+    val apiName: String,
+    val topSources: List<SourceSelectionStore.SourceEntry>,
+) : SourceTargetHook {
+    companion object {
+        private const val NO_TOP_MATCH_GRACE_MS = 250L
+        private const val TOP_WAIT_CAP_MS = 4_500L
+        private val normalizeRegex = Regex("[^a-z0-9]")
+
+        private fun normalize(value: String): String =
+            value.lowercase().replace(normalizeRegex, "")
+    }
+
+    private val priorityGate = CompletableDeferred<Unit>()
+    private val topStartedCount = AtomicInteger(0)
+    private val topActiveCount = AtomicInteger(0)
+    private val rankActive = ConcurrentHashMap<Int, AtomicInteger>()
+    private val rankCompleted = ConcurrentHashMap<Int, AtomicInteger>()
+    private val rankEmitted = ConcurrentHashMap<Int, AtomicInteger>()
+
+    private fun hostMatches(candidateHost: String?, savedHost: String): Boolean {
+        if (candidateHost.isNullOrBlank()) return false
+        return candidateHost == savedHost || candidateHost.endsWith(".$savedHost")
+    }
+
+    override fun matchTopPriority(extractorName: String, inputUrl: String, mainUrl: String): Int {
+        if (topSources.isEmpty()) return -1
+        val cleanExtractor = extractorName.trim()
+        val normExtractor = normalize(cleanExtractor)
+        val inputHost = SourceSelectionStore.extractHost(inputUrl)
+        val mainHost = SourceSelectionStore.extractHost(mainUrl)
+
+        topSources.forEachIndexed { index, entry ->
+            if (cleanExtractor.isNotBlank() &&
+                entry.extractorNames.any { it.equals(cleanExtractor, ignoreCase = true) }
+            ) {
+                return index
+            }
+            if (entry.hosts.any { saved -> hostMatches(inputHost, saved) || hostMatches(mainHost, saved) }) {
+                return index
+            }
+            val normEntry = normalize(entry.name)
+            if (normExtractor.length >= 3 && normEntry.length >= 3) {
+                if (normEntry == normExtractor ||
+                    normEntry.contains(normExtractor) ||
+                    normExtractor.contains(normEntry)
+                ) {
+                    return index
+                }
+            }
+        }
+        return -1
+    }
+
+    override fun onExtractorStart(inputUrl: String, extractorName: String, priorityIndex: Int) {
+        topStartedCount.incrementAndGet()
+        topActiveCount.incrementAndGet()
+        rankActive.getOrPut(priorityIndex) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    override fun onExtractorLink(inputUrl: String, extractorName: String, link: ExtractorLink) {
+        SourceSelectionStore.recordSource(
+            context = context,
+            apiName = apiName,
+            link = link,
+            inputUrl = inputUrl,
+            extractorName = extractorName,
+        )
+        val rank = SourceSelectionStore.getSourceRank(context, apiName, link)
+        if (rank in 0..2) {
+            rankEmitted.getOrPut(rank) { AtomicInteger(0) }.incrementAndGet()
+        }
+    }
+
+    override fun onExtractorFinish(
+        inputUrl: String,
+        extractorName: String,
+        priorityIndex: Int,
+        emittedCount: Int,
+    ) {
+        if (emittedCount > 0) {
+            rankEmitted.getOrPut(priorityIndex) { AtomicInteger(0) }.addAndGet(emittedCount)
+        }
+        rankCompleted.getOrPut(priorityIndex) { AtomicInteger(0) }.incrementAndGet()
+        rankActive.getOrPut(priorityIndex) { AtomicInteger(0) }.decrementAndGet()
+        val remainingActive = topActiveCount.decrementAndGet()
+
+        val rank0Emitted = (rankEmitted[0]?.get() ?: 0) > 0
+        val anyTopEmitted = (0..2).any { (rankEmitted[it]?.get() ?: 0) > 0 }
+        if (rank0Emitted || (remainingActive <= 0 && anyTopEmitted)) {
+            releaseGate()
+        }
+    }
+
+    override suspend fun awaitPriorityGate() {
+        if (topSources.isEmpty() || priorityGate.isCompleted) return
+
+        if (topStartedCount.get() == 0) {
+            withTimeoutOrNull(NO_TOP_MATCH_GRACE_MS) {
+                priorityGate.await()
+            }
+            if (priorityGate.isCompleted) return
+            if (topStartedCount.get() > 0) {
+                withTimeoutOrNull(TOP_WAIT_CAP_MS - NO_TOP_MATCH_GRACE_MS) {
+                    priorityGate.await()
+                }
+            }
+            releaseGate()
+            return
+        }
+
+        withTimeoutOrNull(TOP_WAIT_CAP_MS) {
+            priorityGate.await()
+        }
+        releaseGate()
+    }
+
+    /** True once a matched top-rank extractor finished and none of that rank are still running. */
+    fun isTopRankSettled(rank: Int): Boolean {
+        val completed = rankCompleted[rank]?.get() ?: 0
+        val active = rankActive[rank]?.get() ?: 0
+        return completed > 0 && active <= 0
+    }
+
+    /** Immediately opens the gate so non-top-3 extractors continue loading in the background. */
+    fun releaseGate() {
+        priorityGate.complete(Unit)
+    }
+}
+
+object SourceLoadCoordinatorRegistry {
+    private val active = ConcurrentHashMap<Pair<String, Int>, SourceLoadCoordinator>()
+
+    fun register(apiName: String, episodeId: Int, coordinator: SourceLoadCoordinator) {
+        active[apiName to episodeId] = coordinator
+    }
+
+    fun get(apiName: String?, episodeId: Int?): SourceLoadCoordinator? {
+        if (apiName.isNullOrBlank() || episodeId == null) return null
+        return active[apiName to episodeId]
+    }
+
+    fun release(apiName: String?, episodeId: Int?) {
+        get(apiName, episodeId)?.releaseGate()
+    }
+
+    fun remove(apiName: String, episodeId: Int, coordinator: SourceLoadCoordinator) {
+        coordinator.releaseGate()
+        active.remove(apiName to episodeId, coordinator)
+    }
+}

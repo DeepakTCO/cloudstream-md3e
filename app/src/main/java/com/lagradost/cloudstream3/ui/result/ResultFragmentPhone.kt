@@ -71,7 +71,6 @@ import com.lagradost.cloudstream3.ui.player.CS3IPlayer
 import com.lagradost.cloudstream3.ui.player.CSPlayerEvent
 import com.lagradost.cloudstream3.ui.player.IPlayer
 import com.lagradost.cloudstream3.ui.player.PlayerView
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
@@ -974,23 +973,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                 if (episodes is Resource.Success) {
                     (resultEpisodes.adapter as? EpisodeAdapter)?.submitList(episodes.value)
-
-                    // Show quality dialog with all sources
-                    resultBatchDownloadButton.setOnLongClickListener {
-                        ioSafe {
-                            val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                            val activity = activity ?: return@ioSafe
-                            activity.runOnUiThread {
-                                QualityProfileDialog(
-                                    activity,
-                                    R.style.DialogFullscreenPlayer,
-                                    defaultSources,
-                                ).show()
-                            }
-                        }
-
-                        true
-                    }
 
                     resultBatchDownloadButton.setOnClickListener { view ->
                         val episodeStart =

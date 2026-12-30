@@ -29,9 +29,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="0dp"
-                android:focusable="true"
-                android:foreground="@drawable/popup_item_ripple"
-                android:clipToOutline="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -53,14 +50,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:layout_gravity="center"
-                    android:drawablePadding="10dp"
-                    android:gravity="center"
-                    android:minWidth="140dp"
-                    android:paddingHorizontal="10dp"
+                    android:visibility="gone"
                     android:textColor="?attr/textColor"
-                    android:textSize="15sp"
-                    app:drawableEndCompat="@drawable/ic_outline_settings_24"
-                    tools:text="@string/profile_number" />
+                    android:textSize="15sp" />
             </LinearLayout>
 
             <ListView

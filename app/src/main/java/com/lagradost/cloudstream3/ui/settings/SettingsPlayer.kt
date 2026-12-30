@@ -9,7 +9,6 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.BasePreferenceFragmentCompat
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -244,21 +243,6 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
 
         getPref(R.string.subtitle_settings_chromecast_key)?.setOnPreferenceClickListener {
             ChromecastSubtitlesFragment.push(activity, false)
-            return@setOnPreferenceClickListener true
-        }
-
-        getPref(R.string.player_source_priority_key)?.setOnPreferenceClickListener {
-            ioSafe {
-                val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                val activity = activity ?: return@ioSafe
-                activity.runOnUiThread {
-                    QualityProfileDialog(
-                        activity,
-                        R.style.DialogFullscreenPlayer,
-                        defaultSources,
-                    ).show()
-                }
-            }
             return@setOnPreferenceClickListener true
         }
 

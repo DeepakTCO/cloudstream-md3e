@@ -38,9 +38,9 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
+import com.lagradost.cloudstream3.ui.settings.sources.SourceLoadCoordinatorRegistry
+import com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
 import com.lagradost.cloudstream3.ui.result.ResultFragment
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -65,11 +65,12 @@ object MiniPlayer {
         val id: Int?,
         val meta: Any?,
         val nextMeta: Any?,
-        val qualityProfile: Int,
     )
 
     private const val TICK_MS = 2_000L
     private const val CONTROLS_MS = 3_000L
+    private const val RANK0_LOWER_QUALITY_WAIT_MS = 300L
+    private const val RANK12_WAIT_FOR_RANK0_MS = 1_500L
 
     private var activity: Activity? = null
     private var player: CS3IPlayer? = null
@@ -81,6 +82,8 @@ object MiniPlayer {
     private var layoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val handler = Handler(Looper.getMainLooper())
     private var inSystemPip = false
+    private var autoStartRunnable: Runnable? = null
+    private var autoStartTier: Int = Int.MAX_VALUE
 
     /** Where the user left the window: distance from the left edge, null until first moved. */
     private var positionX: Int? = null
@@ -102,6 +105,25 @@ object MiniPlayer {
     private var currentLink: VideoLink? = null
 
     val isActive: Boolean get() = card != null
+
+    private fun cancelAutoStart() {
+        autoStartRunnable?.let { handler.removeCallbacks(it) }
+        autoStartRunnable = null
+        autoStartTier = Int.MAX_VALUE
+    }
+
+    private fun scheduleAutoStart(tier: Int, delayMs: Long) {
+        if (autoStartRunnable != null && tier >= autoStartTier) return
+        autoStartRunnable?.let { handler.removeCallbacks(it) }
+        autoStartTier = tier
+        val runnable = Runnable {
+            autoStartRunnable = null
+            autoStartTier = Int.MAX_VALUE
+            if (isActive && player == null) start()
+        }
+        autoStartRunnable = runnable
+        handler.postDelayed(runnable, delayMs)
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -140,16 +162,53 @@ object MiniPlayer {
         loader = model
 
         val links = Observer<VideoLive<Set<VideoLink>>?> {
-            val canAutoStart = safe {
-                model.state.links.any { link ->
-                    getLinkPriority(newSession.qualityProfile, link.first) >=
-                            QualityDataHelper.AUTO_SKIP_PRIORITY
+            if (player == null) {
+                safe {
+                    val apiName = model.currentApiName()
+                    val topSources = SourceSelectionStore.getTopSources(host, apiName, 3)
+                    if (topSources.isNotEmpty()) {
+                        var hasRank0 = false
+                        var hasRank0TopQuality = false
+                        var hasRank12 = false
+                        for (link in model.state.links) {
+                            val rank = SourceSelectionStore.getSourceRank(host, apiName, link.first)
+                            if (rank == 0) {
+                                hasRank0 = true
+                                if (SourceSelectionStore.isTopQuality(host, link.first?.quality)) {
+                                    hasRank0TopQuality = true
+                                    break
+                                }
+                            } else if (rank in 1..2) {
+                                hasRank12 = true
+                            }
+                        }
+                        when {
+                            hasRank0TopQuality -> {
+                                cancelAutoStart()
+                                start()
+                                return@Observer
+                            }
+                            hasRank0 -> scheduleAutoStart(tier = 1, delayMs = RANK0_LOWER_QUALITY_WAIT_MS)
+                            hasRank12 -> {
+                                if (model.isTopRankSettled(0)) {
+                                    cancelAutoStart()
+                                    start()
+                                    return@Observer
+                                } else {
+                                    scheduleAutoStart(tier = 2, delayMs = RANK12_WAIT_FOR_RANK0_MS)
+                                }
+                            }
+                        }
+                    }
                 }
-            } == true
-            if (canAutoStart) start() else refresh()
+            }
+            refresh()
         }
         val loading = Observer<VideoLive<Resource<Unit>>> { live ->
-            if (live.instance == model.state.instance && live.value !is Resource.Loading) start()
+            if (live.instance == model.state.instance && live.value !is Resource.Loading) {
+                cancelAutoStart()
+                start()
+            }
         }
         linksObserver = links
         loadingObserver = loading
@@ -203,12 +262,13 @@ object MiniPlayer {
 
     /** Picks a link the same way the full screen player does and starts it. */
     private fun start() {
+        cancelAutoStart()
         if (player != null) return
         val model = loader ?: return
         val current = session ?: return
         val host = activity as? ComponentActivity ?: return
 
-        val links = model.state.sortLinks(current.qualityProfile)
+        val links = model.state.sortLinks(model.currentApiName())
             .filter { it.link !in failedLinks }
         val episode = model.state.generatorState?.meta as? ResultEpisode
         val lastUrl = episode?.let {
@@ -225,6 +285,8 @@ object MiniPlayer {
             return
         }
 
+        // Open background extraction gate immediately now that top link is starting.
+        model.releasePriorityGate()
         currentLink = link
         link.first?.let { extractor ->
             extractor.extractorData?.let { data ->
@@ -256,6 +318,7 @@ object MiniPlayer {
     }
 
     private fun stopLoader() {
+        cancelAutoStart()
         val model = loader ?: return
         linksObserver?.let { model.currentLinks.removeObserver(it) }
         loadingObserver?.let { model.loadingLinks.removeObserver(it) }
@@ -269,6 +332,7 @@ object MiniPlayer {
     fun close() {
         if (!isActive) return
         saveProgress()
+        cancelAutoStart()
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver()
         stopLoader()
@@ -402,7 +466,7 @@ object MiniPlayer {
         view.findViewById<MaterialButton>(R.id.mini_player_skip).apply {
             val model = loader
             val usable = if (model == null || active != null) 0 else {
-                model.state.sortLinks(session?.qualityProfile ?: 0).count { it.shouldUseLink }
+                model.state.sortLinks(model.currentApiName()).count { it.shouldUseLink }
             }
             isVisible = !inSystemPip && usable > 0 && session?.generator?.canSkipLoading == true
             @SuppressLint("SetTextI18n")

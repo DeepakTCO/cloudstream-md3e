@@ -190,6 +190,13 @@ object SettingsFragmentScreen : Screen {
             icon = R.drawable.extension_24px,
             subtitle = persistentListOf(R.string.add_repository)
         ),
+        SettingsNavigation(
+            title = R.string.category_sources_selection,
+            navigation = R.id.action_navigation_global_to_navigation_settings_sources,
+            screen = null,
+            icon = R.drawable.ic_baseline_tune_24,
+            subtitle = persistentListOf(R.string.sources_selection_subtitle)
+        ),
     )
 
     @Immutable

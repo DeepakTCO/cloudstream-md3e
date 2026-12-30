@@ -50,7 +50,6 @@ import com.lagradost.cloudstream3.databinding.SpeedDialogBinding
 import com.lagradost.cloudstream3.databinding.SubtitleOffsetBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer.Companion.subsProvidersIsActive
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -88,13 +87,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var metadataVisibilityToken = 0
     protected var hasEpisodes = false
         private set
-
-    /**
-     * Default profile 1
-     * Decides how links should be sorted based on a priority system.
-     * This will be set in runtime based on settings.
-     **/
-    protected var currentQualityProfile = 1
 
     protected var androidTVInterfaceOffSeekTime = 10000L
     protected var androidTVInterfaceOnSeekTime = 30000L
@@ -1537,16 +1529,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     ctx.getString(R.string.hide_player_control_names_key),
                     false
                 )
-
-                val profiles = QualityDataHelper.getProfiles()
-                val type = if (ctx.isUsingMobileData())
-                    QualityDataHelper.QualityProfileType.Data
-                else QualityDataHelper.QualityProfileType.WiFi
-
-                currentQualityProfile =
-                    profiles.firstOrNull { it.types.contains(type) }?.id
-                        ?: profiles.firstOrNull()?.id
-                                ?: currentQualityProfile
             }
             playerBinding?.apply {
                 playerSpeedBtt.isVisible = playBackSpeedEnabled

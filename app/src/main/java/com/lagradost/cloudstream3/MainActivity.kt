@@ -753,6 +753,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_settings_providers,
             R.id.navigation_settings_general,
             R.id.navigation_settings_extensions,
+            R.id.navigation_settings_sources,
             R.id.navigation_settings_plugins,
             R.id.navigation_test_providers,
             R.id.navigation_source_search,
@@ -862,6 +863,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_settings_providers,
                     R.id.navigation_settings_general,
                     R.id.navigation_settings_extensions,
+                    R.id.navigation_settings_sources,
                     R.id.navigation_settings_plugins,
                     R.id.navigation_test_providers
                 ) -> {

@@ -1,0 +1,813 @@
+package com.lagradost.cloudstream3.ui.settings.sources
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream4.compose.Screen
+import com.lagradost.cloudstream4.compose.focusOutline
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
+import com.mihon.material.AppBar
+import com.mihon.material.Scaffold
+import com.mihon.presentation.LocalBackPress
+import com.mihon.presentation.settings.LocalBottomObstruction
+import kotlin.coroutines.cancellation.CancellationException
+
+object SourcesSelectionScreen : Screen {
+
+    private data class ExtensionItem(
+        val apiName: String,
+        val isInstalled: Boolean,
+        val sources: List<SourceSelectionStore.SourceEntry>,
+    )
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    override fun Content() {
+        val context = LocalContext.current
+        val haptics = rememberAppHaptics()
+        val handleBack = LocalBackPress.current
+        val bottomObstruction = LocalBottomObstruction.current
+
+        LaunchedEffect(context) {
+            SourceSelectionStore.ensureLoaded(context)
+        }
+
+        val config by SourceSelectionStore.configFlow.collectAsState()
+        var selectedApiName by remember { mutableStateOf<String?>(null) }
+        var showQualitySheet by remember { mutableStateOf(false) }
+
+        val installedApiNames = remember(config) {
+            APIHolder.apis.withLock {
+                APIHolder.apis.map { it.name }.distinct()
+            }
+        }
+        val installedSet = remember(installedApiNames) { installedApiNames.toSet() }
+
+        val extensionItems = remember(installedApiNames, config.extensions) {
+            val allNames = (installedApiNames + config.extensions.keys)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+            allNames.map { name ->
+                ExtensionItem(
+                    apiName = name,
+                    isInstalled = name in installedSet,
+                    sources = config.extensions[name]?.sources.orEmpty(),
+                )
+            }
+        }
+
+        PredictiveBackHandler(enabled = selectedApiName != null) { progress ->
+            try {
+                progress.collect { }
+                selectedApiName = null
+            } catch (_: CancellationException) {
+                // Gesture cancelled; remain on the extension source list.
+            }
+        }
+
+        val qualitySummary = remember(config.qualityOrder) {
+            config.qualityOrder.joinToString(" → ") { SourceSelectionStore.formatQualityLabel(it) }
+        }
+
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = { scrollBehavior ->
+                AppBar(
+                    title = selectedApiName ?: stringResource(R.string.category_sources_selection),
+                    navigateUp = {
+                        haptics.perform(HapticEvent.PRESS)
+                        if (selectedApiName != null) {
+                            selectedApiName = null
+                        } else {
+                            handleBack()
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    modifier = Modifier.padding(bottom = bottomObstruction + 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp,
+                    ),
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_hd_24),
+                            contentDescription = stringResource(R.string.sources_selection_quality_button),
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.sources_selection_quality_button),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    onClick = {
+                        haptics.perform(HapticEvent.PRESS)
+                        showQualitySheet = true
+                    },
+                )
+            },
+            content = { contentPadding ->
+                AnimatedContent(
+                    targetState = selectedApiName,
+                    transitionSpec = {
+                        if (targetState != null) {
+                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { it / 4 } + fadeOut())
+                        }
+                    },
+                    label = "sources_selection_nav",
+                ) { activeApi ->
+                    if (activeApi == null) {
+                        ExtensionsListContent(
+                            contentPadding = contentPadding,
+                            bottomClearance = 16.dp,
+                            qualitySummary = qualitySummary,
+                            extensions = extensionItems,
+                            onOpenQuality = {
+                                haptics.perform(HapticEvent.PRESS)
+                                showQualitySheet = true
+                            },
+                            onSelectExtension = { apiName ->
+                                haptics.perform(HapticEvent.PRESS)
+                                selectedApiName = apiName
+                            },
+                        )
+                    } else {
+                        val extSources = config.extensions[activeApi]?.sources.orEmpty()
+                        ExtensionSourcesReorderContent(
+                            contentPadding = contentPadding,
+                            bottomClearance = 16.dp,
+                            apiName = activeApi,
+                            sources = extSources,
+                            onMove = { from, to ->
+                                SourceSelectionStore.moveExtensionSource(context, activeApi, from, to)
+                            },
+                            onCommitOrder = { orderedNames ->
+                                SourceSelectionStore.setExtensionSourcesOrder(context, activeApi, orderedNames)
+                            },
+                        )
+                    }
+                }
+            },
+        )
+
+        if (showQualitySheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showQualitySheet = false },
+                sheetState = sheetState,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                QualityPrioritySheetContent(
+                    qualityOrder = config.qualityOrder,
+                    onMove = { from, to ->
+                        SourceSelectionStore.moveQuality(context, from, to)
+                    },
+                    onCommitOrder = { ordered ->
+                        SourceSelectionStore.setQualityOrder(context, ordered)
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ExtensionsListContent(
+        contentPadding: PaddingValues,
+        bottomClearance: androidx.compose.ui.unit.Dp,
+        qualitySummary: String,
+        extensions: List<ExtensionItem>,
+        onOpenQuality: () -> Unit,
+        onSelectExtension: (String) -> Unit,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + bottomClearance,
+                start = 16.dp,
+                end = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "quality_summary_card") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                        .clickable(onClick = onOpenQuality)
+                        .focusOutline()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_hd_24),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.sources_selection_quality_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = qualitySummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            if (extensions.isEmpty()) {
+                item(key = "empty_extensions") {
+                    InfoCard(
+                        text = stringResource(R.string.sources_selection_empty_extensions),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = extensions,
+                    key = { _, item -> "ext_${item.apiName}" },
+                ) { _, item ->
+                    val subtitle = when {
+                        item.sources.isNotEmpty() -> {
+                            val topPreview = item.sources.take(3).joinToString(" → ") { it.name }
+                            val statusPrefix = if (item.isInstalled) {
+                                "${item.sources.size} captured"
+                            } else {
+                                "${item.sources.size} captured • ${stringResource(R.string.sources_selection_unloaded)}"
+                            }
+                            "$statusPrefix\nTop: $topPreview"
+                        }
+                        item.isInstalled -> "No sources captured yet • Play something to capture"
+                        else -> stringResource(R.string.sources_selection_unloaded)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .clickable { onSelectExtension(item.apiName) }
+                            .focusOutline()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.extension_24px),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.apiName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ExtensionSourcesReorderContent(
+        contentPadding: PaddingValues,
+        bottomClearance: androidx.compose.ui.unit.Dp,
+        apiName: String,
+        sources: List<SourceSelectionStore.SourceEntry>,
+        onMove: (from: Int, to: Int) -> Unit,
+        onCommitOrder: (List<String>) -> Unit,
+    ) {
+        val haptics = rememberAppHaptics()
+        val density = LocalDensity.current
+        val rowStepPx = with(density) { 74.dp.toPx() }
+
+        var localSources by remember { mutableStateOf(sources) }
+        var draggingKey by remember { mutableStateOf<String?>(null) }
+        var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(sources, draggingKey) {
+            if (draggingKey == null) {
+                localSources = sources
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + bottomClearance,
+                start = 16.dp,
+                end = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "extension_help") {
+                InfoCard(text = stringResource(R.string.sources_selection_extension_help))
+            }
+
+            if (localSources.isEmpty()) {
+                item(key = "empty_sources") {
+                    InfoCard(
+                        text = stringResource(R.string.sources_selection_empty_sources, apiName),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = localSources,
+                    key = { _, item -> "src_${item.name.lowercase()}" },
+                ) { index, entry ->
+                    val itemKey = entry.name.lowercase()
+                    val isDragging = draggingKey == itemKey
+                    val isTop3 = index < 3
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.03f else 1f,
+                        label = "source_drag_scale",
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .then(if (isDragging) Modifier else Modifier.animateItem())
+                            .fillMaxWidth()
+                            .zIndex(if (isDragging) 2f else 0f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                shadowElevation = if (isDragging) 12f else 0f
+                            }
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                if (isTop3) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                }
+                            )
+                            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isTop3) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isTop3) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (isTop3) FontWeight.Bold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isTop3) {
+                                Text(
+                                    text = stringResource(R.string.sources_selection_top_badge, index + 1) + " • Targeted first",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        IconButton(
+                            enabled = index > 0,
+                            onClick = {
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                onMove(index, index - 1)
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.round_keyboard_arrow_up_24),
+                                contentDescription = "Move up",
+                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            enabled = index < localSources.lastIndex,
+                            onClick = {
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                onMove(index, index + 1)
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_down_24),
+                                contentDescription = "Move down",
+                                tint = if (index < localSources.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .pointerInput(itemKey, rowStepPx) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggingKey = itemKey
+                                            dragOffsetY = 0f
+                                            haptics.perform(HapticEvent.DRAG_START)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val currentIdx = localSources.indexOfFirst {
+                                                it.name.equals(itemKey, ignoreCase = true)
+                                            }
+                                            if (currentIdx == -1) return@detectDragGestures
+                                            if (dragOffsetY > rowStepPx * 0.65f && currentIdx < localSources.lastIndex) {
+                                                val mutable = localSources.toMutableList()
+                                                val moved = mutable.removeAt(currentIdx)
+                                                mutable.add(currentIdx + 1, moved)
+                                                localSources = mutable
+                                                dragOffsetY -= rowStepPx
+                                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                            } else if (dragOffsetY < -rowStepPx * 0.65f && currentIdx > 0) {
+                                                val mutable = localSources.toMutableList()
+                                                val moved = mutable.removeAt(currentIdx)
+                                                mutable.add(currentIdx - 1, moved)
+                                                localSources = mutable
+                                                dragOffsetY += rowStepPx
+                                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            val finalOrder = localSources.map { it.name }
+                                            draggingKey = null
+                                            dragOffsetY = 0f
+                                            onCommitOrder(finalOrder)
+                                            haptics.perform(HapticEvent.CONFIRM)
+                                        },
+                                        onDragCancel = {
+                                            draggingKey = null
+                                            dragOffsetY = 0f
+                                            localSources = sources
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_drag_handle_24),
+                                contentDescription = "Drag to reorder",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun QualityPrioritySheetContent(
+        qualityOrder: List<Int>,
+        onMove: (from: Int, to: Int) -> Unit,
+        onCommitOrder: (List<Int>) -> Unit,
+    ) {
+        val haptics = rememberAppHaptics()
+        val density = LocalDensity.current
+        val rowStepPx = with(density) { 68.dp.toPx() }
+
+        var localOrder by remember { mutableStateOf(qualityOrder) }
+        var draggingQuality by remember { mutableIntStateOf(-1) }
+        var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(qualityOrder, draggingQuality) {
+            if (draggingQuality == -1) {
+                localOrder = qualityOrder
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sources_selection_quality_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+
+            localOrder.forEachIndexed { index, quality ->
+                val isDragging = draggingQuality == quality
+                val scale by animateFloatAsState(
+                    targetValue = if (isDragging) 1.03f else 1f,
+                    label = "quality_drag_scale",
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging) 2f else 0f)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = if (isDragging) dragOffsetY else 0f
+                            shadowElevation = if (isDragging) 12f else 0f
+                        }
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            if (index == 0) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        )
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index == 0) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (index == 0) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        text = SourceSelectionStore.formatQualityTitle(quality),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = index > 0,
+                        onClick = {
+                            haptics.perform(HapticEvent.SEGMENT_TICK)
+                            onMove(index, index - 1)
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.round_keyboard_arrow_up_24),
+                            contentDescription = "Move up",
+                            tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        enabled = index < localOrder.lastIndex,
+                        onClick = {
+                            haptics.perform(HapticEvent.SEGMENT_TICK)
+                            onMove(index, index + 1)
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_down_24),
+                            contentDescription = "Move down",
+                            tint = if (index < localOrder.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .pointerInput(quality, rowStepPx) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        draggingQuality = quality
+                                        dragOffsetY = 0f
+                                        haptics.perform(HapticEvent.DRAG_START)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetY += dragAmount.y
+                                        val currentIdx = localOrder.indexOf(quality)
+                                        if (currentIdx == -1) return@detectDragGestures
+                                        if (dragOffsetY > rowStepPx * 0.65f && currentIdx < localOrder.lastIndex) {
+                                            val mutable = localOrder.toMutableList()
+                                            val moved = mutable.removeAt(currentIdx)
+                                            mutable.add(currentIdx + 1, moved)
+                                            localOrder = mutable
+                                            dragOffsetY -= rowStepPx
+                                            haptics.perform(HapticEvent.SEGMENT_TICK)
+                                        } else if (dragOffsetY < -rowStepPx * 0.65f && currentIdx > 0) {
+                                            val mutable = localOrder.toMutableList()
+                                            val moved = mutable.removeAt(currentIdx)
+                                            mutable.add(currentIdx - 1, moved)
+                                            localOrder = mutable
+                                            dragOffsetY += rowStepPx
+                                            haptics.perform(HapticEvent.SEGMENT_TICK)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val finalOrder = localOrder.toList()
+                                        draggingQuality = -1
+                                        dragOffsetY = 0f
+                                        onCommitOrder(finalOrder)
+                                        haptics.perform(HapticEvent.CONFIRM)
+                                    },
+                                    onDragCancel = {
+                                        draggingQuality = -1
+                                        dragOffsetY = 0f
+                                        localOrder = qualityOrder
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_drag_handle_24),
+                            contentDescription = "Drag to reorder",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.sources_selection_quality_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun InfoCard(
+        text: String,
+        modifier: Modifier = Modifier,
+    ) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(14.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

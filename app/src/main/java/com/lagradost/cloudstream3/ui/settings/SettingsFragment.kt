@@ -231,6 +231,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
                 settingsProviders to R.id.action_navigation_global_to_navigation_settings_providers,
                 settingsUpdates to R.id.action_navigation_global_to_navigation_settings_updates,
                 settingsExtensions to R.id.action_navigation_global_to_navigation_settings_extensions,
+                settingsSourcesSelection to R.id.action_navigation_global_to_navigation_settings_sources,
             ).forEach { (view, navigationId) ->
                 view.apply {
                     setOnClickListener {
