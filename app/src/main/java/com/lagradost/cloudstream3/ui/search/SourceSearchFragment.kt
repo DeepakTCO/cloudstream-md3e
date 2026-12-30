@@ -406,7 +406,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(cellWidth),
+                    columns = GridCells.Fixed(3),
                     // Posters scroll under the floating dock; the extra bottom space frees the last row.
                     contentPadding = PaddingValues(
                         start = 12.dp,
@@ -422,24 +422,10 @@ class SourceSearchFragment : BaseComposeFragment() {
                         results,
                         key = { index, card -> "${card.url}#$index" },
                     ) { index, card ->
-                        val cardInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        val cardPressed by cardInteraction.collectIsPressedAsState()
-                        val cardScale by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (cardPressed) 0.93f else 1f,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
-                            ),
-                            label = "posterBounce",
-                        )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = cardScale
-                                    scaleY = cardScale
-                                }
-                                .clickable(interactionSource = cardInteraction, indication = androidx.compose.foundation.LocalIndication.current) {
+                                .clickable {
                                     haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
                                     SearchHelper.handleSearchClickCallback(
                                         SearchClickCallback(SEARCH_ACTION_LOAD, view, index, card)

@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.player
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
+import com.lagradost.cloudstream3.utils.expandTall
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -535,16 +536,23 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
         val binding = SubtitleOffsetBinding.inflate(LayoutInflater.from(ctx), null, false)
 
-        // Use dialog as opposed to alertdialog to get fullscreen
-        val dialog = Dialog(ctx, R.style.DialogFullscreenPlayer).apply {
-            setContentView(binding.root)
+        val dialog: Dialog = if (!isLayout(TV)) {
+            com.google.android.material.bottomsheet.BottomSheetDialog(ctx).apply {
+                setContentView(binding.root)
+                show()
+                expandTall(0.90f)
+            }
+        } else {
+            // Use dialog as opposed to alertdialog to get fullscreen on TV
+            Dialog(ctx, R.style.DialogFullscreenPlayer).apply {
+                setContentView(binding.root)
+                show()
+                val isPortrait =
+                    ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                fixSystemBarsPadding(binding.root, fixIme = isPortrait)
+            }
         }
         this.selectSubtitlesDialog = dialog
-        dialog.show()
-
-        val isPortrait =
-            ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        fixSystemBarsPadding(binding.root, fixIme = isPortrait)
 
         var currentOffset = subtitleDelay
         binding.apply {

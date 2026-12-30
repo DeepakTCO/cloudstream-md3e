@@ -576,6 +576,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         isPlayerActive.set(true)
         // manage UI
         binding?.playerLoadingOverlay?.isVisible = false
+        binding?.overlayLoadingSkipButton?.isVisible = false
         val isTorrent =
             link.first?.type == ExtractorLinkType.MAGNET || link.first?.type == ExtractorLinkType.TORRENT
 
@@ -1796,6 +1797,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (!isPlayerActive.compareAndSet(false, true)) {
             return
         }
+        binding?.overlayLoadingSkipButton?.isVisible = false
         // Open background extraction gate immediately so remaining sources load in the background.
         viewModel.releasePriorityGate()
         loadLink(firstAvailableLink, false)
@@ -1960,6 +1962,10 @@ class GeneratorPlayer : FullScreenPlayer() {
             id = viewModel.state.generatorState?.id,
             meta = currentMeta,
             nextMeta = nextMeta,
+            links = viewModel.state.links,
+            subtitles = viewModel.state.subtitles,
+            selectedLink = currentSelectedLink ?: viewModel.activeSelectedLink,
+            selectedSubtitle = currentSelectedSubtitles ?: viewModel.activeSelectedSubtitle,
         )
         val reopen: (MiniPlayer.Session) -> Unit = { saved ->
             host.navigate(
@@ -2701,8 +2707,13 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onBindingCreated(binding: FragmentPlayerBinding, savedInstanceState: Bundle?) {
-        // Only one video at a time.
-        MiniPlayer.close()
+        val handedOff = MiniPlayer.takePendingExpand()
+        if (handedOff != null) {
+            player = handedOff.player
+        } else {
+            // Only one video at a time.
+            MiniPlayer.close()
+        }
         viewModel = ViewModelProvider(this)[PlayerGeneratorViewModel::class.java]
         sync = ViewModelProvider(this)[SyncViewModel::class.java]
 
@@ -2787,7 +2798,25 @@ class GeneratorPlayer : FullScreenPlayer() {
         viewModel.sessionUuid = uuid
 
         val snapshotToRestore = restoredSnapshot
-        if (snapshotToRestore != null) {
+        if (handedOff != null) {
+            val mergedLinks = handedOff.links.ifEmpty {
+                listOfNotNull(handedOff.currentLink).toSet()
+            }
+            viewModel.restoreCachedState(
+                newGenerator = activeGenerator,
+                index = activeIndex,
+                cachedLinks = mergedLinks,
+                cachedSubtitles = handedOff.subtitles,
+            )
+            val livePos = handedOff.player.getPosition()?.takeIf { it > 0L } ?: 0L
+            viewModel.savedPositionMs = livePos
+            viewModel.savedWasPlaying = handedOff.player.getIsPlaying()
+            viewModel.activeSelectedLink = handedOff.currentLink
+            viewModel.activeSelectedSubtitle = handedOff.selectedSubtitle
+            currentSelectedLink = handedOff.currentLink
+            currentSelectedSubtitles = handedOff.selectedSubtitle
+            lastRecordedPosition = livePos
+        } else if (snapshotToRestore != null) {
             viewModel.restoreCachedState(
                 newGenerator = activeGenerator,
                 index = activeIndex,
@@ -2844,7 +2873,33 @@ class GeneratorPlayer : FullScreenPlayer() {
         preferredAutoSelectSubtitles = getAutoSelectLanguageTagIETF()
 
         val selectedLink = currentSelectedLink ?: viewModel.activeSelectedLink
-        if (selectedLink == null) {
+        if (handedOff != null) {
+            // Live player handed straight back from MiniPlayer / PiP: attach with zero reload.
+            isPlayerActive.set(true)
+            binding.playerLoadingOverlay.isVisible = false
+            binding.overlayLoadingSkipButton.isVisible = false
+            playerView?.player = handedOff.player.currentExoPlayer
+            val liveStatus = when {
+                handedOff.player.getIsPlaying() -> CSPlayerLoading.IsPlaying
+                handedOff.buffering -> CSPlayerLoading.IsBuffering
+                else -> CSPlayerLoading.IsPaused
+            }
+            currentPlayerStatus = liveStatus
+            playerHostView?.updateIsPlaying(liveStatus, liveStatus)
+            val isTorrent = handedOff.currentLink?.first?.type == ExtractorLinkType.MAGNET ||
+                handedOff.currentLink?.first?.type == ExtractorLinkType.TORRENT
+            playerBinding?.downloadHeader?.isVisible = false
+            playerBinding?.downloadHeaderToggle?.isVisible = isTorrent
+            if (!isLayout(PHONE)) {
+                playerBinding?.downloadBothHeader?.isVisible = isTorrent
+            }
+            setTitle()
+            handedOff.player.getAspectRatio()?.let { ratio ->
+                setPlayerDimen(ratio.numerator to ratio.denominator)
+            }
+            showPlayerMetadata()
+            playerStatusChanged()
+        } else if (selectedLink == null) {
             viewModel.loadLinks()
         } else {
             // Restored from ViewModel or PlayerSessionCache: resume right on the cached
@@ -2910,7 +2965,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             // Downloaded subtitles cannot be selected immediately after loading since
             // player.getCurrentPreferredSubtitle() cannot fetch data from non-loaded subtitles
             // Resulting in unselecting the downloaded subtitle
-            if (subtitles.lastOrNull()?.origin != SubtitleOrigin.DOWNLOADED_FILE) {
+            if (currentSelectedSubtitles == null &&
+                subtitles.lastOrNull()?.origin != SubtitleOrigin.DOWNLOADED_FILE
+            ) {
                 autoSelectSubtitles()
             }
         }
@@ -2944,7 +3001,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             val sortedLinks = viewModel.state.sortLinks(apiName)
             val usableLinks = sortedLinks.count { link -> link.shouldUseLink }
 
-            val turnVisible = usableLinks > 0 && viewModel.generator?.canSkipLoading == true
+            val turnVisible = !isPlayerActive.get() && usableLinks > 0 && viewModel.generator?.canSkipLoading == true
             val wasGone = binding.overlayLoadingSkipButton.isGone
 
             binding.overlayLoadingSkipButton.apply {

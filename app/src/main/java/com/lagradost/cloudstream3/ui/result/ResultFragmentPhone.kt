@@ -7,9 +7,12 @@ import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +25,7 @@ import android.view.animation.Animation
 import android.view.animation.DecelerateInterpolator
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.ContextThemeWrapper
@@ -33,6 +37,11 @@ import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.app.MediaRouteChooserDialogFragment
+import androidx.mediarouter.app.MediaRouteControllerDialog
+import androidx.mediarouter.app.MediaRouteControllerDialogFragment
+import androidx.mediarouter.app.MediaRouteDialogFactory
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
 import com.discord.panels.PanelsChildGestureRegionObserver
@@ -40,6 +49,7 @@ import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
+import com.lagradost.cloudstream3.utils.roundAsGroup
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
@@ -815,6 +825,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     if (act.isCastApiAvailable()) {
                         try {
                             CastButtonFactory.setUpMediaRouteButton(act, this)
+                            dialogFactory = RoundedMediaRouteDialogFactory
                             CastContext.getSharedInstance(act.applicationContext) {
                                 it.run()
                             }.addOnCompleteListener {
@@ -1642,6 +1653,76 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             } ?: run {
                 recommendationBinding?.resultRecommendationsFilterButton?.isVisible = false
             }
+        }
+    }
+}
+
+private object RoundedMediaRouteDialogFactory : MediaRouteDialogFactory() {
+    override fun onCreateChooserDialogFragment(): MediaRouteChooserDialogFragment =
+        RoundedMediaRouteChooserDialogFragment()
+
+    override fun onCreateControllerDialogFragment(): MediaRouteControllerDialogFragment =
+        RoundedMediaRouteControllerDialogFragment()
+}
+
+private fun styleCastDialog(dialog: Dialog) {
+    val ctx = dialog.context
+    val window = dialog.window ?: return
+    val card = GradientDrawable().apply {
+        setColor(ctx.colorFromAttribute(R.attr.popupItemColor))
+        cornerRadius = 28.toPx.toFloat()
+    }
+    window.setBackgroundDrawable(InsetDrawable(card, 16.toPx, 0, 16.toPx, 0))
+    window.setDimAmount(0.55f)
+    dialog.setCanceledOnTouchOutside(true)
+
+    fun styleLists(view: View) {
+        if (view is ListView) {
+            view.divider = null
+            view.dividerHeight = 0
+            view.clipToPadding = false
+            view.roundAsGroup()
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                styleLists(view.getChildAt(i))
+            }
+        }
+    }
+    window.decorView.post { styleLists(window.decorView) }
+}
+
+class RoundedMediaRouteChooserDialogFragment : MediaRouteChooserDialogFragment() {
+    override fun onCreateChooserDialog(
+        context: Context,
+        savedInstanceState: Bundle?,
+    ): MediaRouteChooserDialog = object : MediaRouteChooserDialog(context) {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            styleCastDialog(this)
+        }
+
+        override fun onStart() {
+            super.onStart()
+            styleCastDialog(this)
+        }
+    }
+}
+
+class RoundedMediaRouteControllerDialogFragment : MediaRouteControllerDialogFragment() {
+    override fun onCreateControllerDialog(
+        context: Context,
+        savedInstanceState: Bundle?,
+    ): MediaRouteControllerDialog = object : MediaRouteControllerDialog(context) {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            styleCastDialog(this)
+        }
+
+        override fun onStart() {
+            super.onStart()
+            styleCastDialog(this)
         }
     }
 }

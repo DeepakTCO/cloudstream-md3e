@@ -24,13 +24,29 @@ class SourceLoadCoordinator(
     val topSources: List<SourceSelectionStore.SourceEntry>,
 ) : SourceTargetHook {
     companion object {
-        // Short head-start windows so top-3 extractors run first without ever stalling the other 25+ sources.
-        private const val NO_TOP_MATCH_GRACE_MS = 120L
-        private const val TOP_HEAD_START_MS = 750L
+        // Minimal head-start windows so top-3 extractors fire first without slowing down the other 25+ sources.
+        private const val NO_TOP_MATCH_GRACE_MS = 40L
+        private const val TOP_HEAD_START_MS = 200L
         private val normalizeRegex = Regex("[^a-z0-9]")
 
         private fun normalize(value: String): String =
             value.lowercase().replace(normalizeRegex, "")
+    }
+
+    private class PreparedTopSource(
+        val entry: SourceSelectionStore.SourceEntry,
+        val normName: String,
+        val lowerExtractors: Set<String>,
+    )
+
+    private val preparedTop: List<PreparedTopSource> = topSources.map { entry ->
+        PreparedTopSource(
+            entry = entry,
+            normName = normalize(entry.name),
+            lowerExtractors = entry.extractorNames
+                .mapNotNull { it.trim().lowercase().takeIf(String::isNotBlank) }
+                .toSet(),
+        )
     }
 
     private val priorityGate = CompletableDeferred<Unit>()
@@ -46,23 +62,20 @@ class SourceLoadCoordinator(
     }
 
     override fun matchTopPriority(extractorName: String, inputUrl: String, mainUrl: String): Int {
-        if (topSources.isEmpty()) return -1
-        val cleanExtractor = extractorName.trim()
-        val normExtractor = normalize(cleanExtractor)
+        if (preparedTop.isEmpty() || priorityGate.isCompleted) return -1
+        val cleanExtractor = extractorName.trim().lowercase()
+        val normExtractor = if (cleanExtractor.isNotEmpty()) normalize(cleanExtractor) else ""
         val inputHost = SourceSelectionStore.extractHost(inputUrl)
         val mainHost = SourceSelectionStore.extractHost(mainUrl)
 
-        topSources.forEachIndexed { index, entry ->
-            if (cleanExtractor.isNotBlank() &&
-                entry.extractorNames.any { it.equals(cleanExtractor, ignoreCase = true) }
-            ) {
+        preparedTop.forEachIndexed { index, prepared ->
+            if (cleanExtractor.isNotEmpty() && cleanExtractor in prepared.lowerExtractors) {
                 return index
             }
-            if (entry.hosts.any { saved -> hostMatches(inputHost, saved) || hostMatches(mainHost, saved) }) {
+            if (prepared.entry.hosts.any { saved -> hostMatches(inputHost, saved) || hostMatches(mainHost, saved) }) {
                 return index
             }
-            val normEntry = normalize(entry.name)
-            if (normExtractor.length >= 4 && normEntry == normExtractor) {
+            if (normExtractor.length >= 4 && prepared.normName == normExtractor) {
                 return index
             }
         }

@@ -65,12 +65,35 @@ object MiniPlayer {
         val id: Int?,
         val meta: Any?,
         val nextMeta: Any?,
+        val links: Set<VideoLink> = emptySet(),
+        val subtitles: Set<SubtitleData> = emptySet(),
+        val selectedLink: VideoLink? = null,
+        val selectedSubtitle: SubtitleData? = null,
+    )
+
+    /** Live player handed straight back to [GeneratorPlayer] on expand without reloading links. */
+    class HandedOffPlayer(
+        val player: CS3IPlayer,
+        val session: Session,
+        val links: Set<VideoLink>,
+        val subtitles: Set<SubtitleData>,
+        val currentLink: VideoLink?,
+        val selectedSubtitle: SubtitleData?,
+        val buffering: Boolean,
     )
 
     private const val TICK_MS = 2_000L
     private const val CONTROLS_MS = 3_000L
     private const val RANK0_LOWER_QUALITY_WAIT_MS = 300L
     private const val RANK12_WAIT_FOR_RANK0_MS = 900L
+
+    private var pendingExpand: HandedOffPlayer? = null
+
+    fun takePendingExpand(): HandedOffPlayer? {
+        val handed = pendingExpand
+        pendingExpand = null
+        return handed
+    }
 
     private var activity: Activity? = null
     private var player: CS3IPlayer? = null
@@ -229,6 +252,7 @@ object MiniPlayer {
     }
 
     private fun attach(host: Activity, newSession: Session, onExpand: (Session) -> Unit): Boolean {
+        pendingExpand = null
         close()
         val root = host.findViewById<ViewGroup>(android.R.id.content) ?: return false
         val view = host.layoutInflater.inflate(R.layout.mini_player, root, false) as MaterialCardView
@@ -380,9 +404,70 @@ object MiniPlayer {
         ResultFragment.updateUI()
     }
 
+    /** Detaches the window and returns the live player so [GeneratorPlayer] can resume with zero reload. */
+    private fun detachWithoutReleasing(): HandedOffPlayer? {
+        if (!isActive) return null
+        val activePlayer = player ?: return null
+        val currentSession = session ?: return null
+        if (activePlayer.currentExoPlayer == null) return null
+
+        val handedLinks = loader?.state?.links?.takeIf { it.isNotEmpty() } ?: currentSession.links
+        val handedSubs = loader?.state?.subtitles?.takeIf { it.isNotEmpty() } ?: currentSession.subtitles
+        val handedLink = currentLink ?: currentSession.selectedLink
+        val handedSub = currentSession.selectedSubtitle
+        val wasBuffering = buffering
+
+        saveProgress()
+        cancelAutoStart()
+        handler.removeCallbacksAndMessages(null)
+        unregisterReceiver()
+        stopLoader()
+
+        val host = activity
+        val view = card
+        layoutListener?.let { listener ->
+            host?.findViewById<View>(android.R.id.content)?.viewTreeObserver
+                ?.removeOnGlobalLayoutListener(listener)
+        }
+        video?.player = null
+        video?.keepScreenOn = false
+        (view?.parent as? ViewGroup)?.removeView(view)
+
+        safe { activePlayer.releaseCallbacks() }
+        if (inSystemPip) CommonActivity.isInPIPMode = false
+
+        activity = null
+        currentLink = null
+        playbackAttemptStartMs = 0L
+        recordedAttemptForLink = null
+        player = null
+        session = null
+        card = null
+        video = null
+        expandAction = null
+        layoutListener = null
+        inSystemPip = false
+        controlsShown = false
+        buffering = false
+        ResultFragment.updateUI()
+
+        return HandedOffPlayer(
+            player = activePlayer,
+            session = currentSession,
+            links = handedLinks,
+            subtitles = handedSubs,
+            currentLink = handedLink,
+            selectedSubtitle = handedSub,
+            buffering = wasBuffering,
+        )
+    }
+
     /** Only closes if [host] owns the window, so another activity cannot remove it. */
     fun onHostDestroyed(host: Activity) {
-        if (activity === host) close()
+        if (activity === host) {
+            pendingExpand = null
+            close()
+        }
     }
 
     /** The app is no longer visible, which also covers the system window being dismissed. */
@@ -416,7 +501,12 @@ object MiniPlayer {
     private fun expand() {
         val current = session ?: return
         val open = expandAction ?: return
-        close()
+        val handed = detachWithoutReleasing()
+        if (handed != null) {
+            pendingExpand = handed
+        } else {
+            close()
+        }
         open(current)
     }
 
