@@ -369,9 +369,14 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        DropdownMenu(expanded = extraDialog, onDismissRequest = {
-            extraDialog = false
-        }, shape = RoundedShape()) {
+        DropdownMenu(
+            expanded = extraDialog,
+            onDismissRequest = { extraDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 6.dp
+        ) {
             DropdownMenuItem(text = {
                 Text(text = stringResource(R.string.add_repository))
             }, onClick = {

@@ -337,6 +337,10 @@ fun SelectItem(
             modifier = Modifier.exposedDropdownSize(),
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+            shadowElevation = 6.dp,
         ) {
             options.forEachIndexed { index, text ->
                 DropdownMenuItem(

@@ -130,25 +130,26 @@
                             tools:text="121min" />
                     </com.lagradost.cloudstream3.widget.FlowLayout>
 
-                    <FrameLayout
+                    <androidx.core.widget.NestedScrollView
+                        android:id="@+id/resultview_preview_description_scroll"
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent">
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:fadeScrollbars="true"
+                        android:fadingEdgeLength="14dp"
+                        android:overScrollMode="ifContentScrolls"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="6dp"
+                        android:requiresFadingEdge="vertical"
+                        android:scrollbars="vertical">
 
                         <TextView
                             android:id="@+id/resultview_preview_description"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-
-                            android:ellipsize="end"
                             android:textColor="?attr/textColor"
                             tools:text="Ryan Quicksave Romano is an eccentric adventurer with a strange power: he can create a save-point in time and redo his life whenever he dies. Arriving in New Rome, the glitzy capital of sin of a rebuilding Europe, he finds the city torn between mega-corporations, sponsored heroes, superpowered criminals, and true monsters. It's a time of chaos, where potions can grant the power to rule the world and dangers lurk everywhere. " />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="20dp"
-                            android:layout_gravity="bottom"
-                            android:background="@drawable/background_shadow" />
-                    </FrameLayout>
+                    </androidx.core.widget.NestedScrollView>
                 </LinearLayout>
             </LinearLayout>
 

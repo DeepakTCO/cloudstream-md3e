@@ -3,12 +3,14 @@ package com.lagradost.cloudstream3.utils
 import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.activity.BackEventCompat
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream4.haptics.HapticEvent
 import com.lagradost.cloudstream4.haptics.performAppHaptic
+import kotlin.math.abs
 
 /**
  * Lightweight, zero-dependency bouncy spring and predictive-back view animation helpers.
@@ -21,8 +23,8 @@ object BounceAnimations {
 
     /**
      * Attaches a playful press-squeeze, bouncy spring-release animation, and Metrolist haptic
-     * press feedback to any View. Always returns false so clicks, long-presses, ripples, and
-     * scroll gestures work identically.
+     * press feedback to any View. Haptics fire only on confirmed taps (not scrolls or drags).
+     * Always returns false so clicks, long-presses, ripples, and scroll gestures work identically.
      */
     @SuppressLint("ClickableViewAccessibility")
     fun View.attachBounceOnTouch(
@@ -38,13 +40,18 @@ object BounceAnimations {
         } else {
             OvershootInterpolator(overshootTension)
         }
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+        var downRawX = 0f
+        var downRawY = 0f
+        var movedBeyondSlop = false
 
         setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (v.isClickable || v.isLongClickable) {
-                        v.performAppHaptic(HapticEvent.PRESS)
-                    }
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    movedBeyondSlop = false
                     v.animate().cancel()
                     v.animate()
                         .scaleX(pressedScale)
@@ -54,7 +61,44 @@ object BounceAnimations {
                         .start()
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_MOVE -> {
+                    if (!movedBeyondSlop) {
+                        val dx = abs(event.rawX - downRawX)
+                        val dy = abs(event.rawY - downRawY)
+                        if (dx > touchSlop || dy > touchSlop) {
+                            movedBeyondSlop = true
+                            v.animate().cancel()
+                            v.animate()
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .setDuration(180L)
+                                .setInterpolator(springUp)
+                                .start()
+                        }
+                    }
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val isTap = !movedBeyondSlop &&
+                        v.isEnabled &&
+                        (v.isClickable || v.isLongClickable) &&
+                        event.x >= 0f && event.x <= v.width &&
+                        event.y >= 0f && event.y <= v.height &&
+                        (event.eventTime - event.downTime) < longPressTimeout
+                    if (isTap) {
+                        v.performAppHaptic(HapticEvent.PRESS)
+                    }
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(220L)
+                        .setInterpolator(springUp)
+                        .start()
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    movedBeyondSlop = true
                     v.animate().cancel()
                     v.animate()
                         .scaleX(1f)

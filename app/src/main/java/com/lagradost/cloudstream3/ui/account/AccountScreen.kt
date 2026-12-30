@@ -417,9 +417,14 @@ object AccountScreen {
                                 painter = painterResource(R.drawable.add_photo_alternate_24px),
                                 contentDescription = null
                             )
-                            DropdownMenu(expanded = selectProfileImage, onDismissRequest = {
-                                selectProfileImage = false
-                            }, shape = RoundedShape()) {
+                            DropdownMenu(
+                                expanded = selectProfileImage,
+                                onDismissRequest = { selectProfileImage = false },
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tonalElevation = 4.dp,
+                                shadowElevation = 6.dp
+                            ) {
                                 DropdownMenuItem(
                                     text = { Text(text = stringResource(R.string.edit_profile_image_url)) },
                                     onClick = {

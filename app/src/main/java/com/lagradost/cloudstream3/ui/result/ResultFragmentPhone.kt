@@ -661,37 +661,77 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
 
             resultOverflow.setOnClickListener { anchor ->
+                val iconTint = anchor.context.colorFromAttribute(R.attr.textColor)
+                data class OverflowEntry(val id: Int, val title: String, val iconRes: Int)
                 val menuItems = buildList {
                     if (mediaRouteButton.isVisible) {
-                        add(R.id.media_route_button to getString(R.string.player_settings_select_cast_device))
+                        add(
+                            OverflowEntry(
+                                R.id.media_route_button,
+                                getString(R.string.player_settings_select_cast_device),
+                                R.drawable.cast
+                            )
+                        )
                     }
                     if (resultFavorite.isVisible) {
-                        val favoriteLabel = if (viewModel.favoriteStatus.value == true) {
+                        val isFav = viewModel.favoriteStatus.value == true
+                        val favoriteLabel = if (isFav) {
                             R.string.action_remove_from_favorites
                         } else {
                             R.string.action_add_to_favorites
                         }
-                        add(R.id.result_favorite to getString(favoriteLabel))
+                        val favoriteIcon = if (isFav) {
+                            R.drawable.ic_baseline_favorite_24
+                        } else {
+                            R.drawable.ic_baseline_favorite_border_24
+                        }
+                        add(OverflowEntry(R.id.result_favorite, getString(favoriteLabel), favoriteIcon))
                     }
                     if (resultSubscribe.isVisible) {
-                        val subscribeLabel = if (viewModel.subscribeStatus.value == true) {
-                            "Unsubscribe"
+                        val isSub = viewModel.subscribeStatus.value == true
+                        val subscribeLabel = if (isSub) "Unsubscribe" else "Subscribe"
+                        val subscribeIcon = if (isSub) {
+                            R.drawable.ic_baseline_notifications_active_24
                         } else {
-                            "Subscribe"
+                            R.drawable.baseline_notifications_none_24
                         }
-                        add(R.id.result_subscribe to subscribeLabel)
+                        add(OverflowEntry(R.id.result_subscribe, subscribeLabel, subscribeIcon))
                     }
                     if (resultShare.hasOnClickListeners()) {
-                        add(R.id.result_share to getString(R.string.result_share))
+                        add(
+                            OverflowEntry(
+                                R.id.result_share,
+                                getString(R.string.result_share),
+                                R.drawable.ic_outline_share_24
+                            )
+                        )
                     }
                     if (resultOpenInBrowser.isVisible && resultOpenInBrowser.hasOnClickListeners()) {
-                        add(R.id.result_open_in_browser to getString(R.string.result_open_in_browser))
+                        add(
+                            OverflowEntry(
+                                R.id.result_open_in_browser,
+                                getString(R.string.result_open_in_browser),
+                                R.drawable.ic_baseline_open_in_new_24
+                            )
+                        )
                     }
                     if (resultSearch.isVisible) {
-                        add(R.id.result_search to getString(R.string.result_search_tooltip))
+                        add(
+                            OverflowEntry(
+                                R.id.result_search,
+                                getString(R.string.result_search_tooltip),
+                                R.drawable.search_icon
+                            )
+                        )
                     }
                     if (resultMiniSync.isVisible) {
-                        add(R.id.result_mini_sync to "Sync status")
+                        add(
+                            OverflowEntry(
+                                R.id.result_mini_sync,
+                                "Sync status",
+                                R.drawable.baseline_sync_24
+                            )
+                        )
                     }
                 }
 
@@ -699,11 +739,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     val popup = PopupMenu(
                         ContextThemeWrapper(anchor.context, R.style.PopupMenu),
                         anchor,
-                        Gravity.END
+                        Gravity.END,
+                        androidx.appcompat.R.attr.actionOverflowMenuStyle,
+                        0
                     )
-                    menuItems.forEach { (id, title) ->
-                        popup.menu.add(0, id, 0, title)
+                    menuItems.forEach { entry ->
+                        val item = popup.menu.add(0, entry.id, 0, entry.title)
+                        androidx.core.content.ContextCompat.getDrawable(anchor.context, entry.iconRes)
+                            ?.mutate()
+                            ?.let { drawable ->
+                                drawable.setTint(iconTint)
+                                item.icon = drawable
+                            }
                     }
+                    @Suppress("RestrictedApi")
+                    (popup.menu as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
                     popup.setOnMenuItemClickListener { item ->
                         when (item.itemId) {
                             R.id.media_route_button -> mediaRouteButton.performClick()

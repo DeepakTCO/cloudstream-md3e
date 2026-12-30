@@ -1152,11 +1152,35 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     maxWidth = resources.displayMetrics.widthPixels
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                 }
+                binding.resultviewPreviewDescriptionScroll?.let { scroll ->
+                    scroll.isNestedScrollingEnabled = false
+                    var startY = 0f
+                    scroll.setOnTouchListener { v, event ->
+                        when (event.actionMasked) {
+                            android.view.MotionEvent.ACTION_DOWN -> {
+                                startY = event.y
+                                val canScroll = v.canScrollVertically(1) || v.canScrollVertically(-1)
+                                v.parent?.requestDisallowInterceptTouchEvent(canScroll)
+                            }
+                            android.view.MotionEvent.ACTION_MOVE -> {
+                                val dy = event.y - startY
+                                val draggingDownAtTop = dy > 0f && !v.canScrollVertically(-1)
+                                val draggingUpAtBottom = dy < 0f && !v.canScrollVertically(1)
+                                v.parent?.requestDisallowInterceptTouchEvent(!(draggingDownAtTop || draggingUpAtBottom))
+                            }
+                            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                        }
+                        false
+                    }
+                }
             }
             bottomPreviewPopup = builder
             binding
         })
 
+        ret.resultviewPreviewDescriptionScroll?.scrollTo(0, 0)
         return ret
     }
 

@@ -24,6 +24,15 @@
         <item name="bottomSheetDialogTheme">@style/AppBottomSheetDialogTheme</item>
         <item name="searchViewStyle">@style/AppSearchViewStyle</item>
         <item name="android:searchViewStyle">@style/AndroidSearchView</item>
+        <item name="popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/AppOverflowPopupMenu</item>
+        <item name="listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="android:listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="android:dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="popupMenuBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
 
         <item name="tabStyle">@style/Theme.Widget.Tabs</item>
         <item name="android:divider">@color/transparent</item>
@@ -663,8 +672,59 @@
         <item name="android:navigationBarColor">?attr/primaryBlackBackground</item>
     </style>
 
-    <style name="PopupMenu" parent="@android:style/Widget.PopupMenu">
-        <item name="android:backgroundTint">?attr/primaryBlackBackground</item>
+    <style name="AppPopupMenu" parent="@style/Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:overlapAnchor">false</item>
+    </style>
+
+    <style name="AppOverflowPopupMenu" parent="@style/Widget.Material3.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:overlapAnchor">false</item>
+    </style>
+
+    <style name="AppListPopupWindow" parent="@style/Widget.AppCompat.ListPopupWindow">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:dropDownSelector">@drawable/md3e_popup_item_ripple</item>
+    </style>
+
+    <style name="AppDropDownListView" parent="@style/Widget.AppCompat.ListView.DropDown">
+        <item name="android:listSelector">@drawable/md3e_popup_item_ripple</item>
+        <item name="android:divider">@null</item>
+        <item name="android:dividerHeight">0dp</item>
+        <item name="android:overScrollMode">ifContentScrolls</item>
+        <item name="android:clipToPadding">false</item>
+    </style>
+
+    <!-- Theme overlay passed to ContextThemeWrapper when constructing PopupMenu instances. -->
+    <style name="PopupMenu" parent="">
+        <item name="popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/AppOverflowPopupMenu</item>
+        <item name="listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="android:listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="android:dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="popupMenuBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:listPreferredItemHeightSmall">48dp</item>
+        <item name="android:listPreferredItemPaddingStart">18dp</item>
+        <item name="android:listPreferredItemPaddingEnd">18dp</item>
+        <item name="android:listPreferredItemPaddingLeft">18dp</item>
+        <item name="android:listPreferredItemPaddingRight">18dp</item>
+        <item name="android:textColor">?attr/textColor</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="fontFamily">@font/nunito</item>
+        <item name="android:itemBackground">@drawable/md3e_popup_item_ripple</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.Material3.BodyMedium</item>
+        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.Material3.BodyMedium</item>
     </style>
 
     <style name="CustomPreferenceThemeOverlay" parent="@style/PreferenceThemeOverlay">
