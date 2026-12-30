@@ -3,8 +3,10 @@
     android:shape="rectangle">
     <!-- Material 3 Expressive solid rounded overflow/popup menu container. -->
     <solid android:color="?attr/primaryGrayBackground" />
-    <corners android:radius="22dp" />
+    <corners android:radius="24dp" />
     <padding
-        android:bottom="6dp"
-        android:top="6dp" />
+        android:bottom="8dp"
+        android:left="8dp"
+        android:right="8dp"
+        android:top="8dp" />
 </shape>

@@ -369,54 +369,41 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        DropdownMenu(
-            expanded = extraDialog,
-            onDismissRequest = { extraDialog = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp
-        ) {
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.add_repository))
-            }, onClick = {
+        val overflowItems = buildList<Pair<String, () -> Unit>> {
+            add(stringResource(R.string.add_repository) to {
                 scope.launch {
                     openRepositoryDialog(clipboard = clipboard, onAction = onAction)
                     extraDialog = false
                 }
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.category_provider_test))
-            }, onClick = {
+            add(stringResource(R.string.category_provider_test) to {
                 extraDialog = false
                 activity?.navigate(R.id.navigation_test_providers)
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.installed_plugins))
-            }, onClick = {
+            add(stringResource(R.string.installed_plugins) to {
                 extraDialog = false
                 openInstalledPlugins()
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.update_plugins_manually))
-            }, onClick = {
+            add(stringResource(R.string.update_plugins_manually) to {
                 extraDialog = false
                 onAction(UpdateAllPlugins)
             })
-
             /**
              * Easier to debug the system if we have this.
              * No need to translate this IMPO
-             * */
+             */
             if (BuildConfig.DEBUG) {
-                DropdownMenuItem(text = {
-                    Text(text = "Delete all repositories")
-                }, onClick = {
+                add("Delete all repositories" to {
                     extraDialog = false
                     onAction(ExtensionsAction.DeleteAllRepositories)
                 })
             }
         }
+        com.lagradost.cloudstream4.compose.ExpressiveDropdownMenu(
+            expanded = extraDialog,
+            onDismissRequest = { extraDialog = false },
+            items = overflowItems,
+        )
 
         var languageDialog by remember { mutableStateOf(false) }
         var deleteDialog by remember { mutableStateOf(false) }

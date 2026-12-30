@@ -417,36 +417,24 @@ object AccountScreen {
                                 painter = painterResource(R.drawable.add_photo_alternate_24px),
                                 contentDescription = null
                             )
-                            DropdownMenu(
+                            com.lagradost.cloudstream4.compose.ExpressiveDropdownMenu(
                                 expanded = selectProfileImage,
                                 onDismissRequest = { selectProfileImage = false },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tonalElevation = 4.dp,
-                                shadowElevation = 6.dp
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_url)) },
-                                    onClick = {
+                                items = listOf(
+                                    stringResource(R.string.edit_profile_image_url) to {
                                         pendingDialog = WaitForDialogType.NewProfileUrl
                                         selectProfileImage = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_picker)) },
-                                    onClick = {
+                                    },
+                                    stringResource(R.string.edit_profile_image_picker) to {
                                         selectFileSelector.launchSafe(arrayOf("image/*"))
                                         selectProfileImage = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_default)) },
-                                    onClick = {
+                                    },
+                                    stringResource(R.string.edit_profile_image_default) to {
                                         pendingDialog = WaitForDialogType.NewProfilePicture
                                         selectProfileImage = false
-                                    }
-                                )
-                            }
+                                    },
+                                ),
+                            )
                         },
                         onPreferenceClick = {
                             selectProfileImage = true

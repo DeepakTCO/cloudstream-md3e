@@ -337,20 +337,35 @@ fun SelectItem(
             modifier = Modifier.exposedDropdownSize(),
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp,
+            shape = RoundedCornerShape(26.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 1f),
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
         ) {
-            options.forEachIndexed { index, text ->
-                DropdownMenuItem(
-                    text = { Text(text.toString()) },
-                    onClick = {
-                        onSelect(index)
-                        expanded = false
-                    },
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                options.forEachIndexed { index, text ->
+                    com.lagradost.cloudstream4.compose.ExpressiveMenuRow(
+                        text = text.toString(),
+                        shape = com.lagradost.cloudstream4.compose.expressiveMenuItemShape(index, options.size),
+                        backgroundColor = if (index == selectedIndex) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 1f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+                        },
+                        textColor = if (index == selectedIndex) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        onClick = {
+                            onSelect(index)
+                            expanded = false
+                        },
+                    )
+                }
             }
         }
     }

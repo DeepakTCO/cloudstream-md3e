@@ -787,9 +787,9 @@ object UIHelper {
     }
 
     /**
-     * Shows a solid-opaque, text-only Material 3 Expressive rounded overflow menu anchored to this
-     * View. Uses a [com.google.android.material.card.MaterialCardView] with an opaque color int so
-     * it never renders glassy or translucent across OEM ROMs, Material 3 versions, or themes.
+     * Shows a solid-opaque, symmetrical, text-only Material 3 Expressive grouped overflow menu
+     * anchored to this View. Uses a shadow-padded wrapper + solid rounded LinearLayout outline so
+     * hardware shadows, corners, and anchor alignment are exact across every OEM ROM and theme.
      */
     fun View.showExpressivePopupMenu(
         items: List<Pair<Int, String>>,
@@ -800,114 +800,176 @@ object UIHelper {
         val dm = ctx.resources.displayMetrics
         val dp = dm.density
 
-        val bgColor = (ctx.colorFromAttribute(R.attr.popupItemColor) or 0xFF000000.toInt())
-        val textColor = ctx.colorFromAttribute(R.attr.textColor)
-        val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 26)
-        val typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_medium)
-        val itemHorizontalPad = (20f * dp).toInt()
-        val itemVerticalPad = (12f * dp).toInt()
-        val minItemWidth = (196f * dp).toInt()
-        val maxPopupWidth = (dm.widthPixels * 0.85f).toInt()
-        val screenMargin = (12f * dp).toInt()
-        val anchorGap = (6f * dp).toInt()
+        val pageBg = ctx.colorFromAttribute(R.attr.primaryBlackBackground) or 0xFF000000.toInt()
+        val rawItemBg = ctx.colorFromAttribute(R.attr.popupItemColor) or 0xFF000000.toInt()
+        val textColor = ctx.colorFromAttribute(R.attr.textColor) or 0xFF000000.toInt()
+        val isLight = androidx.core.graphics.ColorUtils.calculateLuminance(pageBg) > 0.5
 
-        val card = com.google.android.material.card.MaterialCardView(ctx).apply {
-            setCardBackgroundColor(bgColor)
-            radius = 22f * dp
-            cardElevation = 10f * dp
-            useCompatPadding = true
-            strokeWidth = (1f * dp).toInt().coerceAtLeast(1)
-            this.strokeColor = strokeColor
-            clipChildren = true
-            clipToPadding = true
+        val containerColor = if (isLight) {
+            Color.WHITE
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(pageBg, Color.WHITE, 0.06f) or 0xFF000000.toInt()
+        }
+        val rowBgColor = if (isLight) {
+            rawItemBg
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(rawItemBg, Color.WHITE, 0.04f) or 0xFF000000.toInt()
+        }
+        val rippleColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, if (isLight) 24 else 36)
+
+        val typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_medium)
+        val containerRadius = 26f * dp
+        val outerRowRadius = 18f * dp
+        val innerRowRadius = 6f * dp
+        val containerPad = (8f * dp).toInt()
+        val rowGap = (3f * dp).toInt()
+        val rowPadH = (20f * dp).toInt()
+        val rowPadV = (10f * dp).toInt()
+        val rowMinH = (46f * dp).toInt()
+        val minMenuWidth = (208f * dp).toInt()
+        val screenMargin = (12f * dp).toInt()
+        val maxMenuWidth = (dm.widthPixels - screenMargin * 2).coerceAtLeast(minMenuWidth)
+        val shadowPad = (14f * dp).toInt()
+        val anchorGap = (8f * dp).toInt()
+
+        val outerWrapper = FrameLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
+            setPadding(shadowPad, shadowPad, shadowPad, shadowPad)
         }
 
-        val list = android.widget.LinearLayout(ctx).apply {
+        val card = android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            val vPad = (8f * dp).toInt()
-            setPadding(0, vPad, 0, vPad)
-            minimumWidth = minItemWidth
+            setPadding(containerPad, containerPad, containerPad, containerPad)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = containerRadius
+                setColor(containerColor)
+            }
+            elevation = 10f * dp
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, containerRadius)
+                }
+            }
+            clipToOutline = true
         }
 
         val popup = android.widget.PopupWindow(
-            card,
+            outerWrapper,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             true
         ).apply {
             isOutsideTouchable = true
-            isClippingEnabled = true
+            isClippingEnabled = false
             elevation = 0f
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             animationStyle = 0
         }
 
-        items.forEach { (id, title) ->
+        // Measure the widest label so every pill row shares one crisp symmetrical width.
+        val probe = android.widget.TextView(ctx).apply {
+            textSize = 14.5f
+            if (typeface != null) this.typeface = typeface
+        }
+        val widestTextPx = items.maxOf { (_, title) -> probe.paint.measureText(title) }.toInt()
+        val targetCardWidth = (widestTextPx + rowPadH * 2 + containerPad * 2 + (8f * dp).toInt())
+            .coerceIn(minMenuWidth, maxMenuWidth)
+
+        items.forEachIndexed { index, (id, title) ->
+            val topR = if (index == 0) outerRowRadius else innerRowRadius
+            val bottomR = if (index == items.lastIndex) outerRowRadius else innerRowRadius
+            val radii = floatArrayOf(topR, topR, topR, topR, bottomR, bottomR, bottomR, bottomR)
+
+            val fill = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = radii
+                setColor(rowBgColor)
+            }
+            val mask = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = radii
+                setColor(Color.WHITE)
+            }
+            val ripple = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(rippleColor),
+                fill,
+                mask
+            )
+
             val tv = android.widget.TextView(ctx).apply {
                 text = title
-                textSize = 15f
+                textSize = 14.5f
                 setTextColor(textColor)
                 if (typeface != null) this.typeface = typeface
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                minHeight = (46f * dp).toInt()
-                minimumWidth = minItemWidth
-                maxWidth = maxPopupWidth
-                maxLines = 2
-                setPadding(itemHorizontalPad, itemVerticalPad, itemHorizontalPad, itemVerticalPad)
+                gravity = Gravity.CENTER
+                minHeight = rowMinH
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
                 isClickable = true
                 isFocusable = true
-                background = ContextCompat.getDrawable(ctx, R.drawable.md3e_popup_item_ripple)
+                background = ripple
                 setOnClickListener { view ->
                     view.performAppHaptic(HapticEvent.PRESS)
                     popup.dismiss()
                     onItemClick(id)
                 }
             }
-            list.addView(
-                tv,
-                android.widget.LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
+            val lp = android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (index < items.lastIndex) bottomMargin = rowGap
+            }
+            card.addView(tv, lp)
         }
 
-        card.addView(
-            list,
+        outerWrapper.addView(
+            card,
             FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                targetCardWidth,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
 
-        val widthSpec = View.MeasureSpec.makeMeasureSpec(maxPopupWidth, View.MeasureSpec.AT_MOST)
-        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        card.measure(widthSpec, heightSpec)
-        val cardW = card.measuredWidth
-        val cardH = card.measuredHeight
+        outerWrapper.measure(
+            View.MeasureSpec.makeMeasureSpec(targetCardWidth + shadowPad * 2, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val totalW = outerWrapper.measuredWidth
+        val totalH = outerWrapper.measuredHeight
+        val cardH = totalH - shadowPad * 2
 
         val loc = IntArray(2)
         getLocationInWindow(loc)
-        val desiredX = loc[0] + width - cardW + card.paddingRight
-        val x = desiredX.coerceIn(screenMargin, (dm.widthPixels - cardW - screenMargin).coerceAtLeast(screenMargin))
-        val belowY = loc[1] + height + anchorGap - card.paddingTop
-        val y = if (belowY + cardH > dm.heightPixels - (24f * dp).toInt()) {
-            (loc[1] - cardH - anchorGap + card.paddingBottom).coerceAtLeast(screenMargin)
+        // Align visible card right edge with anchor right edge.
+        val visibleLeft = (loc[0] + width - targetCardWidth)
+            .coerceIn(screenMargin, (dm.widthPixels - targetCardWidth - screenMargin).coerceAtLeast(screenMargin))
+        val belowVisibleTop = loc[1] + height + anchorGap
+        val visibleTop = if (belowVisibleTop + cardH > dm.heightPixels - (24f * dp).toInt()) {
+            (loc[1] - cardH - anchorGap).coerceAtLeast(screenMargin)
         } else {
-            belowY
+            belowVisibleTop
         }
 
-        card.pivotX = cardW.toFloat()
+        val x = visibleLeft - shadowPad
+        val y = visibleTop - shadowPad
+
+        card.pivotX = targetCardWidth.toFloat()
         card.pivotY = 0f
-        card.scaleX = 0.94f
-        card.scaleY = 0.94f
+        card.scaleX = 0.92f
+        card.scaleY = 0.92f
         card.alpha = 1f
+        popup.width = totalW
+        popup.height = totalH
         popup.showAtLocation(rootView, Gravity.TOP or Gravity.START, x, y)
         card.animate()
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(140L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .setDuration(150L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
             .start()
         return popup
     }
