@@ -194,19 +194,35 @@ object MiniPlayer {
                     if (topSources.isNotEmpty()) {
                         var hasRank0 = false
                         var hasRank0TopQuality = false
-                        var hasRank12 = false
+                        var hasRank1 = false
+                        var hasRank1TopQuality = false
+                        var hasRank2 = false
+                        var hasRank2TopQuality = false
                         for (link in model.state.links) {
                             val rank = SourceSelectionStore.getSourceRank(host, apiName, link.first)
-                            if (rank == 0) {
-                                hasRank0 = true
-                                if (SourceSelectionStore.isTopQuality(host, link.first?.quality)) {
-                                    hasRank0TopQuality = true
-                                    break
+                            val isTopQ = SourceSelectionStore.isTopQuality(host, link.first?.quality)
+                            when (rank) {
+                                0 -> {
+                                    hasRank0 = true
+                                    if (isTopQ) {
+                                        hasRank0TopQuality = true
+                                        break
+                                    }
                                 }
-                            } else if (rank in 1..2) {
-                                hasRank12 = true
+                                1 -> {
+                                    hasRank1 = true
+                                    if (isTopQ) hasRank1TopQuality = true
+                                }
+                                2 -> {
+                                    hasRank2 = true
+                                    if (isTopQ) hasRank2TopQuality = true
+                                }
                             }
                         }
+                        val rank0Done = model.isTopRankSettled(0)
+                        val rank0Active = model.isTopRankActive(0)
+                        val rank1Done = model.isTopRankSettled(1)
+                        val rank1Active = model.isTopRankActive(1)
                         when {
                             hasRank0TopQuality -> {
                                 cancelAutoStart()
@@ -217,14 +233,48 @@ object MiniPlayer {
                                 scheduleAutoStart(tier = 1, delayMs = RANK0_LOWER_QUALITY_WAIT_MS)
                                 false
                             }
-                            hasRank12 -> {
-                                if (model.isTopRankSettled(0)) {
-                                    cancelAutoStart()
-                                    start()
-                                    true
-                                } else {
-                                    scheduleAutoStart(tier = 2, delayMs = RANK12_WAIT_FOR_RANK0_MS)
-                                    false
+                            hasRank1 -> {
+                                when {
+                                    rank0Done && hasRank1TopQuality -> {
+                                        cancelAutoStart()
+                                        start()
+                                        true
+                                    }
+                                    rank0Done -> {
+                                        scheduleAutoStart(tier = 2, delayMs = 250L)
+                                        false
+                                    }
+                                    rank0Active -> {
+                                        scheduleAutoStart(tier = 3, delayMs = 650L)
+                                        false
+                                    }
+                                    else -> {
+                                        scheduleAutoStart(tier = 2, delayMs = 250L)
+                                        false
+                                    }
+                                }
+                            }
+                            hasRank2 -> {
+                                val higherDone = rank0Done && rank1Done
+                                val higherActive = rank0Active || rank1Active
+                                when {
+                                    higherDone && hasRank2TopQuality -> {
+                                        cancelAutoStart()
+                                        start()
+                                        true
+                                    }
+                                    higherDone -> {
+                                        scheduleAutoStart(tier = 4, delayMs = 250L)
+                                        false
+                                    }
+                                    higherActive -> {
+                                        scheduleAutoStart(tier = 5, delayMs = 750L)
+                                        false
+                                    }
+                                    else -> {
+                                        scheduleAutoStart(tier = 4, delayMs = 350L)
+                                        false
+                                    }
                                 }
                             }
                             else -> false

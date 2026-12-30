@@ -425,6 +425,10 @@ class PlayerGeneratorViewModel : ViewModel() {
         SourceLoadCoordinatorRegistry.release(currentApiName(), state.generatorState?.id)
     }
 
+    fun isTopRankActive(rank: Int): Boolean =
+        SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
+            ?.isTopRankActive(rank) == true
+
     fun isTopRankSettled(rank: Int): Boolean =
         SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
             ?.isTopRankSettled(rank) == true

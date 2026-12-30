@@ -3022,31 +3022,63 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (topSources.isNotEmpty()) {
                         var hasRank0 = false
                         var hasRank0TopQuality = false
-                        var hasRank12 = false
+                        var hasRank1 = false
+                        var hasRank1TopQuality = false
+                        var hasRank2 = false
+                        var hasRank2TopQuality = false
                         for (link in viewModel.state.links) {
                             val rank = SourceSelectionStore.getSourceRank(ctx, apiName, link.first)
-                            if (rank == 0) {
-                                hasRank0 = true
-                                if (SourceSelectionStore.isTopQuality(ctx, link.first?.quality)) {
-                                    hasRank0TopQuality = true
-                                    break
+                            val isTopQ = SourceSelectionStore.isTopQuality(ctx, link.first?.quality)
+                            when (rank) {
+                                0 -> {
+                                    hasRank0 = true
+                                    if (isTopQ) {
+                                        hasRank0TopQuality = true
+                                        break
+                                    }
                                 }
-                            } else if (rank in 1..2) {
-                                hasRank12 = true
+                                1 -> {
+                                    hasRank1 = true
+                                    if (isTopQ) hasRank1TopQuality = true
+                                }
+                                2 -> {
+                                    hasRank2 = true
+                                    if (isTopQ) hasRank2TopQuality = true
+                                }
                             }
                         }
+                        val rank0Done = viewModel.isTopRankSettled(0)
+                        val rank0Active = viewModel.isTopRankActive(0)
+                        val rank1Done = viewModel.isTopRankSettled(1)
+                        val rank1Active = viewModel.isTopRankActive(1)
                         when {
                             hasRank0TopQuality -> {
                                 cancelAutoStart()
                                 startPlayer()
                             }
                             hasRank0 -> scheduleAutoStart(tier = 1, delayMs = 300L)
-                            hasRank12 -> {
-                                if (viewModel.isTopRankSettled(0)) {
-                                    cancelAutoStart()
-                                    startPlayer()
-                                } else {
-                                    scheduleAutoStart(tier = 2, delayMs = 900L)
+                            hasRank1 -> {
+                                when {
+                                    rank0Done && hasRank1TopQuality -> {
+                                        cancelAutoStart()
+                                        startPlayer()
+                                    }
+                                    rank0Done -> scheduleAutoStart(tier = 2, delayMs = 250L)
+                                    rank0Active -> scheduleAutoStart(tier = 3, delayMs = 650L)
+                                    else -> scheduleAutoStart(tier = 2, delayMs = 250L)
+                                }
+                            }
+                            hasRank2 -> {
+                                val higherDone = rank0Done && rank1Done
+                                val higherActive = rank0Active || rank1Active
+                                when {
+                                    higherDone && hasRank2TopQuality -> {
+                                        cancelAutoStart()
+                                        startPlayer()
+                                    }
+                                    higherDone -> scheduleAutoStart(tier = 4, delayMs = 250L)
+                                    higherActive -> scheduleAutoStart(tier = 5, delayMs = 750L)
+                                    else -> scheduleAutoStart(tier = 4, delayMs = 350L)
                                 }
                             }
                         }

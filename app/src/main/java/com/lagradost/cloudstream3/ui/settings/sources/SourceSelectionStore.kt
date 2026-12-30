@@ -77,6 +77,7 @@ object SourceSelectionStore {
         val bootstrappedFromDiskCache: Boolean = false,
         val globalSourcePreference: List<String> = emptyList(),
         val sourceStats: Map<String, SourcePerfStat> = emptyMap(),
+        val pinnedExtensions: List<String> = emptyList(),
     )
 
     private val sourceNormRegex = Regex("[^a-z0-9]")
@@ -622,6 +623,28 @@ object SourceSelectionStore {
         val item = mutable.removeAt(fromIndex)
         mutable.add(toIndex, item)
         setExtensionSourcesOrder(ctx, cleanApi, mutable)
+    }
+
+    fun togglePinnedExtension(context: Context, apiName: String) {
+        val cleanApi = apiName.trim()
+        if (cleanApi.isBlank()) return
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val existing = current.pinnedExtensions.toMutableList()
+            val idx = existing.indexOfFirst { it.equals(cleanApi, ignoreCase = true) }
+            if (idx >= 0) {
+                existing.removeAt(idx)
+            } else {
+                existing.add(0, cleanApi)
+            }
+            current.copy(pinnedExtensions = existing).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
     }
 
     fun getTopSources(context: Context?, apiName: String?, limit: Int = 3): List<SourceEntry> {

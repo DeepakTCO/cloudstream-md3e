@@ -369,6 +369,12 @@
     <string name="sources_selection_empty_sources">No sources captured for %s yet. Play something using it and every source name will appear here permanently.</string>
     <string name="sources_selection_top_badge">Top %d</string>
     <string name="sources_selection_unloaded">Not currently loaded</string>
+    <string name="sources_selection_search_extensions">Search extensions or sources</string>
+    <string name="sources_selection_search_sources">Search sources</string>
+    <string name="sources_selection_no_matches">No matches for \"%s\"</string>
+    <string name="sources_selection_pin">Pin extension</string>
+    <string name="sources_selection_unpin">Unpin extension</string>
+    <string name="sources_selection_pinned_badge">Pinned</string>
     <string name="android_tv_interface_on_seek_settings">Player Shown - Seek Amount</string>
     <string name="android_tv_interface_on_seek_settings_summary">The seek amount used when the player is visible</string>
     <string name="android_tv_interface_off_seek_settings">Player Hidden - Seek Amount</string>

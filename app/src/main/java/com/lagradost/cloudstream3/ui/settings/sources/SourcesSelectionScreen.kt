@@ -31,6 +31,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -55,16 +58,21 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.R
@@ -83,6 +91,7 @@ object SourcesSelectionScreen : Screen {
     private data class ExtensionItem(
         val apiName: String,
         val isInstalled: Boolean,
+        val isPinned: Boolean,
         val sources: List<SourceSelectionStore.SourceEntry>,
     )
 
@@ -101,6 +110,8 @@ object SourcesSelectionScreen : Screen {
         val config by SourceSelectionStore.configFlow.collectAsState()
         var selectedApiName by remember { mutableStateOf<String?>(null) }
         var showQualitySheet by remember { mutableStateOf(false) }
+        var extensionQuery by remember { mutableStateOf("") }
+        var sourceQuery by remember { mutableStateOf("") }
 
         val installedApiNames = remember(config) {
             APIHolder.apis.withLock {
@@ -109,21 +120,35 @@ object SourcesSelectionScreen : Screen {
         }
         val installedSet = remember(installedApiNames) { installedApiNames.toSet() }
 
-        val extensionItems = remember(installedApiNames, config.extensions) {
+        val extensionItems = remember(installedApiNames, config.extensions, config.pinnedExtensions) {
             val allNames = (installedApiNames + config.extensions.keys)
                 .filter { it.isNotBlank() }
                 .distinct()
+            val byLower = allNames.associateBy { it.lowercase() }
+            val pinnedOrdered = mutableListOf<String>()
+            val pinnedKeys = mutableSetOf<String>()
+            for (pinned in config.pinnedExtensions) {
+                val key = pinned.trim().lowercase()
+                val match = byLower[key]
+                if (match != null && pinnedKeys.add(key)) {
+                    pinnedOrdered.add(match)
+                }
+            }
+            val unpinnedSorted = allNames
+                .filter { it.lowercase() !in pinnedKeys }
                 .sortedWith(String.CASE_INSENSITIVE_ORDER)
-            allNames.map { name ->
+            (pinnedOrdered + unpinnedSorted).map { name ->
                 ExtensionItem(
                     apiName = name,
                     isInstalled = name in installedSet,
+                    isPinned = name.lowercase() in pinnedKeys,
                     sources = config.extensions[name]?.sources.orEmpty(),
                 )
             }
         }
 
         BackHandler(enabled = selectedApiName != null) {
+            sourceQuery = ""
             selectedApiName = null
         }
 
@@ -139,6 +164,7 @@ object SourcesSelectionScreen : Screen {
                     navigateUp = {
                         haptics.perform(HapticEvent.PRESS)
                         if (selectedApiName != null) {
+                            sourceQuery = ""
                             selectedApiName = null
                         } else {
                             handleBack?.invoke()
@@ -194,13 +220,22 @@ object SourcesSelectionScreen : Screen {
                             contentPadding = contentPadding,
                             bottomClearance = 16.dp,
                             qualitySummary = qualitySummary,
+                            searchQuery = extensionQuery,
+                            onSearchQueryChange = { extensionQuery = it },
                             extensions = extensionItems,
                             onOpenQuality = {
                                 haptics.perform(HapticEvent.PRESS)
                                 showQualitySheet = true
                             },
+                            onTogglePin = { apiName, wasPinned ->
+                                haptics.perform(
+                                    if (wasPinned) HapticEvent.PRESS else HapticEvent.CONFIRM
+                                )
+                                SourceSelectionStore.togglePinnedExtension(context, apiName)
+                            },
                             onSelectExtension = { apiName ->
                                 haptics.perform(HapticEvent.PRESS)
+                                sourceQuery = ""
                                 selectedApiName = apiName
                             },
                         )
@@ -210,6 +245,8 @@ object SourcesSelectionScreen : Screen {
                             contentPadding = contentPadding,
                             bottomClearance = 16.dp,
                             apiName = activeApi,
+                            searchQuery = sourceQuery,
+                            onSearchQueryChange = { sourceQuery = it },
                             sources = extSources,
                             onMove = { from, to ->
                                 SourceSelectionStore.moveExtensionSource(context, activeApi, from, to)
@@ -245,14 +282,113 @@ object SourcesSelectionScreen : Screen {
     }
 
     @Composable
+    private fun SourcesSearchBar(
+        query: String,
+        onQueryChange: (String) -> Unit,
+        placeholder: String,
+        modifier: Modifier = Modifier,
+    ) {
+        val haptics = rememberAppHaptics()
+        val focusManager = LocalFocusManager.current
+        val textColor = MaterialTheme.colorScheme.onSurface
+
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 16.dp, end = 6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.search_icon),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = textColor,
+                            fontSize = 16.sp,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { focusManager.clearFocus() },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.perform(HapticEvent.PRESS)
+                                onQueryChange("")
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.np_ic_close),
+                            contentDescription = stringResource(R.string.cancel),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
     private fun ExtensionsListContent(
         contentPadding: PaddingValues,
         bottomClearance: androidx.compose.ui.unit.Dp,
         qualitySummary: String,
+        searchQuery: String,
+        onSearchQueryChange: (String) -> Unit,
         extensions: List<ExtensionItem>,
         onOpenQuality: () -> Unit,
+        onTogglePin: (apiName: String, wasPinned: Boolean) -> Unit,
         onSelectExtension: (String) -> Unit,
     ) {
+        val trimmedQuery = searchQuery.trim()
+        val filteredExtensions = remember(extensions, trimmedQuery) {
+            if (trimmedQuery.isEmpty()) {
+                extensions
+            } else {
+                extensions.filter { item ->
+                    item.apiName.contains(trimmedQuery, ignoreCase = true) ||
+                        item.sources.any { it.name.contains(trimmedQuery, ignoreCase = true) }
+                }
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -263,53 +399,64 @@ object SourcesSelectionScreen : Screen {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "quality_summary_card") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                        .clickable(onClick = onOpenQuality)
-                        .focusOutline()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
+            item(key = "extensions_search_bar") {
+                SourcesSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    placeholder = stringResource(R.string.sources_selection_search_extensions),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+
+            if (trimmedQuery.isEmpty()) {
+                item(key = "quality_summary_card") {
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                            .clickable(onClick = onOpenQuality)
+                            .focusOutline()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_baseline_hd_24),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.sources_selection_quality_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = qualitySummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Icon(
-                            painter = painterResource(R.drawable.ic_baseline_hd_24),
+                            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.sources_selection_quality_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = qualitySummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
                 }
             }
 
@@ -320,40 +467,62 @@ object SourcesSelectionScreen : Screen {
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+            } else if (filteredExtensions.isEmpty()) {
+                item(key = "no_matching_extensions") {
+                    InfoCard(
+                        text = stringResource(R.string.sources_selection_no_matches, trimmedQuery),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             } else {
                 itemsIndexed(
-                    items = extensions,
+                    items = filteredExtensions,
                     key = { _, item -> "ext_${item.apiName}" },
                 ) { _, item ->
+                    val pinnedPrefix = if (item.isPinned) {
+                        stringResource(R.string.sources_selection_pinned_badge) + " • "
+                    } else {
+                        ""
+                    }
                     val subtitle = when {
                         item.sources.isNotEmpty() -> {
                             val topPreview = item.sources.take(3).joinToString(" → ") { it.name }
                             val statusPrefix = if (item.isInstalled) {
-                                "${item.sources.size} captured"
+                                "$pinnedPrefix${item.sources.size} captured"
                             } else {
-                                "${item.sources.size} captured • ${stringResource(R.string.sources_selection_unloaded)}"
+                                "$pinnedPrefix${item.sources.size} captured • ${stringResource(R.string.sources_selection_unloaded)}"
                             }
                             "$statusPrefix\nTop: $topPreview"
                         }
-                        item.isInstalled -> "No sources captured yet • Play something to capture"
-                        else -> stringResource(R.string.sources_selection_unloaded)
+                        item.isInstalled -> "${pinnedPrefix}No sources captured yet • Play something to capture"
+                        else -> pinnedPrefix + stringResource(R.string.sources_selection_unloaded)
                     }
 
                     Row(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .background(
+                                if (item.isPinned) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                }
+                            )
                             .clickable { onSelectExtension(item.apiName) }
                             .focusOutline()
-                            .padding(16.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                                .background(
+                                    if (item.isPinned) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -381,7 +550,30 @@ object SourcesSelectionScreen : Screen {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (item.isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                                )
+                                .clickable { onTogglePin(item.apiName, item.isPinned) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.pin_ic),
+                                contentDescription = stringResource(
+                                    if (item.isPinned) R.string.sources_selection_unpin
+                                    else R.string.sources_selection_pin
+                                ),
+                                tint = if (item.isPinned) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
                         Icon(
                             painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
                             contentDescription = null,
@@ -399,6 +591,8 @@ object SourcesSelectionScreen : Screen {
         contentPadding: PaddingValues,
         bottomClearance: androidx.compose.ui.unit.Dp,
         apiName: String,
+        searchQuery: String,
+        onSearchQueryChange: (String) -> Unit,
         sources: List<SourceSelectionStore.SourceEntry>,
         onMove: (from: Int, to: Int) -> Unit,
         onCommitOrder: (List<String>) -> Unit,
@@ -408,6 +602,8 @@ object SourcesSelectionScreen : Screen {
         val listState = rememberLazyListState()
         val currentSources by rememberUpdatedState(sources)
         val currentOnCommit by rememberUpdatedState(onCommitOrder)
+        val trimmedQuery = searchQuery.trim()
+        val isFiltering = trimmedQuery.isNotEmpty()
 
         val topClearPx = with(density) { contentPadding.calculateTopPadding().toPx() }
         val bottomClearPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
@@ -425,6 +621,17 @@ object SourcesSelectionScreen : Screen {
         LaunchedEffect(sources, draggingKey) {
             if (draggingKey == null) {
                 localSources = sources
+            }
+        }
+
+        val displayedSources = remember(localSources, trimmedQuery) {
+            val indexed = localSources.mapIndexed { realIndex, entry -> realIndex to entry }
+            if (trimmedQuery.isEmpty()) {
+                indexed
+            } else {
+                indexed.filter { (_, entry) ->
+                    entry.name.contains(trimmedQuery, ignoreCase = true)
+                }
             }
         }
 
@@ -461,7 +668,7 @@ object SourcesSelectionScreen : Screen {
             localSources = mutable
             // Preserve slot anchor when swapping across the top visible item so LazyColumn does not
             // scroll away chasing the displaced key.
-            if (targetIdx + 1 <= firstIdx || currentIdx + 1 <= firstIdx) {
+            if (targetIdx + 2 <= firstIdx || currentIdx + 2 <= firstIdx) {
                 listState.requestScrollToItem(firstIdx, firstOffset)
             }
             haptics.perform(HapticEvent.SEGMENT_TICK)
@@ -518,8 +725,19 @@ object SourcesSelectionScreen : Screen {
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "extension_help") {
-                InfoCard(text = stringResource(R.string.sources_selection_extension_help))
+            item(key = "sources_search_bar") {
+                SourcesSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    placeholder = stringResource(R.string.sources_selection_search_sources),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+
+            if (!isFiltering) {
+                item(key = "extension_help") {
+                    InfoCard(text = stringResource(R.string.sources_selection_extension_help))
+                }
             }
 
             if (localSources.isEmpty()) {
@@ -529,15 +747,22 @@ object SourcesSelectionScreen : Screen {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+            } else if (displayedSources.isEmpty()) {
+                item(key = "no_matching_sources") {
+                    InfoCard(
+                        text = stringResource(R.string.sources_selection_no_matches, trimmedQuery),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             } else {
                 itemsIndexed(
-                    items = localSources,
-                    key = { _, item -> "src_${item.name.lowercase()}" },
-                ) { index, entry ->
+                    items = displayedSources,
+                    key = { _, pair -> "src_${pair.second.name.lowercase()}" },
+                ) { _, (realIndex, entry) ->
                     val itemKey = entry.name.lowercase()
                     val fullItemKey = "src_$itemKey"
                     val isDragging = draggingKey == itemKey
-                    val isTop3 = index < 3
+                    val isTop3 = realIndex < 3
                     val scale by animateFloatAsState(
                         targetValue = if (isDragging) 1.03f else 1f,
                         label = "source_drag_scale",
@@ -568,7 +793,12 @@ object SourcesSelectionScreen : Screen {
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 }
                             )
-                            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            .padding(
+                                start = 12.dp,
+                                end = if (isFiltering) 10.dp else 6.dp,
+                                top = 10.dp,
+                                bottom = 10.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -582,7 +812,7 @@ object SourcesSelectionScreen : Screen {
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "${index + 1}",
+                                text = "${realIndex + 1}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isTop3) MaterialTheme.colorScheme.onPrimary
@@ -601,93 +831,95 @@ object SourcesSelectionScreen : Screen {
                             )
                             if (isTop3) {
                                 Text(
-                                    text = stringResource(R.string.sources_selection_top_badge, index + 1) + " • Targeted first",
+                                    text = stringResource(R.string.sources_selection_top_badge, realIndex + 1) + " • Targeted first",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
                         IconButton(
-                            enabled = index > 0,
+                            enabled = realIndex > 0,
                             onClick = {
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
-                                onMove(index, index - 1)
+                                onMove(realIndex, realIndex - 1)
                             },
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.round_keyboard_arrow_up_24),
                                 contentDescription = "Move up",
-                                tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (realIndex > 0) MaterialTheme.colorScheme.onSurfaceVariant
                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                         IconButton(
-                            enabled = index < localSources.lastIndex,
+                            enabled = realIndex < localSources.lastIndex,
                             onClick = {
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
-                                onMove(index, index + 1)
+                                onMove(realIndex, realIndex + 1)
                             },
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_down_24),
                                 contentDescription = "Move down",
-                                tint = if (index < localSources.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (realIndex < localSources.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(width = 42.dp, height = 42.dp)
-                                .pointerInput(itemKey) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            val startOffset = listState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == fullItemKey }?.offset?.toFloat()
-                                                ?: return@detectVerticalDragGestures
-                                            draggingKey = itemKey
-                                            desiredItemTop = startOffset
-                                            haptics.perform(HapticEvent.DRAG_START)
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            if (draggingKey != itemKey) return@detectVerticalDragGestures
-                                            val layoutInfo = listState.layoutInfo
-                                            val itemHeight = layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == fullItemKey }?.size?.toFloat()
-                                                ?: fallbackItemHeightPx
-                                            val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
-                                            val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
-                                                .coerceAtLeast(topBound + itemHeight)
-                                            desiredItemTop = (desiredItemTop + dragAmount).coerceIn(
-                                                topBound - itemHeight * 0.2f,
-                                                bottomBound - itemHeight * 0.8f,
-                                            )
-                                            trySwapDraggedItem(itemKey)
-                                        },
-                                        onDragEnd = {
-                                            val finalOrder = localSources.map { it.name }
-                                            draggingKey = null
-                                            currentOnCommit(finalOrder)
-                                            haptics.perform(HapticEvent.CONFIRM)
-                                        },
-                                        onDragCancel = {
-                                            draggingKey = null
-                                            localSources = currentSources
-                                        },
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_drag_handle_24),
-                                contentDescription = "Drag to reorder",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        if (!isFiltering) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 42.dp, height = 42.dp)
+                                    .pointerInput(itemKey) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                val startOffset = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == fullItemKey }?.offset?.toFloat()
+                                                    ?: return@detectVerticalDragGestures
+                                                draggingKey = itemKey
+                                                desiredItemTop = startOffset
+                                                haptics.perform(HapticEvent.DRAG_START)
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (draggingKey != itemKey) return@detectVerticalDragGestures
+                                                val layoutInfo = listState.layoutInfo
+                                                val itemHeight = layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == fullItemKey }?.size?.toFloat()
+                                                    ?: fallbackItemHeightPx
+                                                val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
+                                                val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
+                                                    .coerceAtLeast(topBound + itemHeight)
+                                                desiredItemTop = (desiredItemTop + dragAmount).coerceIn(
+                                                    topBound - itemHeight * 0.2f,
+                                                    bottomBound - itemHeight * 0.8f,
+                                                )
+                                                trySwapDraggedItem(itemKey)
+                                            },
+                                            onDragEnd = {
+                                                val finalOrder = localSources.map { it.name }
+                                                draggingKey = null
+                                                currentOnCommit(finalOrder)
+                                                haptics.perform(HapticEvent.CONFIRM)
+                                            },
+                                            onDragCancel = {
+                                                draggingKey = null
+                                                localSources = currentSources
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_drag_handle_24),
+                                    contentDescription = "Drag to reorder",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                 }
