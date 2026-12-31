@@ -79,6 +79,8 @@ object NextEpisodePreloader {
 
                 // Pre-probe top diverse candidates so the winner is warmed and dead mirrors are quarantined early.
                 val mode = SourceSelectionStore.getSmartMode(ctx)
+                val audioMode = SourceSelectionStore.getAudioLanguageMode(ctx)
+                val showKey = "${nextMeta.apiName}|${nextMeta.headerName}"
                 val race = SourceRacer.raceBestLink(
                     context = ctx,
                     apiName = nextMeta.apiName,
@@ -86,6 +88,8 @@ object NextEpisodePreloader {
                     erroredLinks = emptySet(),
                     mode = mode,
                     contentBucket = contentBucket,
+                    showKey = showKey,
+                    audioMode = audioMode,
                 )
 
                 val preferredWinner = race.winner?.first
@@ -106,6 +110,85 @@ object NextEpisodePreloader {
             }
         }
         activeJobs[nextId] = job
+    }
+
+    /**
+     * Silently warms the target episode's links + probe cache on Wi-Fi when opening a Details screen
+     * so tapping Play starts almost instantaneously.
+     */
+    fun warmUpFromDetails(
+        context: Context?,
+        episode: ResultEpisode?,
+        tvType: com.lagradost.cloudstream3.TvType? = null,
+    ) {
+        val ctx = context?.applicationContext ?: return
+        val ep = episode ?: return
+        if (SourceHealthStore.isMeteredConnection(ctx)) return
+        if (ep.id in completedIds || activeJobs.containsKey(ep.id)) return
+        // Skip if already freshly cached on disk.
+        val existing = VideoLinksDiskCache.load(ctx, ep.apiName, ep.id)
+        if (existing != null && !VideoLinksDiskCache.isNearExpiry(ctx, existing, existing.lastPlayedUrl)) return
+
+        val collectedLinks = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val collectedSubs = Collections.synchronizedList(mutableListOf<SubtitleData>())
+        val job = scope.launch {
+            try {
+                val api = com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(ep.apiName) ?: return@launch
+                Log.d(TAG, "Warming details episode id=${ep.id} (${ep.apiName})")
+                safeApiCall {
+                    api.loadLinks(
+                        data = ep.data,
+                        isCasting = false,
+                        subtitleCallback = { sub ->
+                            collectedSubs.add(
+                                SubtitleData(
+                                    originalName = sub.lang,
+                                    nameSuffix = "",
+                                    url = sub.url,
+                                    origin = SubtitleOrigin.URL,
+                                    mimeType = "",
+                                    headers = sub.headers ?: emptyMap(),
+                                    languageCode = sub.lang,
+                                )
+                            )
+                        },
+                        callback = { link ->
+                            if (link.type != com.lagradost.cloudstream3.utils.ExtractorLinkType.MAGNET &&
+                                link.type != com.lagradost.cloudstream3.utils.ExtractorLinkType.TORRENT
+                            ) {
+                                collectedLinks.add(link)
+                            }
+                        },
+                    )
+                }
+                if (!isActive || collectedLinks.isEmpty()) return@launch
+                val bucket = ContentBucket.infer(ep.apiName, tvType ?: ep.tvType)
+                val race = SourceRacer.raceBestLink(
+                    context = ctx,
+                    apiName = ep.apiName,
+                    candidates = collectedLinks.map { it to null },
+                    erroredLinks = emptySet(),
+                    mode = SourceSelectionStore.getSmartMode(ctx),
+                    contentBucket = bucket,
+                    showKey = "${ep.apiName}|${ep.headerName}",
+                    audioMode = SourceSelectionStore.getAudioLanguageMode(ctx),
+                )
+                VideoLinksDiskCache.save(
+                    context = ctx,
+                    apiName = ep.apiName,
+                    episodeId = ep.id,
+                    links = collectedLinks.toList(),
+                    subtitles = collectedSubs.toList(),
+                    lastPlayed = race.winner?.first,
+                )
+                completedIds.add(ep.id)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Details warm-up failed for id=${ep.id}: ${t.message}")
+            } finally {
+                activeJobs.remove(ep.id)
+            }
+        }
+        activeJobs[ep.id] = job
     }
 
     fun cancelAll() {

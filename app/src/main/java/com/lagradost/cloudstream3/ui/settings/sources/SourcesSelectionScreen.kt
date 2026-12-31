@@ -113,6 +113,10 @@ object SourcesSelectionScreen : Screen {
         val smartMode = remember(config.smartMode) {
             SmartSourceMode.fromId(config.smartMode)
         }
+        val audioLanguageMode = remember(config.audioLanguageMode) {
+            AudioLanguageMode.fromId(config.audioLanguageMode)
+        }
+        val lastDecision by SourceHealthStore.lastDecisionFlow.collectAsState()
         val healthSummary = remember(healthVersion) {
             SourceHealthStore.getHealthSummary(context)
         }
@@ -233,6 +237,12 @@ object SourcesSelectionScreen : Screen {
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setSmartMode(context, newMode)
                             },
+                            audioLanguageMode = audioLanguageMode,
+                            onAudioLanguageModeChange = { newMode ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setAudioLanguageMode(context, newMode)
+                            },
+                            lastDecision = lastDecision,
                             healthSummary = healthSummary,
                             onResetCooldowns = {
                                 haptics.perform(HapticEvent.CONFIRM)
@@ -396,6 +406,9 @@ object SourcesSelectionScreen : Screen {
         qualitySummary: String,
         smartMode: SmartSourceMode,
         onSmartModeChange: (SmartSourceMode) -> Unit,
+        audioLanguageMode: AudioLanguageMode,
+        onAudioLanguageModeChange: (AudioLanguageMode) -> Unit,
+        lastDecision: SourceHealthStore.SelectionDecision?,
         healthSummary: SourceHealthStore.HealthSummary,
         onResetCooldowns: () -> Unit,
         hasCineStream: Boolean,
@@ -656,6 +669,134 @@ object SourcesSelectionScreen : Screen {
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "audio_language_card") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Audio Language Priority",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = audioLanguageMode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            AudioLanguageMode.entries.forEach { mode ->
+                                val selected = mode == audioLanguageMode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            else androidx.compose.ui.graphics.Color.Transparent
+                                        )
+                                        .clickable { onAudioLanguageModeChange(mode) }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (lastDecision != null) {
+                    item(key = "last_decision_card") {
+                        var expanded by remember { mutableStateOf(false) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                                .clickable { expanded = !expanded }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Last Auto-Pick",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    val ttfbPart = if (lastDecision.ttfbMs > 0L) " • ${lastDecision.ttfbMs}ms" else ""
+                                    Text(
+                                        text = "${lastDecision.sourceName} • ${lastDecision.qualityLabel} • ${lastDecision.languageLabel}$ttfbPart",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(
+                                        if (expanded) R.drawable.round_keyboard_arrow_up_24
+                                        else R.drawable.ic_baseline_keyboard_arrow_down_24
+                                    ),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            if (expanded) {
+                                Text(
+                                    text = lastDecision.reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                if (lastDecision.skipped.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Skipped:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        lastDecision.skipped.forEach { line ->
+                                            Text(
+                                                text = "• $line",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

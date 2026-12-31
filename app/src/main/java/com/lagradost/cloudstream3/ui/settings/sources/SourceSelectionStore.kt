@@ -47,7 +47,7 @@ object SourceSelectionStore {
     private val _configFlow = MutableStateFlow(SourceSelectionConfig())
     val configFlow: StateFlow<SourceSelectionConfig> = _configFlow.asStateFlow()
 
-    private const val CURRENT_SCHEMA_VERSION = 3
+    private const val CURRENT_SCHEMA_VERSION = 4
 
     data class SourcePerfStat(
         val successCount: Int = 0,
@@ -79,6 +79,7 @@ object SourceSelectionStore {
         val sourceStats: Map<String, SourcePerfStat> = emptyMap(),
         val pinnedExtensions: List<String> = emptyList(),
         val smartMode: String = SmartSourceMode.BALANCED.id,
+        val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
     private val sourceNormRegex = Regex("[^a-z0-9]")
@@ -769,6 +770,23 @@ object SourceSelectionStore {
             val current = _configFlow.value
             if (current.smartMode == mode.id) return
             current.copy(smartMode = mode.id).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun getAudioLanguageMode(context: Context?): AudioLanguageMode =
+        AudioLanguageMode.fromId(ensureLoaded(context).audioLanguageMode)
+
+    fun setAudioLanguageMode(context: Context?, mode: AudioLanguageMode) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.audioLanguageMode == mode.id) return
+            current.copy(audioLanguageMode = mode.id).also {
                 _configFlow.value = it
                 configVersion++
             }

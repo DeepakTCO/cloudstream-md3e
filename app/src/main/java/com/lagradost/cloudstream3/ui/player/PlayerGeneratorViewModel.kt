@@ -421,6 +421,14 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun currentApiName(): String? =
         (state.generatorState?.meta as? ResultEpisode)?.apiName
 
+    fun currentShowKey(): String? {
+        val resp = state.generatorState?.response
+        val ep = state.generatorState?.meta as? ResultEpisode
+        val api = ep?.apiName ?: resp?.apiName ?: return null
+        val title = resp?.name ?: ep?.headerName ?: return null
+        return "$api|${title.trim().lowercase()}"
+    }
+
     fun currentContentBucket(): com.lagradost.cloudstream3.ui.settings.sources.ContentBucket {
         val resp = state.generatorState?.response
         val ep = state.generatorState?.meta as? ResultEpisode
@@ -436,6 +444,7 @@ class PlayerGeneratorViewModel : ViewModel() {
         preferredUrl: String? = null,
     ): com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.RaceResult {
         val mode = SourceSelectionStore.getSmartMode(context)
+        val audioMode = SourceSelectionStore.getAudioLanguageMode(context)
         return com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
             context = context,
             apiName = currentApiName(),
@@ -444,6 +453,8 @@ class PlayerGeneratorViewModel : ViewModel() {
             mode = mode,
             contentBucket = currentContentBucket(),
             preferredUrl = preferredUrl,
+            showKey = currentShowKey(),
+            audioMode = audioMode,
         )
     }
 
@@ -458,7 +469,35 @@ class PlayerGeneratorViewModel : ViewModel() {
             candidates = state.links,
             erroredLinks = state.erroredLinks,
             contentBucket = currentContentBucket(),
+            showKey = currentShowKey(),
+            audioMode = SourceSelectionStore.getAudioLanguageMode(context),
         )
+    }
+
+    private val streamedProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun triggerStreamingProbeIfEligible(link: VideoLink) {
+        val ext = link.first ?: return
+        val ctx = com.lagradost.cloudstream3.CloudStreamApp.context ?: return
+        if (!com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isProbableHttpLink(ext)) return
+        if (SourceSelectionStore.getSmartMode(ctx) == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
+        val audioMode = SourceSelectionStore.getAudioLanguageMode(ctx)
+        if (audioMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY &&
+            com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext)
+        ) {
+            return
+        }
+        if (streamedProbeCount.incrementAndGet() > 6) return
+        val apiName = currentApiName()
+        val bucket = currentContentBucket()
+        viewModelScope.launch {
+            com.lagradost.cloudstream3.ui.settings.sources.StreamProber.probe(
+                context = ctx,
+                apiName = apiName,
+                link = ext,
+                contentBucket = bucket,
+            )
+        }
     }
 
     fun releasePriorityGate() {
@@ -476,6 +515,7 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
+        streamedProbeCount.set(0)
         val index = episodeIndex
 
         // Clear old data and reset the state
@@ -503,10 +543,12 @@ class PlayerGeneratorViewModel : ViewModel() {
                     sourceTypes = sourceTypes,
                     clearCache = forceClearCache,
                     callback = { link ->
-                        if (isActive)
+                        if (isActive) {
                             modifyState {
                                 add(link)
                             }
+                            triggerStreamingProbeIfEligible(link)
+                        }
                     },
                     isCasting = false,
                     offset = index,

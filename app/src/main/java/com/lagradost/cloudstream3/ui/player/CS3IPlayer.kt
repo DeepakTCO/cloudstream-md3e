@@ -169,6 +169,11 @@ class CS3IPlayer : IPlayer {
 
     /** Optional hook fired if buffering stalls continuously for >8.5s after playback started. */
     var onSustainedStall: (() -> Unit)? = null
+    /** Optional hook fired if a playing stream exposes only explicitly non-English audio tracks. */
+    var onNonEnglishOnlyStream: (() -> Unit)? = null
+    private var appliedEnglishTrackForLoad = false
+    private var firedNonEnglishOnlyForLoad = false
+    private var lastBandwidthSampleMs = 0L
     private val stallHandler = Handler(Looper.getMainLooper())
     private var stallFiredForCurrentLoad = false
     private val stallRunnable = Runnable {
@@ -762,6 +767,8 @@ class CS3IPlayer : IPlayer {
         Log.i(TAG, "releasePlayer")
         cancelStallTimer()
         stallFiredForCurrentLoad = false
+        appliedEnglishTrackForLoad = false
+        firedNonEnglishOnlyForLoad = false
         eventLooperIndex += 1
         if (saveTime)
             updatedTime()
@@ -1326,11 +1333,13 @@ class CS3IPlayer : IPlayer {
 
         private fun getTrackSelector(context: Context, maxVideoHeight: Int?, tunnelingEnabled : Boolean): TrackSelector {
             val trackSelector = DefaultTrackSelector(context)
+            val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(context)
+            val preferredLang = if (audioMode == com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY) null else "en"
             trackSelector.parameters = trackSelector.buildUponParameters()
                 // This will not force higher quality videos to fail
                 // but will make the m3u8 pick the correct preferred
                 .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight ?: Int.MAX_VALUE)
-                .setPreferredAudioLanguage(null)
+                .setPreferredAudioLanguage(preferredLang)
                 .setTunnelingEnabled(tunnelingEnabled)
                 .build()
             return trackSelector
@@ -1772,7 +1781,10 @@ class CS3IPlayer : IPlayer {
 
         // Create an online connection with cache for all online sources
         val currentUrl = currentLink?.url
+        val knownNoRanges = currentUrl != null &&
+            com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.knownSupportsRanges(context, currentUrl) == false
         val skipCacheForUrl = bypassCacheForCurrentLoad ||
+            knownNoRanges ||
             (currentUrl != null && currentUrl in cacheBypassUrls)
         val dataSourceFactory = if (onlineSource == null) {
             null
@@ -2003,6 +2015,58 @@ class CS3IPlayer : IPlayer {
             exoPlayer?.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
                     safe {
+                        // English-first runtime track selection (handles MKV/HLS tracks where ISO tag is "und"
+                        // and the language only appears inside format.label).
+                        val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
+                            .getAudioLanguageMode(context)
+                        if (audioMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY) {
+                            val audioGroups = tracks.groups.filter { it.type == TRACK_TYPE_AUDIO }
+                            if (audioGroups.isNotEmpty()) {
+                                var selectedIsEnglish = false
+                                var englishGroup: Tracks.Group? = null
+                                var englishTrackIdx = -1
+                                var allExplicitNonEnglish = true
+                                var anyIdentifiedTrack = false
+
+                                for (group in audioGroups) {
+                                    for (i in 0 until group.length) {
+                                        val fmt = group.getTrackFormat(i)
+                                        val isEng = com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage
+                                            .isEnglishAudioTrack(fmt.language, fmt.label)
+                                        val isNonEng = com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage
+                                            .isExplicitNonEnglishAudioTrack(fmt.language, fmt.label)
+                                        if (isEng || isNonEng) anyIdentifiedTrack = true
+                                        if (isEng) {
+                                            allExplicitNonEnglish = false
+                                            if (group.isTrackSelected(i)) selectedIsEnglish = true
+                                            if (englishGroup == null) {
+                                                englishGroup = group
+                                                englishTrackIdx = i
+                                            }
+                                        } else if (!isNonEng) {
+                                            allExplicitNonEnglish = false
+                                        }
+                                    }
+                                }
+
+                                if (!appliedEnglishTrackForLoad && !selectedIsEnglish && englishGroup != null && englishTrackIdx >= 0) {
+                                    appliedEnglishTrackForLoad = true
+                                    exoPlayer?.let { p ->
+                                        p.trackSelectionParameters = p.trackSelectionParameters
+                                            .buildUpon()
+                                            .setPreferredAudioLanguage("en")
+                                            .setOverrideForType(
+                                                TrackSelectionOverride(englishGroup.mediaTrackGroup, englishTrackIdx)
+                                            )
+                                            .build()
+                                    }
+                                } else if (!firedNonEnglishOnlyForLoad && anyIdentifiedTrack && allExplicitNonEnglish && englishGroup == null) {
+                                    firedNonEnglishOnlyForLoad = true
+                                    onNonEnglishOnlyStream?.invoke()
+                                }
+                            }
+                        }
+
                         val textTracks = tracks.groups.filter { it.type == TRACK_TYPE_TEXT }
 
                         playerSelectedSubtitleTracks =
@@ -2239,6 +2303,19 @@ class CS3IPlayer : IPlayer {
                     when (playbackState) {
                         Player.STATE_READY -> {
                             cancelStallTimer()
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastBandwidthSampleMs >= 15_000L) {
+                                lastBandwidthSampleMs = nowMs
+                                safe {
+                                    val bps = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+                                        .getSingletonInstance(context)
+                                        .bitrateEstimate
+                                    if (bps > 100_000L) {
+                                        com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore
+                                            .recordBandwidthEstimate(context, bps)
+                                    }
+                                }
+                            }
                         }
 
                         Player.STATE_ENDED -> {

@@ -2103,6 +2103,13 @@ class ResultViewModel2 : ViewModel() {
                 _selectedSortingIndex.postValue(-1)
                 _selectedSorting.postValue(null)
                 _episodes.postValue(Resource.Success(ret))
+                ret.firstOrNull()?.let { firstEp ->
+                    com.lagradost.cloudstream3.ui.player.NextEpisodePreloader.warmUpFromDetails(
+                        context = com.lagradost.cloudstream3.CloudStreamApp.context,
+                        episode = firstEp,
+                        tvType = firstEp.tvType,
+                    )
+                }
             } else {
                 val sortOptions = mutableListOf<Pair<UiText, EpisodeSortType>>().apply {
                     // Episode number sorting is always available
@@ -2145,7 +2152,15 @@ class ResultViewModel2 : ViewModel() {
                         EpisodeSortType.DATE_OLDEST -> txt(R.string.sort_button_date, "↑")
                     }
                 )
-                _episodes.postValue(Resource.Success(getSortedEpisodes(ret, correctedSorting)))
+                val sorted = getSortedEpisodes(ret, correctedSorting)
+                _episodes.postValue(Resource.Success(sorted))
+                sorted.firstOrNull()?.let { firstEp ->
+                    com.lagradost.cloudstream3.ui.player.NextEpisodePreloader.warmUpFromDetails(
+                        context = com.lagradost.cloudstream3.CloudStreamApp.context,
+                        episode = firstEp,
+                        tvType = firstEp.tvType,
+                    )
+                }
             }
         }
     }

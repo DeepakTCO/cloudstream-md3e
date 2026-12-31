@@ -107,8 +107,28 @@ object SourceHealthStore {
     private val _versionFlow = MutableStateFlow(0L)
     val versionFlow: StateFlow<Long> = _versionFlow.asStateFlow()
 
+    private val _lastDecisionFlow = MutableStateFlow<SelectionDecision?>(null)
+    val lastDecisionFlow: StateFlow<SelectionDecision?> = _lastDecisionFlow.asStateFlow()
+
     @Volatile
     private var state = HealthSnapshot()
+
+    data class ShowWinner(
+        val sourceName: String = "",
+        val cdnGroup: String = "",
+        val updatedAtMs: Long = System.currentTimeMillis(),
+    )
+
+    data class SelectionDecision(
+        val apiName: String = "",
+        val sourceName: String = "",
+        val qualityLabel: String = "",
+        val languageLabel: String = "",
+        val ttfbMs: Long = 0L,
+        val reason: String = "",
+        val skipped: List<String> = emptyList(),
+        val timestampMs: Long = System.currentTimeMillis(),
+    )
 
     data class HealthStat(
         val successCount: Int = 0,
@@ -127,6 +147,8 @@ object SourceHealthStore {
     data class HealthSnapshot(
         val hostStats: Map<String, HealthStat> = emptyMap(),
         val sourceStats: Map<String, HealthStat> = emptyMap(),
+        val showWinners: Map<String, ShowWinner> = emptyMap(),
+        val estimatedBitrateBps: Long = 0L,
     )
 
     data class HealthSummary(
@@ -368,7 +390,7 @@ object SourceHealthStore {
         val snapshot = synchronized(lock) {
             val nextHost = pruneMap(state.hostStats + (hKey to applySuccess(state.hostStats[hKey], ttfbMs, null, supportsRanges, now)))
             val nextSrc = pruneMap(state.sourceStats + (sKey to applySuccess(state.sourceStats[sKey], ttfbMs, null, supportsRanges, now)))
-            HealthSnapshot(nextHost, nextSrc).also {
+            state.copy(hostStats = nextHost, sourceStats = nextSrc).also {
                 state = it
                 _versionFlow.value = _versionFlow.value + 1L
             }
@@ -404,7 +426,7 @@ object SourceHealthStore {
                 state.hostStats
             }
             val nextSrc = pruneMap(state.sourceStats + (sKey to applyFailure(state.sourceStats[sKey], httpCode, isTimeout, isHtmlError, false, now)))
-            HealthSnapshot(nextHost, nextSrc).also {
+            state.copy(hostStats = nextHost, sourceStats = nextSrc).also {
                 state = it
                 _versionFlow.value = _versionFlow.value + 1L
             }
@@ -432,7 +454,7 @@ object SourceHealthStore {
         val snapshot = synchronized(lock) {
             val nextHost = pruneMap(state.hostStats + (hKey to applySuccess(state.hostStats[hKey], null, startMs, null, now)))
             val nextSrc = pruneMap(state.sourceStats + (sKey to applySuccess(state.sourceStats[sKey], null, startMs, null, now)))
-            HealthSnapshot(nextHost, nextSrc).also {
+            state.copy(hostStats = nextHost, sourceStats = nextSrc).also {
                 state = it
                 _versionFlow.value = _versionFlow.value + 1L
             }
@@ -460,7 +482,7 @@ object SourceHealthStore {
             val snapshot = synchronized(lock) {
                 val prev = state.hostStats[hKey] ?: HealthStat()
                 val nextHost = state.hostStats + (hKey to prev.copy(supportsRanges = false, lastUpdatedMs = System.currentTimeMillis()))
-                HealthSnapshot(pruneMap(nextHost), state.sourceStats).also {
+                state.copy(hostStats = pruneMap(nextHost)).also {
                     state = it
                     _versionFlow.value = _versionFlow.value + 1L
                 }
@@ -513,9 +535,58 @@ object SourceHealthStore {
         return snap.hostStats[hostKey(normalizeCdnGroup(url), net)]?.supportsRanges
     }
 
+    fun recordShowWinner(
+        context: Context?,
+        showKey: String?,
+        link: ExtractorLink?,
+    ) {
+        val cleanKey = showKey?.trim()?.lowercase().orEmpty()
+        val url = link?.url ?: return
+        if (cleanKey.isBlank()) return
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val srcName = SourceSelectionStore.cleanSourceName(link.source, link.name).orEmpty()
+        val cdn = normalizeCdnGroup(url)
+        val winner = ShowWinner(sourceName = srcName, cdnGroup = cdn, updatedAtMs = System.currentTimeMillis())
+        val snapshot = synchronized(lock) {
+            val pruned = (state.showWinners + (cleanKey to winner))
+                .entries
+                .sortedByDescending { it.value.updatedAtMs }
+                .take(150)
+                .associate { it.key to it.value }
+            state.copy(showWinners = pruned).also {
+                state = it
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun recordBandwidthEstimate(context: Context?, bitrateBps: Long) {
+        if (bitrateBps <= 100_000L) return
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val clamped = bitrateBps.coerceIn(100_000L, 500_000_000L)
+        val snapshot = synchronized(lock) {
+            val prev = state.estimatedBitrateBps
+            val next = if (prev <= 0L) clamped else ((prev * 0.65) + (clamped * 0.35)).roundToLong()
+            state.copy(estimatedBitrateBps = next).also {
+                state = it
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun getEstimatedBitrateBps(context: Context?): Long =
+        ensureLoaded(resolveContext(context)).estimatedBitrateBps
+
+    fun recordDecision(decision: SelectionDecision) {
+        _lastDecisionFlow.value = decision
+    }
+
     /**
      * Higher score = better candidate.
-     * Combines decayed reliability, latency (TTFB/start), quality preference, manual boost,
+     * Combines language priority, decayed reliability, latency (TTFB/start), quality preference
+     * (bandwidth-aware for 4K), sticky show winner, hardware codec check, manual boost,
      * and heavy penalty for hosts currently in circuit-breaker cooldown.
      */
     fun computeCompositeScore(
@@ -526,6 +597,8 @@ object SourceHealthStore {
         manualRank: Int,
         contentBucket: ContentBucket = ContentBucket.OTHER,
         measuredTtfbMs: Long? = null,
+        showKey: String? = null,
+        audioMode: AudioLanguageMode? = null,
     ): Double {
         if (link == null) return -1_000.0
         val ctx = resolveContext(context)
@@ -549,7 +622,33 @@ object SourceHealthStore {
             ?: 700L
 
         // Quality score: 0..35 points based on user's quality priority order
-        val qualityScore = ((9 - qualityRank.coerceIn(0, 9)) / 9.0) * 35.0
+        var qualityScore = ((9 - qualityRank.coerceIn(0, 9)) / 9.0) * 35.0
+        // Bandwidth-aware shaping: on slow connections (<6.5 Mbps) or cellular under 12 Mbps,
+        // nudge 1080p gently above heavy 4K remuxes to avoid buffering loops.
+        val isSlowLink = (snap.estimatedBitrateBps in 100_000L..6_500_000L) ||
+            (net == NetworkKind.CELLULAR && snap.estimatedBitrateBps in 0L..12_000_000L)
+        if (isSlowLink) {
+            if (link.quality >= 2160) qualityScore -= 16.0
+            else if (link.quality in 720..1080) qualityScore += 6.0
+        }
+
+        // Language score: English Priority / English Only / Any
+        val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(ctx)
+        val langTier = SourceLanguage.classifyLink(link)
+        val langScore = SourceLanguage.languageScoreAdjustment(langTier, resolvedLangMode)
+
+        // Sticky winner boost for episodes of the same show
+        val cleanShow = showKey?.trim()?.lowercase().orEmpty()
+        val stickyBoost = if (cleanShow.isNotBlank()) {
+            val winner = snap.showWinners[cleanShow]
+            if (winner != null && winner.cdnGroup == cdn &&
+                (winner.sourceName.isBlank() || winner.sourceName.equals(srcName, ignoreCase = true))
+            ) 14.0 else 0.0
+        } else 0.0
+
+        // Hardware codec/HDR safety check
+        val codecPenalty = SourceLanguage.DeviceCodecCaps.codecPenalty(link)
+
         // Reliability score: 0..40 points
         val reliabilityScore = combinedRate * 40.0
         // Latency score: 0..18 points (faster TTFB wins ties cleanly)
@@ -564,7 +663,7 @@ object SourceHealthStore {
         )
         val cooldownPenalty = if (cooldownMs > 0L) 120.0 else 0.0
 
-        return qualityScore + reliabilityScore + latencyScore + manualBoost - cooldownPenalty
+        return qualityScore + langScore + stickyBoost + reliabilityScore + latencyScore + manualBoost - codecPenalty - cooldownPenalty
     }
 
     fun getHealthSummary(context: Context?): HealthSummary {
@@ -655,7 +754,7 @@ object SourceHealthStore {
                     st.copy(cooldownUntilMs = 0L, cooldownReason = null, consecutiveFailures = 0)
                 } else st
             }
-            HealthSnapshot(clearedHosts, clearedSrcs).also {
+            state.copy(hostStats = clearedHosts, sourceStats = clearedSrcs).also {
                 state = it
                 _versionFlow.value = _versionFlow.value + 1L
             }

@@ -271,7 +271,68 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var qualityUpgradeCandidate: VideoLink? = null
     private val dismissedUpgradeUrls = mutableSetOf<String>()
     private val attemptedStallFailoverUrls = mutableSetOf<String>()
+    private val attemptedLanguageRescueUrls = mutableSetOf<String>()
     private var hideUpgradePillRunnable: Runnable? = null
+
+    private fun enableEnglishSubtitleFallback() {
+        val subs = if (::viewModel.isInitialized) viewModel.state.subtitles else return
+        val engSub = subs.firstOrNull { sub ->
+            val name = sub.originalName.lowercase()
+            val code = sub.languageCode?.lowercase().orEmpty()
+            code == "en" || code == "eng" || code.startsWith("en-") ||
+                name.contains("english") || name.contains("eng")
+        } ?: return
+        if (currentSelectedSubtitles != engSub) {
+            setSubtitles(engSub, true)
+            showToast("No English audio found — English subtitles enabled", Toast.LENGTH_SHORT)
+        }
+    }
+
+    private fun handleNonEnglishOnlyStream() {
+        val ctx = context ?: return
+        val active = currentSelectedLink ?: return
+        val activeUrl = active.first?.url ?: return
+        if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return
+        val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
+        if (audioMode == com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY) return
+        if (!attemptedLanguageRescueUrls.add(activeUrl)) return
+
+        val apiName = viewModel.currentApiName()
+        val bucket = viewModel.currentContentBucket()
+        val showKey = viewModel.currentShowKey()
+
+        smartRaceJob?.cancel()
+        smartRaceJob = lifecycleScope.launch {
+            val candidates = viewModel.state.links.filter {
+                it != active &&
+                    it !in viewModel.state.erroredLinks &&
+                    it.first?.url !in attemptedLanguageRescueUrls &&
+                    !com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(it.first)
+            }
+            if (candidates.isEmpty()) {
+                enableEnglishSubtitleFallback()
+                return@launch
+            }
+            val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+                context = ctx,
+                apiName = apiName,
+                candidates = candidates,
+                erroredLinks = viewModel.state.erroredLinks + active,
+                mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
+                contentBucket = bucket,
+                showKey = showKey,
+                audioMode = com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ENGLISH_ONLY,
+            )
+            val winner = race.winner
+            if (winner != null && winner != active && isAdded && isPlayerActive.get() && currentSelectedLink == active) {
+                val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                showToast("Switching to English stream", Toast.LENGTH_SHORT)
+                loadLink(winner, sameEpisode = true, explicitStartPosition = resumePos)
+            } else {
+                enableEnglishSubtitleFallback()
+            }
+        }
+    }
 
     private fun hideQualityUpgradePill(animate: Boolean = true) {
         hideUpgradePillRunnable?.let { autoStartHandler.removeCallbacks(it) }
@@ -443,6 +504,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                         link = activeLink.first,
                         startMs = elapsedMs,
                         contentBucket = viewModel.currentContentBucket(),
+                    )
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordShowWinner(
+                        context = ctx,
+                        showKey = viewModel.currentShowKey(),
+                        link = activeLink.first,
                     )
                 }
             }
@@ -751,6 +817,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         hideQualityUpgradePill(animate = false)
         qualityUpgradeCandidate = null
         (player as? CS3IPlayer)?.onSustainedStall = { handleSustainedStall() }
+        (player as? CS3IPlayer)?.onNonEnglishOnlyStream = { handleNonEnglishOnlyStream() }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
@@ -2927,6 +2994,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         qualityUpgradeJob = null
         qualityUpgradeCandidate = null
         attemptedStallFailoverUrls.clear()
+        attemptedLanguageRescueUrls.clear()
         dismissedUpgradeUrls.clear()
         hideQualityUpgradePill(animate = false)
         player.release()
