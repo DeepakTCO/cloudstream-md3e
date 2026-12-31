@@ -11,8 +11,8 @@ internal actual object DeviceTheme {
     @Composable
     @ReadOnlyComposable
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun buildMonetScheme(): CloudStreamColorScheme {
-        return if (true) { // isSystemInDarkTheme() disabled until everything is Compose, as otherwise you get bugs
+    private fun buildDynamicScheme(darkMode: Boolean): CloudStreamColorScheme {
+        return if (darkMode) {
             CloudStreamColorScheme(
                 background = colorResource(android.R.color.system_neutral1_900),
                 surfaceVariant = colorResource(android.R.color.system_neutral1_800),
@@ -24,6 +24,7 @@ internal actual object DeviceTheme {
                 primary = colorResource(android.R.color.system_accent1_200),
                 ongoing = CloudStreamPalette.Ongoing,
                 isLight = false,
+                onPrimary = colorResource(android.R.color.system_neutral1_900),
             )
         } else {
             CloudStreamColorScheme(
@@ -37,17 +38,20 @@ internal actual object DeviceTheme {
                 primary = colorResource(android.R.color.system_accent1_600),
                 ongoing = CloudStreamPalette.Ongoing,
                 isLight = true,
+                onPrimary = colorResource(android.R.color.system_neutral1_10),
             )
         }
     }
 
     @Composable
     @ReadOnlyComposable
-    actual fun resolveDynamicTheme(): CloudStreamColorScheme {
+    actual fun resolveDynamicTheme(darkMode: Boolean): CloudStreamColorScheme {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            buildMonetScheme()
-        } else {
+            buildDynamicScheme(darkMode)
+        } else if (darkMode) {
             darkScheme()
+        } else {
+            lightScheme()
         }
     }
 

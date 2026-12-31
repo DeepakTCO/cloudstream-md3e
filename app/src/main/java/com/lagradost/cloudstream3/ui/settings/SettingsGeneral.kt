@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -200,7 +201,7 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
                 ),null,false)
 
                 val builder =
-                    AlertDialog.Builder(context, R.style.AlertDialogCustom)
+                    SheetDialogBuilder(context, R.style.AlertDialogCustom)
                         .setView(binding.root)
 
                 val dialog = builder.create()
@@ -254,7 +255,7 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
                     context
                 ),null,false)
             val builder =
-                AlertDialog.Builder(context ?: return, R.style.AlertDialogCustom)
+                SheetDialogBuilder(context ?: return, R.style.AlertDialogCustom)
                     .setView(binding.root)
 
             val dialog = builder.create()
@@ -331,7 +332,7 @@ class SettingsGeneral : BasePreferenceFragmentCompat() {
 
         getPref(R.string.legal_notice_key)?.setOnPreferenceClickListener {
             val builder: AlertDialog.Builder =
-                AlertDialog.Builder(it.context, R.style.AlertDialogCustom)
+                SheetDialogBuilder(it.context, R.style.AlertDialogCustom)
             builder.setTitle(R.string.legal_notice)
             builder.setMessage(R.string.legal_notice_text)
             builder.show()

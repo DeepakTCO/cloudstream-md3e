@@ -19,6 +19,8 @@
     android:layout_height="wrap_content"
     android:minHeight="?android:attr/listPreferredItemHeightSmall"
     android:paddingVertical="10dp"
+    android:paddingHorizontal="10dp"
+    android:background="@drawable/popup_item_bg"
     android:orientation="horizontal">
 
     <ImageView

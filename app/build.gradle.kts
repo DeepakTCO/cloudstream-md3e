@@ -100,14 +100,28 @@ android {
         }
     }
 
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    // Asgard 2.1.1 publishes against Android API 37 minor level 2.
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
-        applicationId = "com.lagradost.cloudstream3"
+        val overrideVersionName = project.findProperty("appVersionName")?.toString()?.takeIf { it.isNotBlank() }
+        val overrideVersionCode = project.findProperty("appVersionCode")?.toString()?.toIntOrNull()
+        val isDebugOnlyBuild = gradle.startParameter.taskNames.any {
+            it.contains("Debug", ignoreCase = true)
+        } && gradle.startParameter.taskNames.none {
+            it.contains("Release", ignoreCase = true)
+        }
+
+        applicationId = "com.materialstream.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = libs.versions.versionCode.get().toInt()
-        versionName = libs.versions.versionName.get()
+        versionCode = overrideVersionCode ?: libs.versions.versionCode.get().toInt()
+        versionName = overrideVersionName
+            ?: if (isDebugOnlyBuild) "test" else libs.versions.versionName.get()
 
         manifestPlaceholders["target_sdk_version"] = libs.versions.targetSdk.get()
 
@@ -147,6 +161,11 @@ android {
             isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
+            signingConfig = if (signingConfigs.names.contains("prerelease")) {
+                signingConfigs.getByName("prerelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -169,14 +188,11 @@ android {
         }
         create("prerelease") {
             dimension = "state"
-            applicationIdSuffix = ".prerelease"
             if (signingConfigs.names.contains("prerelease")) {
                 signingConfig = signingConfigs.getByName("prerelease")
             } else {
                 logger.warn("No prerelease signing config!")
             }
-            versionNameSuffix = "-PRE"
-            versionCode = (System.currentTimeMillis() / 60000).toInt()
         }
     }
 
@@ -205,7 +221,7 @@ android {
 
     packaging {
         jniLibs {
-            // Enables legacy JNI packaging to reduce APK size (similar to builds before minSdk 23).
+            // Enables legacy JNI packaging to reduce APK size.
             // Note: This may increase app startup time slightly.
             useLegacyPackaging = true
         }
@@ -292,6 +308,7 @@ dependencies {
 
     implementation(libs.bundles.compose)
     implementation(libs.activity.compose)
+    implementation(libs.asgard)
     implementation(libs.kotlinx.io.core) // Logcat parser
 
     // Subtitle styling

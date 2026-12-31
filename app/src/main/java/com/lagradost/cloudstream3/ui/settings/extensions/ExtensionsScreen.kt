@@ -1,9 +1,12 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
+import com.lagradost.cloudstream4.compose.DockInsets
 import android.annotation.SuppressLint
 import android.text.format.Formatter.formatShortFileSize
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -40,7 +43,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -278,6 +280,7 @@ object ExtensionsScreen : Screen {
     ) {
         val (topFocusRequester, bottomFocusRequester) = remember { FocusRequester.createRefs() }
         val fabExpanded = remember { mutableStateOf(true) }
+        val dockObstruction = with(LocalDensity.current) { DockInsets.heightPx.toDp() }
 
         com.mihon.material.Scaffold(
             // TODO @WindowInsets remove this when we have converted everything to compose
@@ -306,7 +309,11 @@ object ExtensionsScreen : Screen {
                 )
             },
             bottomBar = {
-                BottomBar(state = state, onAction = onAction)
+                BottomBar(
+                    state = state,
+                    onAction = onAction,
+                    dockObstruction = dockObstruction
+                )
             },
             floatingActionButton = {
                 if (isLayout(PHONE) && !state.searchPlugins) {
@@ -320,6 +327,7 @@ object ExtensionsScreen : Screen {
                     onAction = onAction,
                     highLightState = highLightState,
                     fabExpanded = fabExpanded,
+                    dockObstruction = dockObstruction,
                     focusRequester = bottomFocusRequester,
                     topBarFocusRequester = topFocusRequester
                 )
@@ -361,49 +369,41 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        DropdownMenu(expanded = extraDialog, onDismissRequest = {
-            extraDialog = false
-        }, shape = RoundedShape()) {
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.add_repository))
-            }, onClick = {
+        val overflowItems = buildList<Pair<String, () -> Unit>> {
+            add(stringResource(R.string.add_repository) to {
                 scope.launch {
                     openRepositoryDialog(clipboard = clipboard, onAction = onAction)
                     extraDialog = false
                 }
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.category_provider_test))
-            }, onClick = {
+            add(stringResource(R.string.category_provider_test) to {
                 extraDialog = false
                 activity?.navigate(R.id.navigation_test_providers)
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.installed_plugins))
-            }, onClick = {
+            add(stringResource(R.string.installed_plugins) to {
                 extraDialog = false
                 openInstalledPlugins()
             })
-            DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.update_plugins_manually))
-            }, onClick = {
+            add(stringResource(R.string.update_plugins_manually) to {
                 extraDialog = false
                 onAction(UpdateAllPlugins)
             })
-
             /**
              * Easier to debug the system if we have this.
              * No need to translate this IMPO
-             * */
+             */
             if (BuildConfig.DEBUG) {
-                DropdownMenuItem(text = {
-                    Text(text = "Delete all repositories")
-                }, onClick = {
+                add("Delete all repositories" to {
                     extraDialog = false
                     onAction(ExtensionsAction.DeleteAllRepositories)
                 })
             }
         }
+        com.lagradost.cloudstream4.compose.ExpressiveDropdownMenu(
+            expanded = extraDialog,
+            onDismissRequest = { extraDialog = false },
+            items = overflowItems,
+        )
 
         var languageDialog by remember { mutableStateOf(false) }
         var deleteDialog by remember { mutableStateOf(false) }
@@ -536,6 +536,7 @@ object ExtensionsScreen : Screen {
         onAction: (ExtensionsAction) -> Unit,
         highLightState: MutableState<Uuid?>,
         fabExpanded: MutableState<Boolean>,
+        dockObstruction: Dp,
         topBarFocusRequester: FocusRequester,
         focusRequester: FocusRequester,
     ) {
@@ -605,7 +606,10 @@ object ExtensionsScreen : Screen {
 
         LazyColumn(
             state = lazyState,
-            contentPadding = contentPadding,
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
             modifier = Modifier
                 .fillMaxSize()
                 .focusGroup()
@@ -878,8 +882,7 @@ object ExtensionsScreen : Screen {
             }
         }
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 confirmButton(Modifier)
@@ -952,8 +955,7 @@ object ExtensionsScreen : Screen {
                 }
             }
 
-            AlertDialog(
-                containerColor = MaterialTheme.colorScheme.background,
+            SheetAlertDialog(
                 onDismissRequest = {
                     extendedDialog = false
                 },
@@ -1296,7 +1298,7 @@ object ExtensionsScreen : Screen {
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                         } else {
-                            CircularProgressIndicator(
+                            com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
                                 modifier = Modifier
                                     .size(IconButtonDefaults.smallContainerSize())
                                     .padding(MaterialTheme.padding.small),
@@ -1363,8 +1365,7 @@ object ExtensionsScreen : Screen {
         }
         val finished = dialog.progress >= dialog.total
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = {
                 onAction(CancelPluginsUpdate)
             },
@@ -1417,8 +1418,7 @@ object ExtensionsScreen : Screen {
 
         val nextFocusRequester = remember { FocusRequester() }
 
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = {
                 onAction(SetRepositoryDialog(null))
             },
@@ -1554,6 +1554,7 @@ object ExtensionsScreen : Screen {
         val scope = rememberCoroutineScope()
 
         ExtendedFloatingActionButton(
+            shape = RoundedCornerShape(16.dp),
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onBackground,
             elevation = FloatingActionButtonDefaults.elevation(
@@ -1611,19 +1612,26 @@ object ExtensionsScreen : Screen {
     @Composable
     fun BottomBar(
         state: ExtensionsState,
-        onAction: (ExtensionsAction) -> Unit
+        onAction: (ExtensionsAction) -> Unit,
+        dockObstruction: Dp,
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(
-                    enabled = isLayout(PHONE),
-                    onClick = {
-                        openInstalledPlugins()
-                    })
-                .padding(MaterialTheme.padding.small)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = dockObstruction + 8.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(
+                        enabled = isLayout(PHONE),
+                        onClick = {
+                            openInstalledPlugins()
+                        })
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
             Text(stringResource(R.string.extensions))
             Spacer(modifier = Modifier.height(MaterialTheme.padding.small))
             val shape = RoundedCornerShape(3.dp)
@@ -1677,12 +1685,13 @@ object ExtensionsScreen : Screen {
                         state.plugins.state.downloadedAndDisabled
                     ), color = MaterialTheme.colorScheme.primary
                 )
-                DownloadBox(
-                    text = stringResource(
-                        R.string.plugins_not_downloaded,
-                        state.plugins.state.notDownloaded
-                    ), color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    DownloadBox(
+                        text = stringResource(
+                            R.string.plugins_not_downloaded,
+                            state.plugins.state.notDownloaded
+                        ), color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

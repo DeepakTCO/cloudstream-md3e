@@ -27,8 +27,8 @@
     <string name="new_update_format" formatted="true">New update found!\n%1$s -&gt; %2$s</string>
     <string name="filler" formatted="true">Filler</string>
     <string name="duration_format" formatted="true">%d min</string>
-    <string name="app_name">CloudStream</string>
-    <string name="play_with_app_name">Play with CloudStream</string>
+    <string name="app_name">MaterialStream</string>
+    <string name="play_with_app_name">Play with MaterialStream</string>
     <string name="title_home">Home</string>
     <string name="title_search">Search</string>
     <string name="title_downloads">Downloads</string>
@@ -350,6 +350,31 @@
     <string name="video_buffer_length_settings">Video buffer length</string>
     <string name="video_buffer_disk_settings">Video cache on disk</string>
     <string name="video_buffer_clear_settings">Clear video and image cache</string>
+    <string name="video_persistent_cache_clear_settings">Clear cached videos &amp; links</string>
+    <string name="video_persistent_cache_clear_desc">%s stored for instant resume &amp; Continue Watching</string>
+    <string name="video_persistent_cache_cleared">Cached videos &amp; links cleared</string>
+    <string name="video_cache_retention_settings">Cache retention</string>
+    <string name="video_cache_retention_desc">Keep cached videos &amp; links for %s (max 7 days)</string>
+    <string name="video_cache_retention_1_day">1 day</string>
+    <string name="video_cache_retention_3_days">3 days</string>
+    <string name="video_cache_retention_5_days">5 days</string>
+    <string name="video_cache_retention_7_days">7 days</string>
+    <string name="category_sources_selection">Sources Selection</string>
+    <string name="sources_selection_subtitle">Extension source order &amp; quality priority</string>
+    <string name="sources_selection_quality_button">Quality</string>
+    <string name="sources_selection_quality_title">Quality Priority</string>
+    <string name="sources_selection_quality_note">Only 4K, 1080p, and 720p are prioritized here. Other qualities (1440p, 480p, 360p, etc.) show up below them.</string>
+    <string name="sources_selection_extension_help">Top 3 sources are targeted first while searching and play immediately. The rest keep loading in the background. Drag or use arrows to reorder.</string>
+    <string name="sources_selection_empty_extensions">No extensions installed yet. Install an extension to customize its source order.</string>
+    <string name="sources_selection_empty_sources">No sources captured for %s yet. Play something using it and every source name will appear here permanently.</string>
+    <string name="sources_selection_top_badge">Top %d</string>
+    <string name="sources_selection_unloaded">Not currently loaded</string>
+    <string name="sources_selection_search_extensions">Search extensions or sources</string>
+    <string name="sources_selection_search_sources">Search sources</string>
+    <string name="sources_selection_no_matches">No matches for \"%s\"</string>
+    <string name="sources_selection_pin">Pin extension</string>
+    <string name="sources_selection_unpin">Unpin extension</string>
+    <string name="sources_selection_pinned_badge">Pinned</string>
     <string name="android_tv_interface_on_seek_settings">Player Shown - Seek Amount</string>
     <string name="android_tv_interface_on_seek_settings_summary">The seek amount used when the player is visible</string>
     <string name="android_tv_interface_off_seek_settings">Player Hidden - Seek Amount</string>
@@ -408,7 +433,15 @@
     <string name="phone_layout">Phone layout</string>
     <string name="emulator_layout">Emulator layout</string>
     <string name="primary_color_settings">Primary color</string>
-    <string name="app_theme_settings">App theme</string>
+    <string name="app_theme_settings">Theme mode</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="dynamic_colors_settings">Dynamic colour</string>
+    <string name="dynamic_colors_settings_des">Use colours generated from your device wallpaper.</string>
+    <string name="dynamic_colors_requires_android12">Dynamic colour requires Android 12 or newer.</string>
+    <string name="amoled_dark_settings">AMOLED dark</string>
+    <string name="amoled_dark_settings_des">Use true-black surfaces whenever Dark mode is active. Dynamic accents are retained.</string>
     <string name="bottom_title_settings">Poster title location</string>
     <string name="bottom_title_settings_des">Put the title under the poster</string>
     <!-- account stuff -->
@@ -538,13 +571,13 @@
     <string name="plugins_disabled" formatted="true">Disabled: %d</string>
     <string name="plugins_not_downloaded" formatted="true">Not downloaded: %d</string>
     <string name="plugins_updated" formatted="true">Updated %d plugins</string>
-    <string name="blank_repo_message">CloudStream has no sites installed by default. You need to install the sites from repositories.
+    <string name="blank_repo_message">MaterialStream has no sites installed by default. You need to install the sites from repositories.
 \n
 \nJoin our Discord or search online.</string>
     <string name="view_public_repositories_button">View community repositories</string>
     <string name="view_public_repositories_button_short">Public list</string>
     <string name="uppercase_all_subtitles">Uppercase all subtitles</string>
-    <string name="download_all_plugins_from_repo">Warning: CloudStream does not take any responsibility for using third-party extensions and does not provide any support for them!</string>
+    <string name="download_all_plugins_from_repo">Warning: MaterialStream does not take any responsibility for using third-party extensions and does not provide any support for them!</string>
     <string name="single_plugin_disabled" formatted="true">%s (Disabled)</string>
     <string name="tracks">Tracks</string>
     <string name="compressor">Compressor</string>
@@ -610,11 +643,11 @@
     <string name="open_downloaded_repo">Open repository</string>
     <string name="battery_dialog_title">Disable Battery optimization</string>
     <string name="battery_dialog_message">To ensure uninterrupted downloads and notifications for subscribed
-        TV shows, CloudStream needs permission to run in background. By pressing "OK", you\'ll be shown a request dialog.
+        TV shows, MaterialStream needs permission to run in background. By pressing "OK", you\'ll be shown a request dialog.
         Please press \'Allow\'.\n\nPlease note, this permission does not mean CS3 will drain your battery. It will only operate in the background when necessary, such as
         when receiving notifications or downloading videos from official extensions.</string>
     <string name="app_unrestricted_toast">App battery usage is already set to unrestricted</string>
-    <string name="app_info_intent_error">Unable to open CloudStream\'s App info.</string>
+    <string name="app_info_intent_error">Unable to open MaterialStream\'s App info.</string>
     <string name="update_notification_downloading">Downloading app update…</string>
     <string name="update_notification_installing">Installing app update…</string>
     <string name="update_notification_failed">Could not install the new version of the app</string>
@@ -724,15 +757,15 @@
     <string name="favorite">Favorite</string>
     <string name="unfavorite">Unfavorite</string>
     <!-- For Biometrics -->
-    <string name="biometric_authentication_title">Unlock CloudStream</string>
+    <string name="biometric_authentication_title">Unlock MaterialStream</string>
     <string name="biometric_setting">Lock with Biometrics</string>
     <string name="password_pin_authentication_title">Password/PIN Authentication</string>
     <string name="biometric_unsupported">Biometric authentication is not supported on this device</string>
     <string name="biometric_setting_summary">Unlock the app with Fingerprint, Face ID, PIN, Pattern and Password.</string>
     <string name="biometric_prompt_description">After a few failed attempts, the prompt will close. Simply restart the app to try again.</string>
-    <string name="biometric_warning">Your CloudStream data has been backed up now. Although the possibility of this is very low, all devices can behave differently. In the rare case, that you get locked out from accessing the app, clear the app data completely and restore from a backup. We are very sorry for any inconvenience arising from this.</string>
+    <string name="biometric_warning">Your MaterialStream data has been backed up now. Although the possibility of this is very low, all devices can behave differently. In the rare case, that you get locked out from accessing the app, clear the app data completely and restore from a backup. We are very sorry for any inconvenience arising from this.</string>
     <string name="reset_btn">Reset</string>
-    <string name="cs3wiki">CloudStream Wiki</string>
+    <string name="cs3wiki">MaterialStream Wiki</string>
     <string name="device_pin_url_message">Visit <b>%s</b> on your smartphone or computer and enter the above code</string>
     <string name="device_pin_error_message">Can\'t get the device PIN code, try local authentication</string>
     <string name="device_pin_expired_message">PIN code is now expired !</string>
@@ -833,4 +866,43 @@
     <string name="installed_plugins">Installed plugins</string>
     <string name="tunneled_playback">Tunneled playback</string>
     <string name="tunneled_playback_desc">Tunneled playback may improve stuttering on 4k videos, but may also cause playback issues on unsupported devices</string>
+
+    <string name="navigation_bar_customization">Navigation bar</string>
+    <string name="navigation_placement">Placement</string>
+    <string name="navigation_placement_desc">Choose whether the phone navigation sits against the edge or floats above it.</string>
+    <string name="navigation_docked">Docked</string>
+    <string name="navigation_floating">Floating</string>
+    <string name="navigation_appearance">Appearance</string>
+    <string name="navigation_appearance_desc">Choose how the selected destination is presented.</string>
+    <string name="navigation_expanding">Expanding</string>
+    <string name="navigation_segmented">Segmented</string>
+    <string name="navigation_standard">Standard</string>
+    <string name="navigation_labels">Labels</string>
+    <string name="navigation_labels_desc">Choose when destination names are shown.</string>
+    <string name="navigation_automatic">Automatic</string>
+    <string name="navigation_selected">Selected only</string>
+    <string name="navigation_always">Always</string>
+    <string name="navigation_hidden">Hidden</string>
+    <string name="navigation_show_icons">Show icons</string>
+    <string name="navigation_show_icons_desc">Keep destination icons visible in the navigation bar.</string>
+    <string name="navigation_container_shape">Bar shape</string>
+    <string name="navigation_indicator_shape">Selection indicator shape</string>
+    <string name="navigation_shape_default">Default</string>
+    <string name="navigation_shape_round">Round</string>
+    <string name="navigation_shape_soft">Soft</string>
+    <string name="navigation_shape_square">Square</string>
+    <string name="navigation_spacing">Item spacing</string>
+    <string name="navigation_spacing_desc">Adjust the gap around each selected destination.</string>
+    <string name="navigation_floating_margin">Floating margin</string>
+    <string name="navigation_floating_margin_desc">Set the outside margin of the floating navigation bar.</string>
+    <string name="navigation_elevation">Elevation</string>
+    <string name="navigation_elevation_desc">Adjust the floating navigation bar\'s shadow depth.</string>
+    <string name="navigation_content_padding">Content padding</string>
+    <string name="navigation_content_padding_desc">Adjust the space around navigation icons and labels.</string>
+    <string name="navigation_animation_intensity">Animation intensity</string>
+    <string name="navigation_animation_intensity_desc">Adjust page-transition motion when switching tabs and opening settings pages. The Asgard selection-pill animation remains native to the navigation component.</string>
+    <string name="navigation_animation_low">Low</string>
+    <string name="navigation_animation_medium">Medium</string>
+    <string name="navigation_animation_high">High</string>
+
 </resources>

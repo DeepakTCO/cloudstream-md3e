@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.extensions
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
@@ -122,7 +123,7 @@ class ExtensionsFragment : BaseFragment<FragmentExtensionsBinding>(
                 // Prompt user before deleting repo
                 main {
                     val uiContext = context ?: binding.root.context
-                    val builder = AlertDialog.Builder(uiContext)
+                    val builder = SheetDialogBuilder(uiContext)
                     val dialogClickListener =
                         DialogInterface.OnClickListener { _, which ->
                             when (which) {
@@ -256,7 +257,7 @@ class ExtensionsFragment : BaseFragment<FragmentExtensionsBinding>(
             val ctx = context ?: return@OnClickListener
             val binding = AddRepoInputBinding.inflate(LayoutInflater.from(ctx), null, false)
             val builder =
-                AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
+                SheetDialogBuilder(ctx, R.style.AlertDialogCustom)
                     .setView(binding.root)
 
             val dialog = builder.create()

@@ -118,18 +118,23 @@
 
             <com.google.android.material.slider.Slider
                 android:id="@+id/result_sync_rating"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="-5dp"
                 android:layout_marginEnd="-5dp"
-                app:thumbHeight="20dp"
                 android:stepSize="1"
                 android:value="4"
                 android:valueFrom="0"
                 android:valueTo="10"
                 app:labelStyle="@style/BlackLabel"
-                app:thumbRadius="10dp"
-                app:tickVisible="false" />
+                app:thumbColor="?attr/colorPrimary"
+                app:thumbHeight="36dp"
+                app:thumbTrackGapSize="6dp"
+                app:thumbWidth="4dp"
+                app:tickVisible="false"
+                app:trackColorActive="?attr/colorPrimary"
+                app:trackColorInactive="?attr/popupItemColor"
+                app:trackHeight="14dp" />
 
             <FrameLayout
                 android:layout_width="match_parent"
@@ -179,63 +184,19 @@
 
     </ScrollView>
 
-    <com.facebook.shimmer.ShimmerFrameLayout
+    <FrameLayout
         android:id="@+id/result_sync_loading_shimmer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
-        android:orientation="vertical"
-        android:padding="15dp"
-        app:shimmer_auto_start="true"
-        app:shimmer_base_alpha="0.2"
-        app:shimmer_duration="@integer/loading_time"
-        app:shimmer_highlight_alpha="0.3"
-        tools:visibility="gone"
-        tools:ignore="MissingClass">
+        tools:visibility="gone">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="30dp" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line" />
-
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="30dp" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line" />
-
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="30dp" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <include layout="@layout/loading_line_short" />
-
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="30dp" />
-
-            <include layout="@layout/loading_line" />
-
-            <include layout="@layout/loading_line" />
-
-        </LinearLayout>
-    </com.facebook.shimmer.ShimmerFrameLayout>
+        <com.google.android.material.loadingindicator.LoadingIndicator
+            style="@style/Widget.Material3.LoadingIndicator"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_gravity="center"
+            app:indicatorColor="?attr/colorPrimary"
+            app:indicatorSize="52dp" />
+    </FrameLayout>
 </FrameLayout>

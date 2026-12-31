@@ -2,6 +2,7 @@
 
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.DialogInterface
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -17,6 +19,8 @@ import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.C.TIME_UNSET
 import androidx.media3.common.C.TRACK_TYPE_AUDIO
 import androidx.media3.common.C.TRACK_TYPE_TEXT
@@ -33,13 +37,17 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.cronet.CronetDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -153,9 +161,16 @@ class CS3IPlayer : IPlayer {
             field = value
         }
 
+    /** The underlying player, for [MiniPlayer] to draw into its own view. */
+    val currentExoPlayer: ExoPlayer? get() = exoPlayer
+
     var cacheSize = 0L
     var simpleCacheSize = 0L
     var videoBufferMs = 0L
+    private var bypassCacheForCurrentLoad: Boolean = false
+    private var forceAutoMimeForCurrentLoad: Boolean = false
+    private var forceDefaultHttpForCurrentLoad: Boolean = false
+    private var usedHttpFallbackForCurrentLink: Boolean = false
 
     val imageGenerator = IPreviewGenerator.new()
 
@@ -266,7 +281,7 @@ class CS3IPlayer : IPlayer {
     }
 
     fun String.stripTrackId(): String {
-        return this.replace(Regex("""^\d+:"""), "")
+        return this.replace(TRACK_PREFIX_REGEX, "")
     }
 
     fun initSubtitles(
@@ -318,8 +333,9 @@ class CS3IPlayer : IPlayer {
             playbackPosition = it
         }
 
-        // we want autoplay because of TV and UX
-        isPlaying = autoPlay ?: isPlaying
+        // Default to autoplay for fresh videos / stopped players; keep existing state only
+        // when reloading the same live ExoPlayer (e.g. changing subtitles while paused).
+        isPlaying = autoPlay ?: if (!sameEpisode || exoPlayer == null) true else isPlaying
 
         // release the current exoplayer and cache
         releasePlayer()
@@ -498,10 +514,9 @@ class CS3IPlayer : IPlayer {
         private fun matchesTrackId(candidateId: String?, currentId: String?): Boolean {
             var candidate = candidateId
             if (candidate == currentId) return true
-            val prefix = Regex("""^\d+:""")
             while (!candidate.isNullOrEmpty()) {
-                if (!prefix.containsMatchIn(candidate)) return false
-                candidate = candidate.replaceFirst(prefix, "").takeIf { it.isNotEmpty() }
+                if (!TRACK_PREFIX_REGEX.containsMatchIn(candidate)) return false
+                candidate = candidate.replaceFirst(TRACK_PREFIX_REGEX, "").takeIf { it.isNotEmpty() }
                 if (candidate == currentId) return true
             }
             return false
@@ -776,6 +791,7 @@ class CS3IPlayer : IPlayer {
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
+        private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
 
         /**
          * Single shared engine, to minimize the overhead of maintaining many as:
@@ -908,14 +924,48 @@ class CS3IPlayer : IPlayer {
             link: ExtractorLink,
             engine: CronetEngine?,
             interceptor: Interceptor?,
+            forceDefaultHttp: Boolean = false,
         ): HttpDataSource.Factory {
-            val userAgent = link.headers.entries.find {
+            // Case-insensitive header merge so providers don't cause duplicate Referer/User-Agent headers (HTTP 400/401/403).
+            val normalizedHeaders = LinkedHashMap<String, String>()
+            val seenKeys = HashSet<String>()
+            for ((k, v) in link.headers) {
+                val lower = k.lowercase()
+                if (seenKeys.add(lower)) {
+                    normalizedHeaders[k] = v
+                }
+            }
+            if (link.referer.isNotBlank() && "referer" !in seenKeys) {
+                normalizedHeaders["Referer"] = link.referer
+                seenKeys.add("referer")
+            }
+            // Extract HTTP Basic Auth from URI userInfo (same behavior as Just Player).
+            if ("authorization" !in seenKeys) {
+                runCatching {
+                    val parsed = link.url.toUri()
+                    val userInfo = parsed.userInfo
+                    if (!userInfo.isNullOrEmpty() && userInfo.contains(':')) {
+                        val encoded = Base64.encodeToString(userInfo.toByteArray(), Base64.NO_WRAP)
+                        normalizedHeaders["Authorization"] = "Basic $encoded"
+                        seenKeys.add("authorization")
+                    }
+                }
+            }
+
+            val userAgent = normalizedHeaders.entries.find {
                 it.key.equals("User-Agent", ignoreCase = true)
             }?.value ?: USER_AGENT
 
-            val source = if (interceptor == null) {
+            val source = if (forceDefaultHttp) {
+                Log.d(TAG, "Using clean DefaultHttpDataSource fallback for $link")
+                DefaultHttpDataSource.Factory()
+                    .setUserAgent(userAgent)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(CRONET_TIMEOUT_MS)
+                    .setReadTimeoutMs(CRONET_TIMEOUT_MS)
+            } else if (interceptor == null) {
                 if (engine == null) {
-                    Log.d(TAG, "Using DefaultHttpDataSource for $link")
+                    Log.d(TAG, "Using OkHttpDataSource fallback for $link")
                     OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
                 } else {
                     Log.d(TAG, "Using CronetDataSource for $link")
@@ -934,17 +984,10 @@ class CS3IPlayer : IPlayer {
                 OkHttpDataSource.Factory(client).setUserAgent(userAgent)
             }
 
-            // Do no include empty referer, if the provider wants those they can use the header map.
-            val refererMap =
-                if (link.referer.isBlank()) emptyMap() else mapOf("referer" to link.referer)
-
-            // These are extra headers the browser like to insert, not sure if we want to include them
-            // for WIDEVINE/drm as well? Do that if someone gets 404 and creates an issue.
-            val headers =
-                refererMap + link.headers // Adds the headers from the provider, e.g Authorization
-
             return source.apply {
-                setDefaultRequestProperties(headers)
+                if (normalizedHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(normalizedHeaders)
+                }
             }
         }
 
@@ -955,34 +998,141 @@ class CS3IPlayer : IPlayer {
             )
         }
 
-        private fun getCache(context: Context, cacheSize: Long): SimpleCache? {
+        private val cacheLock = Any()
+
+        fun getPersistentMediaCacheDir(context: Context): File =
+            File(context.applicationContext.filesDir, "media_cache")
+
+        fun getPersistentVideoCacheSize(context: Context): Long {
+            val appContext = context.applicationContext
+            var total = 0L
+            fun dirSize(file: File): Long {
+                if (!file.exists()) return 0L
+                if (file.isFile) return file.length()
+                return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
+            }
+            total += dirSize(getPersistentMediaCacheDir(appContext))
+            total += dirSize(VideoLinksDiskCache.cacheDir(appContext))
+            total += dirSize(File(appContext.filesDir, "active_player_session.json"))
+            return total
+        }
+
+        fun clearPersistentVideoCache(context: Context) {
+            val appContext = context.applicationContext
+            synchronized(cacheLock) {
+                try {
+                    simpleCache?.let { cache ->
+                        cache.keys.toList().forEach { key ->
+                            runCatching { cache.removeResource(key) }
+                        }
+                        runCatching { cache.release() }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+                simpleCache = null
+                try {
+                    getPersistentMediaCacheDir(appContext).deleteRecursively()
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+            synchronized(RepoLinkGenerator.cache) {
+                RepoLinkGenerator.cache.clear()
+            }
+            VideoLinksDiskCache.clearAll(appContext)
+            PlayerSessionCache.clear(appContext)
+        }
+
+        private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+        const val CACHE_RETENTION_DAYS_KEY = "video_cache_retention_days_key"
+
+        fun getCacheRetentionDays(context: Context): Int {
             return try {
-                val databaseProvider = StandaloneDatabaseProvider(context)
-                SimpleCache(
-                    File(
-                        context.cacheDir, "exoplayer"
-                    ).also { deleteFileOnExit(it) }, // Ensures always fresh file
-                    LeastRecentlyUsedCacheEvictor(cacheSize),
-                    databaseProvider
-                )
-            } catch (e: Exception) {
-                logError(e)
-                null
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                prefs.getInt(CACHE_RETENTION_DAYS_KEY, 7).coerceIn(1, 7)
+            } catch (_: Throwable) {
+                7
             }
         }
 
-        private fun getMediaItemBuilder(mimeType: String):
-                MediaItem.Builder {
-            return MediaItem.Builder()
-                //Replace needed for android 6.0.0  https://github.com/google/ExoPlayer/issues/5983
-                .setMimeType(mimeType)
+        fun pruneExpiredCache(context: Context) {
+            val appContext = context.applicationContext
+            val maxDays = getCacheRetentionDays(appContext)
+            val cutoff = System.currentTimeMillis() - maxDays * ONE_DAY_MS
+            VideoLinksDiskCache.pruneExpired(appContext, maxDays)
+            synchronized(cacheLock) {
+                try {
+                    val activeCache = simpleCache ?: getCache(appContext, 0L)
+                    activeCache?.let { cache ->
+                        val keysToRemove = cache.keys.filter { key ->
+                            val spans = cache.getCachedSpans(key)
+                            val newestTouch = spans.maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+                            newestTouch in 1 until cutoff
+                        }
+                        keysToRemove.forEach { key ->
+                            runCatching { cache.removeResource(key) }
+                        }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
         }
 
-        private fun getMediaItem(mimeType: String, uri: Uri): MediaItem {
+        fun evictCacheForUrl(url: String?) {
+            if (url.isNullOrBlank()) return
+            synchronized(cacheLock) {
+                try {
+                    val cache = simpleCache ?: return
+                    val matching = cache.keys.filter { key ->
+                        key == url || key.startsWith(url) || url.startsWith(key)
+                    }
+                    matching.forEach { key ->
+                        runCatching { cache.removeResource(key) }
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                }
+            }
+        }
+
+        private fun getCache(context: Context, @Suppress("UNUSED_PARAMETER") cacheSize: Long): SimpleCache? {
+            return synchronized(cacheLock) {
+                simpleCache?.let { return@synchronized it }
+                try {
+                    val dir = getPersistentMediaCacheDir(context)
+                    if (!dir.exists()) dir.mkdirs()
+                    val databaseProvider = StandaloneDatabaseProvider(context.applicationContext)
+                    SimpleCache(
+                        dir,
+                        NoOpCacheEvictor(),
+                        databaseProvider
+                    ).also {
+                        simpleCache = it
+                    }
+                } catch (e: Exception) {
+                    logError(e)
+                    null
+                }
+            }
+        }
+
+        private fun getMediaItemBuilder(mimeType: String?): MediaItem.Builder {
+            return MediaItem.Builder().apply {
+                // Only force a MIME type when known; null lets ExoPlayer sniff the real container
+                // and avoids ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED (3003) on mislabeled streams.
+                if (!mimeType.isNullOrBlank()) {
+                    setMimeType(mimeType)
+                }
+            }
+        }
+
+        private fun getMediaItem(mimeType: String?, uri: Uri): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(uri).build()
         }
 
-        private fun getMediaItem(mimeType: String, url: String): MediaItem {
+        private fun getMediaItem(mimeType: String?, url: String): MediaItem {
             return getMediaItemBuilder(mimeType).setUri(url).build()
         }
 
@@ -1266,7 +1416,9 @@ class CS3IPlayer : IPlayer {
                             val activeCompressor = compressor
                             if (activeCompressor == null) {
                                 // no nextlib = EXTENSION_RENDERER_MODE_OFF, no compressor = fully default sink
-                                DefaultRenderersFactory(context)
+                                DefaultRenderersFactory(context).apply {
+                                    setEnableDecoderFallback(true)
+                                }
                             } else {
                                 object : DefaultRenderersFactory(context) {
                                     @OptIn(UnstableApi::class)
@@ -1281,6 +1433,8 @@ class CS3IPlayer : IPlayer {
                                         )
                                         .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))
                                         .build()
+                                }.apply {
+                                    setEnableDecoderFallback(true)
                                 }
                             }
                         }
@@ -1417,18 +1571,31 @@ class CS3IPlayer : IPlayer {
         // This includes the updated MKV extractor that enabled seeking in formats where the seek information is at the back of the file
         val extractorFactor = UpdatedDefaultExtractorsFactory()
             .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
+            // Adopted from Just Player (ExoPlayer#8571) for HDMV DTS and large TS streams.
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+            .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
             .also { it.assSupport = libass }
 
         // Create an online connection with cache for all online sources
         val dataSourceFactory = if (onlineSource == null) {
             null
+        } else if (bypassCacheForCurrentLoad) {
+            bypassCacheForCurrentLoad = false
+            onlineSource
         } else {
-            if (simpleCache == null)
-                simpleCache = getCache(context, simpleCacheSize)
+            val activeCache = simpleCache ?: getCache(context, simpleCacheSize)
 
             val cacheFactory = CacheDataSource.Factory().apply {
-                simpleCache?.let { setCache(it) }
+                if (activeCache != null) {
+                    setCache(activeCache)
+                    setCacheWriteDataSinkFactory(
+                        CacheDataSink.Factory()
+                            .setCache(activeCache)
+                            .setFragmentSize(CacheDataSink.DEFAULT_FRAGMENT_SIZE)
+                    )
+                }
                 setUpstreamDataSourceFactory(onlineSource)
+                setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
             }
             cacheFactory
         }
@@ -1544,6 +1711,13 @@ class CS3IPlayer : IPlayer {
                 playbackPosition
             )
             setHandleAudioBecomingNoisy(true)
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ false
+            )
             setPlaybackSpeed(playBackSpeed)
             this.addAnalyticsListener(tracksAnalyticsListener)
         }
@@ -1572,6 +1746,7 @@ class CS3IPlayer : IPlayer {
             } else {
                 isPlaying // this keep the current state of the player
             }
+            isPlaying = playWhenReady
 
             // ye this has to be a val for whatever reason
             // this makes no sense
@@ -1751,6 +1926,28 @@ class CS3IPlayer : IPlayer {
                             exoPlayer?.prepare()
                         }
 
+
+                        (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                                && currentLink != null
+                                && !usedHttpFallbackForCurrentLink -> {
+                            val linkToRetry = currentLink!!
+                            val resumePos = (exoPlayer?.currentPosition ?: playbackPosition).coerceAtLeast(0L)
+                            Log.w(TAG, "Stream failed (${error.errorCodeName}); retrying once with clean DefaultHttpDataSource")
+                            usedHttpFallbackForCurrentLink = true
+                            forceDefaultHttpForCurrentLoad = true
+                            bypassCacheForCurrentLoad = true
+                            evictCacheForUrl(linkToRetry.url)
+                            playbackPosition = resumePos
+                            Handler(Looper.getMainLooper()).post {
+                                if (currentLink?.url == linkToRetry.url && isPlayerActive) {
+                                    reloadPlayer(context)
+                                }
+                            }
+                            return
+                        }
 
                         else -> {
                             event(ErrorEvent(error))
@@ -1985,11 +2182,23 @@ class CS3IPlayer : IPlayer {
     private fun loadOnlinePlayer(context: Context, link: ExtractorLink, retry: Boolean = false) {
         Log.i(TAG, "loadOnlinePlayer $link")
         try {
-            val mime = when (link.type) {
-                ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
-                ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
-                ExtractorLinkType.VIDEO -> MimeTypes.VIDEO_MP4
-                ExtractorLinkType.TORRENT, ExtractorLinkType.MAGNET -> {
+            val mime = if (forceAutoMimeForCurrentLoad) {
+                forceAutoMimeForCurrentLoad = false
+                null
+            } else {
+                when (link.type) {
+                    ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
+                    ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
+                    ExtractorLinkType.VIDEO -> {
+                        val lowerUrl = link.url.substringBefore('?').substringBefore('#').lowercase()
+                        when {
+                            lowerUrl.endsWith(".m3u8") -> MimeTypes.APPLICATION_M3U8
+                            lowerUrl.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
+                            lowerUrl.endsWith(".mp4") || lowerUrl.endsWith(".m4v") -> MimeTypes.VIDEO_MP4
+                            else -> null
+                        }
+                    }
+                    ExtractorLinkType.TORRENT, ExtractorLinkType.MAGNET -> {
                     // we check settings first, todo cleanup
                     val default = TvType.entries.toTypedArray()
                         .sorted()
@@ -2038,7 +2247,7 @@ class CS3IPlayer : IPlayer {
                         return
                     }
 
-                    val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+                    val builder: AlertDialog.Builder = SheetDialogBuilder(context)
 
                     val dialogClickListener =
                         DialogInterface.OnClickListener { _, which ->
@@ -2070,6 +2279,7 @@ class CS3IPlayer : IPlayer {
 
                     return
                 }
+            }
             }
 
             currentLink = link
@@ -2113,11 +2323,18 @@ class CS3IPlayer : IPlayer {
             val provider = getApiFromNameNull(link.source)
             val interceptor: Interceptor? = provider?.getVideoInterceptor(link)
 
+            val useDefaultHttp = forceDefaultHttpForCurrentLoad
+            forceDefaultHttpForCurrentLoad = false
+            if (!useDefaultHttp) {
+                usedHttpFallbackForCurrentLink = false
+            }
+
             val onlineSourceFactory =
                 createVideoSource(
                     link = link,
-                    engine = tryCreateEngine(context, simpleCacheSize),
-                    interceptor = interceptor
+                    engine = if (useDefaultHttp) null else tryCreateEngine(context, simpleCacheSize),
+                    interceptor = interceptor,
+                    forceDefaultHttp = useDefaultHttp,
                 )
 
             val offlineSourceFactory = context.createOfflineSource()
@@ -2158,6 +2375,14 @@ class CS3IPlayer : IPlayer {
         } ?: currentDownloadedFile?.let {
             loadOfflinePlayer(context, it)
         }
+    }
+
+    fun reloadWithoutCacheAndAutoMime(context: Context) {
+        Log.i(TAG, "reloadWithoutCacheAndAutoMime")
+        bypassCacheForCurrentLoad = true
+        forceAutoMimeForCurrentLoad = true
+        evictCacheForUrl(currentLink?.url)
+        reloadPlayer(context)
     }
 
     private val tracksAnalyticsListener = object : AnalyticsListener {

@@ -1,14 +1,23 @@
 package com.lagradost.cloudstream3.ui.result
 
+import androidx.core.view.WindowCompat
+import androidx.core.view.updatePadding
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AlphaAnimation
@@ -16,8 +25,11 @@ import android.view.animation.Animation
 import android.view.animation.DecelerateInterpolator
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.view.ContextThemeWrapper
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -25,6 +37,11 @@ import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.app.MediaRouteChooserDialogFragment
+import androidx.mediarouter.app.MediaRouteControllerDialog
+import androidx.mediarouter.app.MediaRouteControllerDialogFragment
+import androidx.mediarouter.app.MediaRouteDialogFactory
 import com.discord.panels.OverlappingPanelsLayout
 import com.discord.panels.PanelState
 import com.discord.panels.PanelsChildGestureRegionObserver
@@ -32,6 +49,7 @@ import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
+import com.lagradost.cloudstream3.utils.roundAsGroup
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
@@ -63,7 +81,6 @@ import com.lagradost.cloudstream3.ui.player.CS3IPlayer
 import com.lagradost.cloudstream3.ui.player.CSPlayerEvent
 import com.lagradost.cloudstream3.ui.player.IPlayer
 import com.lagradost.cloudstream3.ui.player.PlayerView
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
@@ -84,6 +101,9 @@ import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.openBatteryOp
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.UiImage
+import coil3.dispose
+import com.google.android.material.chip.Chip
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
@@ -97,6 +117,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.setListViewHeightBasedOnItems
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
+import com.lagradost.cloudstream3.utils.UIHelper.showExpressivePopupMenu
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getBasePath
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
@@ -216,7 +237,41 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     ) {}
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        activity?.window?.let { window ->
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+            }
+        }
+        // Cache the view's original padding BEFORE applying synchronous insets so that
+        // fixSystemBarsPadding()'s OnApplyWindowInsetsListener doesn't treat the
+        // pre-applied status-bar padding as base padding and double it.
+        val base = (view.getTag(R.id.edge_to_edge_base_padding) as? IntArray)
+            ?: intArrayOf(
+                view.paddingLeft,
+                view.paddingTop,
+                view.paddingRight,
+                view.paddingBottom,
+            ).also {
+                view.setTag(R.id.edge_to_edge_base_padding, it)
+            }
+        fixSystemBarsPadding(view, padTop = true)
+        activity?.window?.decorView?.let { decor ->
+            androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+                ?.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                        androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                )
+                ?.let { insets ->
+                    view.setPadding(
+                        base[0] + insets.left,
+                        base[1] + insets.top,
+                        base[2] + insets.right,
+                        view.paddingBottom,
+                    )
+                }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -406,7 +461,23 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onResume() {
         afterPluginsLoadedEvent += ::reloadViewModel
-        activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+        activity?.let { act ->
+            com.lagradost.cloudstream3.utils.UIHelper.run {
+                act.showSystemUI()
+            }
+            act.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+            val restoreBars = Runnable {
+                if (isAdded && isResumed) {
+                    com.lagradost.cloudstream3.utils.UIHelper.run {
+                        act.showSystemUI()
+                    }
+                    view?.let { fixLayout(it) }
+                }
+            }
+            act.window.decorView.post(restoreBars)
+            act.window.decorView.postDelayed(restoreBars, 250L)
+        }
+        view?.let { fixLayout(it) }
         context?.let { ctx ->
             playerHostView?.onResume(ctx)
             playerHostView?.setupKeyEventListener()
@@ -436,6 +507,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations
+        // Root already pads below the status bar so the header stays in its own solid bar.
+        binding.resultRecommendations.root.updatePadding(top = 8.toPx)
         syncBinding = binding.resultSync
 
         // Unregister while the cast list is still attached. unregister() removes the scroll listener
@@ -539,8 +612,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 this.orientation = RecyclerView.HORIZONTAL
             }*/
             resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
+            resultCastItems.setHasFixedSize(true)
+            resultCastItems.setItemViewCacheSize(8)
             resultCastItems.adapter = ActorAdaptor()
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
+            resultEpisodes.setItemViewCacheSize(10)
             resultEpisodes.adapter =
                 EpisodeAdapter(
                     api?.hasDownloadSupport == true,
@@ -607,10 +683,75 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 activity?.popCurrentPage()
             }
 
-            activity?.attachBackPressedCallback(this@ResultFragmentPhone.toString()) {
-                if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                    runDefault()
-                } else resultOverlappingPanels.closePanels()
+            resultOverflow.setOnClickListener { anchor ->
+                val menuItems = buildList {
+                    if (mediaRouteButton.isVisible) {
+                        add(R.id.media_route_button to getString(R.string.player_settings_select_cast_device))
+                    }
+                    if (resultFavorite.isVisible) {
+                        val favoriteLabel = if (viewModel.favoriteStatus.value == true) {
+                            R.string.action_remove_from_favorites
+                        } else {
+                            R.string.action_add_to_favorites
+                        }
+                        add(R.id.result_favorite to getString(favoriteLabel))
+                    }
+                    if (resultSubscribe.isVisible) {
+                        val subscribeLabel = if (viewModel.subscribeStatus.value == true) {
+                            "Unsubscribe"
+                        } else {
+                            "Subscribe"
+                        }
+                        add(R.id.result_subscribe to subscribeLabel)
+                    }
+                    if (resultShare.hasOnClickListeners()) {
+                        add(R.id.result_share to getString(R.string.result_share))
+                    }
+                    if (resultOpenInBrowser.isVisible && resultOpenInBrowser.hasOnClickListeners()) {
+                        add(R.id.result_open_in_browser to getString(R.string.result_open_in_browser))
+                    }
+                    if (resultSearch.isVisible) {
+                        add(R.id.result_search to getString(R.string.result_search_tooltip))
+                    }
+                    if (resultMiniSync.isVisible) {
+                        add(R.id.result_mini_sync to "Sync status")
+                    }
+                }
+
+                if (menuItems.isNotEmpty()) {
+                    anchor.showExpressivePopupMenu(menuItems) { itemId ->
+                        when (itemId) {
+                            R.id.media_route_button -> mediaRouteButton.performClick()
+                            R.id.result_favorite -> resultFavorite.performClick()
+                            R.id.result_subscribe -> resultSubscribe.performClick()
+                            R.id.result_share -> resultShare.performClick()
+                            R.id.result_open_in_browser -> resultOpenInBrowser.performClick()
+                            R.id.result_search -> resultSearch.performClick()
+                            R.id.result_mini_sync -> resultMiniSync.performClick()
+                        }
+                    }
+                }
+            }
+
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                resultBack.attachBounceOnTouch(0.88f)
+                resultOverflow.attachBounceOnTouch(0.88f)
+                fragmentResult.resultMetaSite.attachBounceOnTouch(0.92f)
+                fragmentResult.resultBatchDownloadButton.attachBounceOnTouch(0.88f)
+                fragmentResult.resultPlayMovie.attachBounceOnTouch(0.95f)
+                fragmentResult.resultResumeSeriesButton.attachBounceOnTouch(0.95f)
+                fragmentResult.resultNextSeriesButton.attachBounceOnTouch(0.95f)
+                resultBookmarkFab.attachBounceOnTouch(0.92f)
+            }
+
+            activity?.let { act ->
+                com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                    act.attachBackPressedCallback(id = this@ResultFragmentPhone.toString()) {
+                        if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
+                            runDefault()
+                        } else resultOverlappingPanels.closePanels()
+                    }
+                }
             }
 
             resultMiniSync.setOnClickListener {
@@ -687,6 +828,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     if (act.isCastApiAvailable()) {
                         try {
                             CastButtonFactory.setUpMediaRouteButton(act, this)
+                            dialogFactory = RoundedMediaRouteDialogFactory
                             CastContext.getSharedInstance(act.applicationContext) {
                                 it.run()
                             }.addOnCompleteListener {
@@ -716,6 +858,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultRecommendationsList.apply {
                 spanCount = 3
                 setRecycledViewPool(SearchAdapter.sharedPool)
+                setItemViewCacheSize(10)
                 adapter =
                     SearchAdapter(
                         this,
@@ -829,23 +972,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 if (episodes is Resource.Success) {
                     (resultEpisodes.adapter as? EpisodeAdapter)?.submitList(episodes.value)
 
-                    // Show quality dialog with all sources
-                    resultBatchDownloadButton.setOnLongClickListener {
-                        ioSafe {
-                            val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                            val activity = activity ?: return@ioSafe
-                            activity.runOnUiThread {
-                                QualityProfileDialog(
-                                    activity,
-                                    R.style.DialogFullscreenPlayer,
-                                    defaultSources,
-                                ).show()
-                            }
-                        }
-
-                        true
-                    }
-
                     resultBatchDownloadButton.setOnClickListener { view ->
                         val episodeStart =
                             episodes.value.firstOrNull()?.episode ?: return@setOnClickListener
@@ -867,7 +993,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             episodeRange
                         ).asString(view.context)
 
-                        AlertDialog.Builder(view.context, R.style.AlertDialogCustom)
+                        SheetDialogBuilder(view.context, R.style.AlertDialogCustom)
                             .setTitle(R.string.download_all)
                             .setMessage(rangeMessage)
                             .setPositiveButton(R.string.yes) { _, _ ->
@@ -957,6 +1083,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultMetaRating.setText(d.ratingText)
                     resultMetaStatus.setText(d.onGoingText)
                     resultMetaContentRating.setText(d.contentRatingText)
+                    resultMetaContentRating.isGone = true
                     resultCastText.setText(d.actorsText)
                     resultNextAiring.setText(d.nextAiringEpisode)
                     resultNextAiringTime.setText(d.nextAiringDate)
@@ -980,12 +1107,27 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                     }
 
-                    bindLogo(
-                        url = d.logoUrl,
-                        headers = d.posterHeaders,
-                        titleView = resultTitle,
-                        logoView = backgroundPosterWatermarkBadge
-                    )
+                    // Always keep the text title visible inside the Title+Plot card on phone.
+                    resultTitle.isVisible = true
+                    backgroundPosterWatermarkBadge.dispose()
+                    if (d.logoUrl.isNullOrBlank()) {
+                        backgroundPosterWatermarkBadge.isVisible = false
+                    } else {
+                        backgroundPosterWatermarkBadge.isVisible = true
+                        backgroundPosterWatermarkBadge.loadImage(
+                            imageData = UiImage.Image(d.logoUrl, headers = d.posterHeaders),
+                            builder = {
+                                listener(
+                                    onSuccess = { _, _ ->
+                                        backgroundPosterWatermarkBadge.isVisible = true
+                                    },
+                                    onError = { _, _ ->
+                                        backgroundPosterWatermarkBadge.isVisible = false
+                                    }
+                                )
+                            }
+                        )
+                    }
 
                     var isExpanded = false
                     resultDescription.apply {
@@ -999,6 +1141,25 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
 
                     populateChips(resultTag, d.tags)
+                    val dp = root.resources.displayMetrics.density
+                    val opaqueTagColor = androidx.core.graphics.ColorUtils.compositeColors(
+                        root.context.colorFromAttribute(R.attr.popupItemColor),
+                        root.context.colorFromAttribute(R.attr.primaryBlackBackground),
+                    )
+                    val tagBgColor = ColorStateList.valueOf(opaqueTagColor)
+                    val tagTextColor = root.context.colorFromAttribute(R.attr.textColor)
+                    for (i in 0 until resultTag.childCount) {
+                        val chip = resultTag.getChildAt(i) as? Chip ?: continue
+                        chip.chipStrokeWidth = 0f
+                        chip.elevation = 0f
+                        chip.chipCornerRadius = 16f * dp
+                        chip.chipBackgroundColor = tagBgColor
+                        chip.setTextColor(tagTextColor)
+                        chip.chipMinHeight = 36f * dp
+                        chip.chipStartPadding = 14f * dp
+                        chip.chipEndPadding = 14f * dp
+                        chip.setEnsureMinTouchTargetSize(false)
+                    }
 
                     resultComingSoon.isVisible = d.comingSoon
                     resultDataHolder.isGone = d.comingSoon
@@ -1010,7 +1171,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         true
                     )
 
-                    resultCastItems.isGone = !showCast || d.actors.isNullOrEmpty()
+                    val hideCast = !showCast || d.actors.isNullOrEmpty()
+                    resultCastContainer.isGone = hideCast
+                    resultCastItems.isGone = hideCast
                     (resultCastItems.adapter as? ActorAdaptor)?.submitList(if (showCast) d.actors else emptyList())
 
                     if (d.contentRatingText == null) {
@@ -1164,20 +1327,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncBinding?.apply {
                 when (status) {
                     is Resource.Failure -> {
-                        resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = false
                         closed = true
                     }
 
                     is Resource.Loading -> {
-                        resultSyncLoadingShimmer.startShimmer()
                         resultSyncLoadingShimmer.isVisible = true
                         resultSyncHolder.isVisible = false
                     }
 
                     is Resource.Success -> {
-                        resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = true
 
@@ -1472,24 +1632,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
 
+        binding?.resultOverlappingPanels?.setEndPanelLockState(
+            if (isInvalid) OverlappingPanelsLayout.LockState.CLOSE
+            else OverlappingPanelsLayout.LockState.UNLOCKED
+        )
+
         binding?.apply {
-            resultRecommendationsBtt.isGone = isInvalid
-            resultRecommendationsBtt.setOnClickListener {
-                val nextFocusDown = if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
-                    resultOverlappingPanels.openEndPanel()
-                    R.id.result_recommendations
-                } else {
-                    resultOverlappingPanels.closePanels()
-                    R.id.result_description
-                }
-                resultBinding?.apply {
-                    resultRecommendationsBtt.nextFocusDownId = nextFocusDown
-                    resultSearch.nextFocusDownId = nextFocusDown
-                    resultOpenInBrowser.nextFocusDownId = nextFocusDown
-                    resultShare.nextFocusDownId = nextFocusDown
-                }
-            }
-            resultOverlappingPanels.setEndPanelLockState(if (isInvalid) OverlappingPanelsLayout.LockState.CLOSE else OverlappingPanelsLayout.LockState.UNLOCKED)
 
             rec?.map { it.apiName }?.distinct()?.let { apiNames ->
                 // very dirty selection
@@ -1509,6 +1657,104 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             } ?: run {
                 recommendationBinding?.resultRecommendationsFilterButton?.isVisible = false
             }
+        }
+    }
+}
+
+private object RoundedMediaRouteDialogFactory : MediaRouteDialogFactory() {
+    override fun onCreateChooserDialogFragment(): MediaRouteChooserDialogFragment =
+        RoundedMediaRouteChooserDialogFragment()
+
+    override fun onCreateControllerDialogFragment(): MediaRouteControllerDialogFragment =
+        RoundedMediaRouteControllerDialogFragment()
+}
+
+private fun styleCastDialog(dialog: Dialog) {
+    val ctx = dialog.context
+    val window = dialog.window ?: return
+    val rawSurface = ctx.colorFromAttribute(R.attr.primaryGrayBackground)
+    val solidSurface = androidx.core.graphics.ColorUtils.setAlphaComponent(rawSurface, 255)
+    val primaryText = ctx.colorFromAttribute(R.attr.textColor)
+    val secondaryText = ctx.colorFromAttribute(R.attr.grayTextColor)
+    val accent = ctx.colorFromAttribute(R.attr.colorPrimary)
+    val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(secondaryText, 75)
+    val card = GradientDrawable().apply {
+        setColor(solidSurface)
+        setStroke(1.toPx, strokeColor)
+        cornerRadius = 28.toPx.toFloat()
+    }
+    window.setBackgroundDrawable(InsetDrawable(card, 16.toPx, 0, 16.toPx, 0))
+    window.setDimAmount(0.55f)
+    dialog.setCanceledOnTouchOutside(true)
+
+    fun styleContent(view: View) {
+        when (view) {
+            is android.widget.ProgressBar -> {
+                val tint = android.content.res.ColorStateList.valueOf(accent)
+                view.indeterminateTintList = tint
+                view.progressTintList = tint
+            }
+            is android.widget.TextView -> {
+                val entryName = if (view.id != View.NO_ID) {
+                    runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
+                } else {
+                    null
+                }
+                val isSecondary = entryName == "mr_chooser_route_desc" ||
+                    entryName == "mr_chooser_searching"
+                view.setTextColor(if (isSecondary) secondaryText else primaryText)
+            }
+            is ListView -> {
+                view.divider = null
+                view.dividerHeight = 0
+                view.clipToPadding = false
+                view.setPadding(8.toPx, 4.toPx, 8.toPx, 12.toPx)
+                view.roundAsGroup()
+                for (i in 0 until view.childCount) {
+                    styleContent(view.getChildAt(i))
+                }
+                return
+            }
+            is ViewGroup -> {
+                for (i in 0 until view.childCount) {
+                    styleContent(view.getChildAt(i))
+                }
+            }
+        }
+    }
+    window.decorView.post { styleContent(window.decorView) }
+}
+
+class RoundedMediaRouteChooserDialogFragment : MediaRouteChooserDialogFragment() {
+    override fun onCreateChooserDialog(
+        context: Context,
+        savedInstanceState: Bundle?,
+    ): MediaRouteChooserDialog = object : MediaRouteChooserDialog(context) {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            styleCastDialog(this)
+        }
+
+        override fun onStart() {
+            super.onStart()
+            styleCastDialog(this)
+        }
+    }
+}
+
+class RoundedMediaRouteControllerDialogFragment : MediaRouteControllerDialogFragment() {
+    override fun onCreateControllerDialog(
+        context: Context,
+        savedInstanceState: Bundle?,
+    ): MediaRouteControllerDialog = object : MediaRouteControllerDialog(context) {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            styleCastDialog(this)
+        }
+
+        override fun onStart() {
+            super.onStart()
+            styleCastDialog(this)
         }
     }
 }

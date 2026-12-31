@@ -62,15 +62,25 @@ class SecurityPreferences(preferences: PreferenceStore) {
 }
 
 class UIPreferences(preferences: PreferenceStore) {
-    val primaryColor = preferences.getString(
-        "primary_color_key", "Normal"
-    )
-    val theme = preferences.getString(
-        "app_theme_key", "AmoledLight"
-    )
+    val theme = preferences.getString("app_theme_key", "System")
+    val dynamicColors = preferences.getBoolean("dynamic_colors_key", false)
+    val amoledDark = preferences.getBoolean("amoled_dark_key", false)
     val layout = preferences.getInt(
         "app_layout_key", -1
     )
+
+    // Thor-inspired navigation presentation settings, persisted through CloudStream's existing store.
+    val navigationPlacement = preferences.getInt("cs_nav_placement", 1)
+    val navigationAppearance = preferences.getInt("cs_nav_appearance", 0)
+    val navigationLabels = preferences.getInt("cs_nav_labels", 3)
+    val navigationShowIcons = preferences.getBoolean("cs_nav_show_icons", true)
+    val navigationContainerShape = preferences.getInt("cs_nav_container_shape", 0)
+    val navigationIndicatorShape = preferences.getInt("cs_nav_indicator_shape", 0)
+    val navigationSpacing = preferences.getInt("cs_nav_spacing", 4)
+    val navigationFloatingMargin = preferences.getInt("cs_nav_floating_margin", 12)
+    val navigationElevation = preferences.getInt("cs_nav_elevation", 6)
+    val navigationContentPadding = preferences.getInt("cs_nav_content_padding", 8)
+    val navigationAnimationIntensity = preferences.getInt("cs_nav_animation_intensity", 1)
     val bottomTitle = preferences.getBoolean(
         "bottom_title_key", true
     )
@@ -125,6 +135,10 @@ class UIPreferences(preferences: PreferenceStore) {
 
     val randomButtonEnabled = preferences.getBoolean(
         "random_button_key", false
+    )
+
+    val hapticFeedback = preferences.getBoolean(
+        "enable_haptic_feedback", true
     )
 
     val confirmExit = preferences.getInt(
@@ -204,6 +218,7 @@ class PlayerPreferences(preferences: PreferenceStore) {
     val bufferDiskMB = preferences.getInt("video_buffer_disk_key", 0)
     val bufferRamMB = preferences.getInt("video_buffer_size_key", 0)
     val bufferTimeSec = preferences.getInt("video_buffer_length_key", 0)
+    val videoCacheRetentionDays = preferences.getInt("video_cache_retention_days_key", 7)
     val tvSeekOnTime = preferences.getInt("android_tv_interface_on_seek_key", 10)
     val tvSeekOffTime = preferences.getInt("android_tv_interface_off_seek_key", 10)
     val tunneledPlayback = preferences.getBoolean("player_tunneled_playback", false)

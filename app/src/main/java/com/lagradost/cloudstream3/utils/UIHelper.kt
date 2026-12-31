@@ -1,5 +1,9 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import android.content.ContextWrapper
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -23,11 +27,21 @@ import android.os.Build
 import android.os.Bundle
 import android.os.TransactionTooLargeException
 import android.util.Log
+import com.lagradost.cloudstream3.CommonActivity
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
+import android.widget.AbsListView
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.ListAdapter
@@ -75,6 +89,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.navigation.NavigationMotion
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -253,7 +268,16 @@ object UIHelper {
                     val navHostFragment =
                         supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
                     Log.i(tag, "Navigating to fragment: $navigationId")
-                    navHostFragment?.navController?.navigate(navigationId, args, navOptions)
+                    navHostFragment?.navController?.let { controller ->
+                        val actionOptions = controller.currentDestination
+                            ?.getAction(navigationId)
+                            ?.navOptions
+                        val animatedOptions = NavigationMotion.withAnimations(
+                            this,
+                            navOptions ?: actionOptions,
+                        )
+                        controller.navigate(navigationId, args, animatedOptions)
+                    }
                 }
             } catch (t: Throwable) {
                 logError(t)
@@ -370,8 +394,7 @@ object UIHelper {
     }
 
     fun Activity.enableEdgeToEdgeCompat() {
-        // edge-to-edge is very buggy on earlier versions
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // WindowCompat handles the API-level differences on all supported Android versions.
         WindowCompat.enableEdgeToEdge(window)
     }
 
@@ -420,6 +443,72 @@ object UIHelper {
         v.layoutParams = params
     }
 
+    private fun View.basePaddingForInsets(): IntArray {
+        (getTag(R.id.edge_to_edge_base_padding) as? IntArray)?.let { return it }
+        return intArrayOf(paddingLeft, paddingTop, paddingRight, paddingBottom).also {
+            setTag(R.id.edge_to_edge_base_padding, it)
+        }
+    }
+
+    private fun View.isVerticalScrollContainer(): Boolean = when (this) {
+        is RecyclerView -> when (val manager = layoutManager) {
+            is LinearLayoutManager -> manager.orientation == RecyclerView.VERTICAL
+            is StaggeredGridLayoutManager -> manager.orientation == RecyclerView.VERTICAL
+            else -> false
+        }
+        is AbsListView, is ScrollView, is NestedScrollView -> true
+        else -> false
+    }
+
+    private fun ViewGroup.applyBottomClearanceToChildren(clearance: Int) {
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            if (child is RecyclerView || child is AbsListView ||
+                child is ScrollView || child is NestedScrollView
+            ) {
+                if (child.isVerticalScrollContainer()) {
+                    val base = child.basePaddingForInsets()
+                    child.updatePadding(bottom = base[3] + clearance)
+                    (child as? ViewGroup)?.clipToPadding = false
+                }
+                // Never modify individual card/poster descendants inside any scrolling container.
+                continue
+            }
+
+            val params = child.layoutParams
+            val bottomAnchored = when (params) {
+                is FrameLayout.LayoutParams ->
+                    params.gravity != -1 &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
+                is ConstraintLayout.LayoutParams ->
+                    params.bottomToBottom == 0
+                is CoordinatorLayout.LayoutParams ->
+                    (params.gravity != -1 &&
+                        params.gravity != Gravity.NO_GRAVITY &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM) ||
+                        (params.anchorGravity != -1 &&
+                            (params.anchorGravity and Gravity.BOTTOM) == Gravity.BOTTOM)
+                is android.widget.LinearLayout.LayoutParams ->
+                    params.gravity != -1 &&
+                        (params.gravity and Gravity.BOTTOM) == Gravity.BOTTOM
+                else -> false
+            }
+
+            if (bottomAnchored && params is MarginLayoutParams) {
+                val baseMargin = child.getTag(R.id.edge_to_edge_base_bottom_margin) as? Int
+                    ?: params.bottomMargin.also {
+                        child.setTag(R.id.edge_to_edge_base_bottom_margin, it)
+                    }
+                params.bottomMargin = baseMargin + clearance
+                child.layoutParams = params
+                // Its children move with it, so lifting them too would double the gap.
+                continue
+            }
+
+            if (child is ViewGroup) child.applyBottomClearanceToChildren(clearance)
+        }
+    }
+
     fun fixSystemBarsPadding(
         v: View,
         @DimenRes heightResId: Int? = null,
@@ -431,38 +520,42 @@ object UIHelper {
         overlayCutout: Boolean = true,
         fixIme: Boolean = false
     ) {
-        // edge-to-edge is very buggy on earlier versions so we just
-        // handle the status bar here instead.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            if (padTop) {
-                val ctx = v.context ?: return
-                v.updatePadding(top = ctx.getStatusBarHeight())
-            }
-            return
-        }
-
+        // WindowInsetsCompat supports edge-to-edge on all supported Android versions.
         ViewCompat.setOnApplyWindowInsetsListener(v) { view, windowInsets ->
             val leftCheck = if (view.isRtl()) padRight else padLeft
             val rightCheck = if (view.isRtl()) padLeft else padRight
-
             val insetTypes = WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or
                 if (fixIme) WindowInsetsCompat.Type.ime() else 0
-
             val insets = windowInsets.getInsets(insetTypes)
+            val base = view.basePaddingForInsets()
+            val homeRoot = view.rootView.findViewById<View>(R.id.homeRoot)
+            val rootObstruction = homeRoot?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int
+            val activityObstruction = CommonActivity.activity?.window?.decorView
+                ?.getTag(R.id.edge_to_edge_nav_obstruction) as? Int
+            val dockObstruction = rootObstruction ?: activityObstruction ?: 0
+            // A docked bar already reserves its space. A floating dock is handled by DockClearance.
+            val bottomClearance = if (dockObstruction < 0) 0 else insets.bottom
 
             view.updatePadding(
-                left = if (leftCheck) insets.left else view.paddingLeft,
-                right = if (rightCheck) insets.right else view.paddingRight,
-                bottom = if (padBottom) insets.bottom else view.paddingBottom,
-                top = if (padTop) insets.top else view.paddingTop
+                left = base[0] + (if (leftCheck) insets.left else 0),
+                top = base[1] + (if (padTop) insets.top else 0),
+                right = base[2] + (if (rightCheck) insets.right else 0),
             )
+
+            // Keep lists drawing under the dock while letting their final rows scroll above it.
+            // Bottom-anchored actions are lifted clear of the dock/system gesture region.
+            if (view.isVerticalScrollContainer()) {
+                val original = view.basePaddingForInsets()
+                view.updatePadding(bottom = original[3] + bottomClearance)
+                (view as? ViewGroup)?.clipToPadding = false
+            } else {
+                (view as? ViewGroup)?.applyBottomClearanceToChildren(bottomClearance)
+            }
 
             heightResId?.let {
                 val heightPx = view.resources.getDimensionPixelSize(it)
-                view.updateLayoutParams {
-                    height = heightPx + insets.bottom
-                }
+                view.updateLayoutParams { height = heightPx + if (padBottom) bottomClearance else 0 }
             }
 
             widthResId?.let {
@@ -474,9 +567,6 @@ object UIHelper {
             }
 
             if (overlayCutout && isLayout(PHONE)) {
-                // Draw a black overlay over the cutout. We do this so that
-                // it doesn't use the fragment background. We want it to
-                // appear as if the screen actually ends at cutout.
                 val cutout = windowInsets.displayCutout
                 if (cutout != null) {
                     val left = if (!leftCheck) 0 else cutout.safeInsetLeft
@@ -484,18 +574,14 @@ object UIHelper {
                     view.overlay.clear()
                     if (left > 0 || right > 0) {
                         view.overlay.add(
-                            CutoutOverlayDrawable(
-                                view,
-                                leftCutout = left,
-                                rightCutout = right
-                            )
+                            CutoutOverlayDrawable(view, leftCutout = left, rightCutout = right)
                         )
                     }
                 }
             }
-
             WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.requestApplyInsets(v)
     }
 
     fun Context.getNavigationBarHeight(): Int {
@@ -543,12 +629,23 @@ object UIHelper {
     // Shows the system bars by removing all the flags
     // except for the ones that make the content appear under the system bars.
     fun Activity.showSystemUI() {
+        @Suppress("DEPRECATION")
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                )
             val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             if (isLayout(EMULATOR)) {
                 controller.show(WindowInsetsCompat.Type.navigationBars())
                 controller.hide(WindowInsetsCompat.Type.statusBars())
             } else controller.show(WindowInsetsCompat.Type.systemBars())
+            ViewCompat.requestApplyInsets(window.decorView)
             return
         }
 
@@ -557,6 +654,7 @@ object UIHelper {
             (View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
 
         changeStatusBarState(isLayout(EMULATOR))
+        ViewCompat.requestApplyInsets(window.decorView)
     }
 
     fun hideKeyboard(view: View?) {
@@ -649,8 +747,22 @@ object UIHelper {
             true
         }
 
-        popup.show()
+        showAsSheet(popup, onMenuItemClick)
         return popup
+    }
+
+    private fun View.showAsSheet(popup: PopupMenu, onMenuItemClick: MenuItem.() -> Unit) {
+        var owner = context
+        while (owner is ContextWrapper && owner !is Activity) owner = owner.baseContext
+        val activity = owner as? Activity ?: CommonActivity.activity
+        if (activity == null || isLayout(TV)) {
+            popup.show()
+            return
+        }
+        val items = (0 until popup.menu.size()).map { popup.menu.getItem(it) }
+        activity.showBottomDialog(
+            items.map { it.title.toString() }, -1, "", false, {}
+        ) { items[it].onMenuItemClick() }
     }
 
     /**id, string */
@@ -679,7 +791,195 @@ object UIHelper {
             true
         }
 
-        popup.show()
+        showAsSheet(popup, onMenuItemClick)
+        return popup
+    }
+
+    /**
+     * Shows a solid-opaque, symmetrical, text-only Material 3 Expressive grouped overflow menu
+     * anchored to this View. Uses a shadow-padded wrapper + solid rounded LinearLayout outline so
+     * hardware shadows, corners, and anchor alignment are exact across every OEM ROM and theme.
+     */
+    fun View.showExpressivePopupMenu(
+        items: List<Pair<Int, String>>,
+        onItemClick: (id: Int) -> Unit,
+    ): android.widget.PopupWindow? {
+        if (items.isEmpty()) return null
+        val ctx = context
+        val dm = ctx.resources.displayMetrics
+        val dp = dm.density
+
+        val pageBg = ctx.colorFromAttribute(R.attr.primaryBlackBackground) or 0xFF000000.toInt()
+        val rawItemBg = ctx.colorFromAttribute(R.attr.popupItemColor) or 0xFF000000.toInt()
+        val textColor = ctx.colorFromAttribute(R.attr.textColor) or 0xFF000000.toInt()
+        val isLight = androidx.core.graphics.ColorUtils.calculateLuminance(pageBg) > 0.5
+
+        val containerColor = if (isLight) {
+            Color.WHITE
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(pageBg, Color.WHITE, 0.06f) or 0xFF000000.toInt()
+        }
+        val rowBgColor = if (isLight) {
+            rawItemBg
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(rawItemBg, Color.WHITE, 0.04f) or 0xFF000000.toInt()
+        }
+        val rippleColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, if (isLight) 24 else 36)
+
+        val typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_medium)
+        val containerRadius = 26f * dp
+        val outerRowRadius = 18f * dp
+        val innerRowRadius = 6f * dp
+        val containerPad = (8f * dp).toInt()
+        val rowGap = (3f * dp).toInt()
+        val rowPadH = (20f * dp).toInt()
+        val rowPadV = (10f * dp).toInt()
+        val rowMinH = (46f * dp).toInt()
+        val minMenuWidth = (208f * dp).toInt()
+        val screenMargin = (12f * dp).toInt()
+        val maxMenuWidth = (dm.widthPixels - screenMargin * 2).coerceAtLeast(minMenuWidth)
+        val shadowPad = (14f * dp).toInt()
+        val anchorGap = (8f * dp).toInt()
+
+        val outerWrapper = FrameLayout(ctx).apply {
+            clipChildren = false
+            clipToPadding = false
+            setPadding(shadowPad, shadowPad, shadowPad, shadowPad)
+        }
+
+        val card = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(containerPad, containerPad, containerPad, containerPad)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = containerRadius
+                setColor(containerColor)
+            }
+            elevation = 10f * dp
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, containerRadius)
+                }
+            }
+            clipToOutline = true
+        }
+
+        val popup = android.widget.PopupWindow(
+            outerWrapper,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = 0f
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            animationStyle = 0
+        }
+
+        // Measure the widest label so every pill row shares one crisp symmetrical width.
+        val probe = android.widget.TextView(ctx).apply {
+            textSize = 14.5f
+            if (typeface != null) this.typeface = typeface
+        }
+        val widestTextPx = items.maxOf { (_, title) -> probe.paint.measureText(title) }.toInt()
+        val targetCardWidth = (widestTextPx + rowPadH * 2 + containerPad * 2 + (8f * dp).toInt())
+            .coerceIn(minMenuWidth, maxMenuWidth)
+
+        items.forEachIndexed { index, (id, title) ->
+            val topR = if (index == 0) outerRowRadius else innerRowRadius
+            val bottomR = if (index == items.lastIndex) outerRowRadius else innerRowRadius
+            val radii = floatArrayOf(topR, topR, topR, topR, bottomR, bottomR, bottomR, bottomR)
+
+            val fill = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = radii
+                setColor(rowBgColor)
+            }
+            val mask = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadii = radii
+                setColor(Color.WHITE)
+            }
+            val ripple = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(rippleColor),
+                fill,
+                mask
+            )
+
+            val tv = android.widget.TextView(ctx).apply {
+                text = title
+                textSize = 14.5f
+                setTextColor(textColor)
+                if (typeface != null) this.typeface = typeface
+                gravity = Gravity.CENTER
+                minHeight = rowMinH
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
+                isClickable = true
+                isFocusable = true
+                background = ripple
+                setOnClickListener { view ->
+                    view.performAppHaptic(HapticEvent.PRESS)
+                    popup.dismiss()
+                    onItemClick(id)
+                }
+            }
+            val lp = android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                if (index < items.lastIndex) bottomMargin = rowGap
+            }
+            card.addView(tv, lp)
+        }
+
+        outerWrapper.addView(
+            card,
+            FrameLayout.LayoutParams(
+                targetCardWidth,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        outerWrapper.measure(
+            View.MeasureSpec.makeMeasureSpec(targetCardWidth + shadowPad * 2, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val totalW = outerWrapper.measuredWidth
+        val totalH = outerWrapper.measuredHeight
+        val cardH = totalH - shadowPad * 2
+
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        // Align visible card right edge with anchor right edge.
+        val visibleLeft = (loc[0] + width - targetCardWidth)
+            .coerceIn(screenMargin, (dm.widthPixels - targetCardWidth - screenMargin).coerceAtLeast(screenMargin))
+        val belowVisibleTop = loc[1] + height + anchorGap
+        val visibleTop = if (belowVisibleTop + cardH > dm.heightPixels - (24f * dp).toInt()) {
+            (loc[1] - cardH - anchorGap).coerceAtLeast(screenMargin)
+        } else {
+            belowVisibleTop
+        }
+
+        val x = visibleLeft - shadowPad
+        val y = visibleTop - shadowPad
+
+        card.pivotX = targetCardWidth.toFloat()
+        card.pivotY = 0f
+        card.scaleX = 0.92f
+        card.scaleY = 0.92f
+        card.alpha = 1f
+        popup.width = totalW
+        popup.height = totalH
+        popup.showAtLocation(rootView, Gravity.TOP or Gravity.START, x, y)
+        card.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(150L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+            .start()
         return popup
     }
 }

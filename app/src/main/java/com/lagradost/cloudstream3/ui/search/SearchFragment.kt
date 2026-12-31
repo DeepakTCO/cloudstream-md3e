@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.search
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Activity
 import android.content.Intent
 import android.content.DialogInterface
@@ -78,6 +79,7 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
+import com.lagradost.cloudstream3.utils.expandTall
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -222,7 +224,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padBottom = isLandscape(),
+            padTop = true,
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
 
@@ -248,11 +251,57 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)?.tag =
                 "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
+            searchAutofitResults.setHasFixedSize(true)
+            searchAutofitResults.setItemViewCacheSize(12)
             searchAutofitResults.adapter = adapter
             searchLoadingBar.alpha = 0f
         }
 
-        binding.voiceSearch.setOnClickListener { searchView ->
+        if (isLayout(PHONE)) {
+            val group = binding.tvtypesChipsScroll.tvtypesChips.root
+            val theme = group.context.theme
+            val tv = android.util.TypedValue()
+            theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+            val checkedColor = tv.data
+            theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+            val checkedTextColor = tv.data
+            theme.resolveAttribute(R.attr.textColor, tv, true)
+            val uncheckedTextColor = tv.data
+            theme.resolveAttribute(R.attr.primaryGrayBackground, tv, true)
+            val uncheckedBgColor = tv.data
+
+            val chipBg = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(checkedColor, uncheckedBgColor)
+            )
+            val chipText = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(checkedTextColor, uncheckedTextColor)
+            )
+            val dp = resources.displayMetrics.density
+            binding.tvtypesChipsScroll.root.isHorizontalFadingEdgeEnabled = false
+            group.chipSpacingHorizontal = (4 * dp).toInt()
+            group.setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+            for (i in 0 until group.childCount) {
+                val chip = group.getChildAt(i) as? com.google.android.material.chip.Chip ?: continue
+                chip.chipStrokeWidth = 0f
+                chip.chipCornerRadius = 100f * dp
+                chip.chipBackgroundColor = chipBg
+                chip.setTextColor(chipText)
+                chip.chipIconTint = chipText
+                chip.rippleColor = android.content.res.ColorStateList.valueOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(checkedColor, 64)
+                )
+                chip.isClickable = true
+                chip.isCheckedIconVisible = false
+                chip.chipMinHeight = 34f * dp
+                chip.chipStartPadding = 12f * dp
+                chip.chipEndPadding = 12f * dp
+                chip.setEnsureMinTouchTargetSize(false)
+            }
+        }
+
+        binding.root.findViewById<ImageView?>(R.id.voice_search)?.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
                 try {
                     if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
@@ -283,6 +332,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.searchFilter.attachBounceOnTouch(0.88f)
+        }
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
                 val validAPIs = ctx.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
@@ -303,6 +355,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     )
                 builder.setContentView(selectMainpageBinding.root)
                 builder.show()
+                builder.expandTall(0.82f)
                 builder.let { dialog ->
                     val previousSelectedApis = selectedApis.toSet()
                     val previousSelectedSearchTypes = selectedSearchTypes.toSet()
@@ -579,7 +632,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 SEARCH_HISTORY_CLEAR -> {
                     // Show confirmation dialog (from footer button)
                     activity?.let { ctx ->
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(ctx)
+                        val builder: AlertDialog.Builder = SheetDialogBuilder(ctx)
                         val dialogClickListener =
                             DialogInterface.OnClickListener { _, which ->
                                 when (which) {
@@ -642,6 +695,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            searchMasterRecycler.setHasFixedSize(true)
+            searchMasterRecycler.setItemViewCacheSize(8)
             searchMasterRecycler.adapter = masterAdapter
             //searchMasterRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
 

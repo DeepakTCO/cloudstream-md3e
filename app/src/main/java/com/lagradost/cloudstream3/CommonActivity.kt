@@ -43,6 +43,7 @@ import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
 import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.isPIPPossible
 import com.lagradost.cloudstream3.ui.player.Torrent
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.ui.result.ActorAdaptor
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
 import com.lagradost.cloudstream3.ui.result.ImageAdapter
@@ -182,11 +183,19 @@ object CommonActivity {
         try {
             val binding = ToastBinding.inflate(act.layoutInflater)
             binding.text.text = message.trim()
+            val rawBg = act.colorFromAttribute(R.attr.primaryGrayBackground)
+            val solidBg = androidx.core.graphics.ColorUtils.setAlphaComponent(rawBg, 255)
+            binding.toastLayoutRoot.setCardBackgroundColor(solidBg)
+            val primaryText = act.colorFromAttribute(R.attr.textColor)
+            val secondaryText = act.colorFromAttribute(R.attr.grayTextColor)
+            binding.text.setTextColor(primaryText)
+            binding.toastLayoutRoot.strokeColor =
+                androidx.core.graphics.ColorUtils.setAlphaComponent(secondaryText, 75)
 
             // custom toasts are deprecated and won't appear when cs3 sets minSDK to api30 (A11)
             val toast = Toast(act)
             toast.duration = duration ?: Toast.LENGTH_SHORT
-            toast.setGravity(Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM, 0, 5.toPx)
+            toast.setGravity(Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM, 0, 24.toPx)
             @Suppress("DEPRECATION")
             toast.view =
                 binding.root // FIXME Find an alternative using default Toasts since custom toasts are deprecated and won't appear with api30 set as minSDK version.
@@ -296,21 +305,25 @@ object CommonActivity {
     /** Enters pip mode if it is both possible and desired to do so*/
     private fun Activity.enterPIPMode() {
         if (!isPipDesired || !this.isPIPPossible()) return
+        if (isFinishing || isDestroyed) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val params = com.lagradost.cloudstream3.ui.player.PlayerPipHelper.lastPipParams
+                    ?: PictureInPictureParams.Builder()
+                        .setAspectRatio(android.util.Rational(16, 9))
+                        .build()
                 try {
-                    enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                    enterPictureInPictureMode(params)
                 } catch (_: Exception) {
                     // Use fallback just in case
                     @Suppress("DEPRECATION")
                     enterPictureInPictureMode()
                 }
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    @Suppress("DEPRECATION")
-                    enterPictureInPictureMode()
-                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                @Suppress("DEPRECATION")
+                enterPictureInPictureMode()
             }
         } catch (e: Exception) {
             logError(e)
@@ -318,89 +331,87 @@ object CommonActivity {
     }
 
     fun onUserLeaveHint(act: Activity) {
-        // On Android 12 and later we use setAutoEnterEnabled() instead.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+        // On Android 12+, setAutoEnterEnabled handles gesture navigation, but some OEMs,
+        // 3-button navigation, and MiniPlayer overlays do not trigger auto-enter reliably.
+        // enterPIPMode() safely no-ops if already in PiP mode.
         act.enterPIPMode()
     }
 
     fun updateTheme(act: Activity) {
-        val settingsManager = PreferenceManager.getDefaultSharedPreferences(act)
-        if (settingsManager
-                .getString(act.getString(R.string.app_theme_key), "AmoledLight") == "System"
-            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        ) {
-            loadThemes(act)
-        }
+        // Re-resolve appearance whenever Android reports a uiMode change.
+        loadThemes(act)
     }
 
-    private fun mapSystemTheme(act: Activity): Int {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val currentNightMode =
-                act.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            return when (currentNightMode) {
-                Configuration.UI_MODE_NIGHT_NO -> R.style.LightMode // Night mode is not active, we're using the light theme
-                else -> R.style.AppTheme // Night mode is active, we're using dark theme
-            }
-        } else {
-            return R.style.AppTheme
+    /**
+     * Migrate the former many-theme palette to a small, stable appearance model.
+     * Existing selections keep their closest equivalent; new installs follow Android.
+     */
+    private fun migrateAppearancePreferences(
+        settingsManager: android.content.SharedPreferences,
+        act: Activity,
+    ) {
+        val themeKey = act.getString(R.string.app_theme_key)
+        val dynamicKey = act.getString(R.string.dynamic_colors_key)
+        val amoledKey = act.getString(R.string.amoled_dark_key)
+        val oldTheme = settingsManager.getString(themeKey, null)
+        val oldPrimary = settingsManager.getString(act.getString(R.string.primary_color_key), "Normal")
+
+        val migratedTheme = when (oldTheme) {
+            null, "System", "Monet" -> "System"
+            "Light", "Lavender" -> "Light"
+            "Black", "Amoled", "AmoledLight", "Dracula", "SilentBlue" -> "Dark"
+            else -> "System"
         }
+
+        settingsManager.edit().apply {
+            if (!settingsManager.contains(themeKey) || oldTheme != migratedTheme) {
+                putString(themeKey, migratedTheme)
+            }
+            if (!settingsManager.contains(dynamicKey)) {
+                putBoolean(
+                    dynamicKey,
+                    oldTheme == "Monet" || oldPrimary == "Monet" || oldPrimary == "Monet2"
+                )
+            }
+            if (!settingsManager.contains(amoledKey)) {
+                putBoolean(amoledKey, oldTheme == "Amoled" || oldTheme == "AmoledLight")
+            }
+        }.apply()
     }
 
     fun loadThemes(act: Activity?) {
         if (act == null) return
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(act)
+        migrateAppearancePreferences(settingsManager, act)
 
-        val currentTheme =
-            when (settingsManager.getString(act.getString(R.string.app_theme_key), "AmoledLight")) {
-                "System" -> mapSystemTheme(act)
-                "Black" -> R.style.AppTheme
-                "Light" -> R.style.LightMode
-                "Amoled" -> R.style.AmoledMode
-                "AmoledLight" -> R.style.AmoledModeLight
-                "Monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                    R.style.MonetMode else R.style.AppTheme
+        val selectedMode = settingsManager.getString(act.getString(R.string.app_theme_key), "System")
+        val systemDark = (act.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val useDark = when (selectedMode) {
+            "Dark" -> true
+            "Light" -> false
+            else -> systemDark
+        }
+        val dynamicColors = settingsManager.getBoolean(act.getString(R.string.dynamic_colors_key), false)
+        val amoledDark = settingsManager.getBoolean(act.getString(R.string.amoled_dark_key), false)
 
-                "Dracula" -> R.style.DraculaMode
-                "Lavender" -> R.style.LavenderMode
-                "SilentBlue" -> R.style.SilentBlueMode
+        val baseTheme = if (useDark) R.style.AppTheme else R.style.LightMode
+        act.theme.applyStyle(baseTheme, true)
 
-                else -> R.style.AppTheme
-            }
+        if (dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            act.theme.applyStyle(
+                if (useDark) R.style.DynamicDarkMode else R.style.DynamicLightMode,
+                true
+            )
+        }
 
-        val currentOverlayTheme =
-            when (settingsManager.getString(act.getString(R.string.primary_color_key), "Normal")) {
-                "Normal" -> R.style.OverlayPrimaryColorNormal
-                "DandelionYellow" -> R.style.OverlayPrimaryColorDandelionYellow
-                "CarnationPink" -> R.style.OverlayPrimaryColorCarnationPink
-                "Orange" -> R.style.OverlayPrimaryColorOrange
-                "DarkGreen" -> R.style.OverlayPrimaryColorDarkGreen
-                "Maroon" -> R.style.OverlayPrimaryColorMaroon
-                "NavyBlue" -> R.style.OverlayPrimaryColorNavyBlue
-                "Grey" -> R.style.OverlayPrimaryColorGrey
-                "White" -> R.style.OverlayPrimaryColorWhite
-                "CoolBlue" -> R.style.OverlayPrimaryColorCoolBlue
-                "Brown" -> R.style.OverlayPrimaryColorBrown
-                "Purple" -> R.style.OverlayPrimaryColorPurple
-                "Green" -> R.style.OverlayPrimaryColorGreen
-                "GreenApple" -> R.style.OverlayPrimaryColorGreenApple
-                "Red" -> R.style.OverlayPrimaryColorRed
-                "Banana" -> R.style.OverlayPrimaryColorBanana
-                "Party" -> R.style.OverlayPrimaryColorParty
-                "Pink" -> R.style.OverlayPrimaryColorPink
-                "Lavender" -> R.style.OverlayPrimaryColorLavender
-                "Monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                    R.style.OverlayPrimaryColorMonet else R.style.OverlayPrimaryColorNormal
+        // AMOLED modifies dark surfaces only; dynamic accents remain active when enabled.
+        if (useDark && amoledDark) {
+            act.theme.applyStyle(R.style.AmoledDarkMode, true)
+        }
 
-                "Monet2" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                    R.style.OverlayPrimaryColorMonetTwo else R.style.OverlayPrimaryColorNormal
-
-                else -> R.style.OverlayPrimaryColorNormal
-            }
-
-        act.theme.applyStyle(currentTheme, true)
-        act.theme.applyStyle(currentOverlayTheme, true)
-        appliedTheme = currentTheme
-        appliedColor = currentOverlayTheme
+        appliedTheme = baseTheme
+        appliedColor = R.style.OverlayPrimaryColorNormal
         act.updateTv()
         if (isLayout(TV)) act.theme.applyStyle(R.style.AppThemeTvOverlay, true)
         act.theme.applyStyle(

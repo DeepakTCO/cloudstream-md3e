@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
+import com.lagradost.cloudstream3.utils.expandTall
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -48,7 +51,6 @@ import com.lagradost.cloudstream3.databinding.SpeedDialogBinding
 import com.lagradost.cloudstream3.databinding.SubtitleOffsetBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer.Companion.subsProvidersIsActive
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -86,13 +88,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private var metadataVisibilityToken = 0
     protected var hasEpisodes = false
         private set
-
-    /**
-     * Default profile 1
-     * Decides how links should be sorted based on a priority system.
-     * This will be set in runtime based on settings.
-     **/
-    protected var currentQualityProfile = 1
 
     protected var androidTVInterfaceOffSeekTime = 10000L
     protected var androidTVInterfaceOnSeekTime = 30000L
@@ -233,9 +228,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     override fun onDestroyView() {
         playerHostView?.releaseOverlayLayoutListener()
+        if (isRemoving || activity?.isChangingConfigurations == false) {
+            playerHostView?.exitFullscreen()
+        }
         playerBinding = null
         super.onDestroyView()
     }
+
+    /** Moves a playing video into the in-app mini window before the player closes. */
+    open fun minimizeToMiniPlayer() = Unit
 
     open fun showMirrorsDialogue() {
         onPlayerInteraction()
@@ -264,6 +265,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     open fun isThereEpisodes(): Boolean {
         return false
     }
+
+    protected open fun onUserExitPlayer() {}
 
     override fun exitedPipMode() {
         animateLayoutChanges()
@@ -329,8 +332,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerMetadataScrim.animateY(1f)
 
-            val playerBarMove = if (isShowing) 0f else 50.toPx.toFloat()
-            bottomPlayerBar.animateY(playerBarMove)
+            // Fade the bottom controls without pushing them below the visible player area.
+            bottomPlayerBar.animateY(0f)
 
             if (isLayout(PHONE)) {
                 playerEpisodesButton.animateX(if (isShowing) 0f else 50.toPx.toFloat())
@@ -464,19 +467,30 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerHostView?.enterFullscreen { updateOrientation() }
         setupKeyEventListener()
         playerHostView?.verifyVolume()
-        activity?.attachBackPressedCallback("FullScreenPlayer") {
-            if (isShowingEpisodeOverlay) {
-                // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
-                if (isLayout(TV or EMULATOR)) {
-                    playerPausePlay?.requestFocus()
+        playerBinding?.playerEpisodesButton?.let { btn ->
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                btn.attachBounceOnTouch(0.88f)
+            }
+        }
+        activity?.let { act ->
+            com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
+                act.attachBackPressedCallback(id = "FullScreenPlayer") {
+                    if (isShowingEpisodeOverlay) {
+                        // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
+                        if (isLayout(TV or EMULATOR)) {
+                            playerPausePlay?.requestFocus()
+                        }
+                        toggleEpisodesOverlay(show = false)
+                        return@attachBackPressedCallback
+                    } else if (isShowing && isLayout(TV or EMULATOR)) {
+                        // netflix capture back and hide ~monke
+                        onClickChange()
+                    } else {
+                        minimizeToMiniPlayer()
+                        onUserExitPlayer()
+                        activity?.popCurrentPage("FullScreenPlayer")
+                    }
                 }
-                toggleEpisodesOverlay(show = false)
-                return@attachBackPressedCallback
-            } else if (isShowing && isLayout(TV or EMULATOR)) {
-                // netflix capture back and hide ~monke
-                onClickChange()
-            } else {
-                activity?.popCurrentPage("FullScreenPlayer")
             }
         }
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
@@ -522,16 +536,23 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
         val binding = SubtitleOffsetBinding.inflate(LayoutInflater.from(ctx), null, false)
 
-        // Use dialog as opposed to alertdialog to get fullscreen
-        val dialog = Dialog(ctx, R.style.DialogFullscreenPlayer).apply {
-            setContentView(binding.root)
+        val dialog: Dialog = if (!isLayout(TV)) {
+            com.google.android.material.bottomsheet.BottomSheetDialog(ctx).apply {
+                setContentView(binding.root)
+                show()
+                expandTall(0.90f)
+            }
+        } else {
+            // Use dialog as opposed to alertdialog to get fullscreen on TV
+            Dialog(ctx, R.style.DialogFullscreenPlayer).apply {
+                setContentView(binding.root)
+                show()
+                val isPortrait =
+                    ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                fixSystemBarsPadding(binding.root, fixIme = isPortrait)
+            }
         }
         this.selectSubtitlesDialog = dialog
-        dialog.show()
-
-        val isPortrait =
-            ctx.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        fixSystemBarsPadding(binding.root, fixIme = isPortrait)
 
         var currentOffset = subtitleDelay
         binding.apply {
@@ -617,7 +638,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             dialog.setOnDismissListener {
                 selectSubtitlesDialog = null
-                activity?.hideSystemUI()
+                if (isResumed && !isRemoving) {
+                    activity?.hideSystemUI()
+                }
             }
             applyBtt.setOnClickListener {
                 selectSubtitlesDialog = null
@@ -690,28 +713,34 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
         val dismiss = DialogInterface.OnDismissListener {
-            activity?.hideSystemUI()
+            if (isResumed && !isRemoving) {
+                activity?.hideSystemUI()
+            }
             if (isPlaying) {
                 player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
             }
             selectSpeedDialog = null
         }
 
-        // if (isLayout(PHONE)) {
-        //    val builder =
-        //        BottomSheetDialog(act, R.style.AlertDialogCustom)
-        //    builder.setContentView(binding.root)
-        //    builder.setOnDismissListener(dismiss)
-        //    builder.show()
-        //} else {
-        val builder =
-            AlertDialog.Builder(act, R.style.AlertDialogCustom)
-                .setView(binding.root)
-        builder.setOnDismissListener(dismiss)
-        val dialog = builder.create()
+        val dialog: Dialog = if (!isLayout(TV)) {
+            com.google.android.material.bottomsheet.BottomSheetDialog(act).apply {
+                setContentView(binding.root)
+                setOnDismissListener(dismiss)
+                show()
+                behavior.maxWidth = act.resources.displayMetrics.widthPixels
+                behavior.skipCollapsed = true
+                behavior.isDraggable = true
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                applySheetNavigationBarInsets()
+            }
+        } else {
+            val builder =
+                SheetDialogBuilder(act, R.style.AlertDialogCustom)
+                    .setView(binding.root)
+            builder.setOnDismissListener(dismiss)
+            builder.create().also { it.show() }
+        }
         this.selectSpeedDialog = dialog
-        dialog.show()
-        //}
     }
 
     // getColorStateList(index) on a TypedArray built from a raw intArrayOf(...) can't be
@@ -935,13 +964,27 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
         // ── Dialog lifecycle ───────────────────────────────────────────────
-        val dialog = AlertDialog.Builder(act, R.style.AlertDialogCustom)
-            .setView(binding.root)
-            .setOnDismissListener {
+        val dismissListener = DialogInterface.OnDismissListener {
+            if (isResumed && !isRemoving) {
                 activity?.hideSystemUI()
-                selectCompressorDialog = null
             }
-            .create()
+            selectCompressorDialog = null
+        }
+        val dialog: Dialog = if (!isLayout(TV)) {
+            com.google.android.material.bottomsheet.BottomSheetDialog(act).apply {
+                setContentView(binding.root)
+                setOnDismissListener(dismissListener)
+                behavior.maxWidth = act.resources.displayMetrics.widthPixels
+                behavior.skipCollapsed = true
+                behavior.isDraggable = true
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            }
+        } else {
+            SheetDialogBuilder(act, R.style.AlertDialogCustom)
+                .setView(binding.root)
+                .setOnDismissListener(dismissListener)
+                .create()
+        }
         selectCompressorDialog = dialog
 
         binding.applyBtt.setOnClickListener {
@@ -961,6 +1004,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
 
         dialog.show()
+        if (dialog is com.google.android.material.bottomsheet.BottomSheetDialog) {
+            dialog.applySheetNavigationBarInsets()
+        }
     }
 
     private fun saveCompressorSettings(c: DynamicRangeCompressor) {
@@ -1067,7 +1113,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun updateLockUI() {
         playerBinding?.apply {
-            playerLock.setIconResource(if (isLocked) R.drawable.video_locked else R.drawable.video_unlocked)
+            playerLock.setIconResource(if (isLocked) R.drawable.np_ic_lock else R.drawable.np_ic_lock_open)
             val color = if (isLocked) context?.colorFromAttribute(R.attr.colorPrimary)
             else Color.WHITE
             if (color != null) {
@@ -1449,16 +1495,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     ctx.getString(R.string.hide_player_control_names_key),
                     false
                 )
-
-                val profiles = QualityDataHelper.getProfiles()
-                val type = if (ctx.isUsingMobileData())
-                    QualityDataHelper.QualityProfileType.Data
-                else QualityDataHelper.QualityProfileType.WiFi
-
-                currentQualityProfile =
-                    profiles.firstOrNull { it.types.contains(type) }?.id
-                        ?: profiles.firstOrNull()?.id
-                                ?: currentQualityProfile
             }
             playerBinding?.apply {
                 playerSpeedBtt.isVisible = playBackSpeedEnabled
@@ -1573,6 +1609,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerGoBack.setOnClickListener {
                 onPlayerInteraction()
+                minimizeToMiniPlayer()
+                onUserExitPlayer()
                 activity?.popCurrentPage("FullScreenPlayer")
             }
 
@@ -1656,7 +1694,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun toggleEpisodesOverlay(show: Boolean) {
-        if (show) onPlayerInteraction()
+        if (show) {
+            onPlayerInteraction()
+            attachEpisodeSwipeToClose()
+        }
         if (show && !isShowingEpisodeOverlay) {
             previousPlayStatus = player.getIsPlaying()
             player.handleEvent(CSPlayerEvent.Pause)
@@ -1670,23 +1711,157 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachEpisodeSwipeToClose() {
+        val overlay = playerBinding?.playerEpisodeOverlay ?: return
+        val list = playerBinding?.playerEpisodeList ?: return
+        if (overlay.getTag(R.id.player_episode_overlay) == true) return
+        overlay.setTag(R.id.player_episode_overlay, true)
+
+        val touchSlop = android.view.ViewConfiguration.get(overlay.context).scaledTouchSlop
+        val density = overlay.resources.displayMetrics.density
+        var startX = 0f
+        var startY = 0f
+        var lastX = 0f
+        var lastTime = 0L
+        var velocityX = 0f
+        var dragging = false
+
+        fun handleFinish(totalDx: Float) {
+            val width = overlay.width.coerceAtLeast(1).toFloat()
+            val shouldClose = totalDx > width * 0.25f || velocityX > 650f * density
+            dragging = false
+            if (shouldClose && isShowingEpisodeOverlay) {
+                toggleEpisodesOverlay(show = false)
+            } else {
+                overlay.animate().cancel()
+                overlay.animate()
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(240L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
+        }
+
+        fun updateDrag(dx: Float) {
+            val clamped = dx.coerceAtLeast(0f)
+            val width = overlay.width.coerceAtLeast(1).toFloat()
+            overlay.animate().cancel()
+            overlay.translationX = clamped
+            overlay.alpha = (1f - 0.35f * (clamped / width)).coerceIn(0.6f, 1f)
+        }
+
+        val itemTouchListener = object : androidx.recyclerview.widget.RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                e: MotionEvent,
+            ): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = e.rawX
+                        startY = e.rawY
+                        lastX = e.rawX
+                        lastTime = e.eventTime
+                        velocityX = 0f
+                        dragging = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - startX
+                        val dy = e.rawY - startY
+                        if (dx > touchSlop && dx > kotlin.math.abs(dy) * 1.3f) {
+                            dragging = true
+                            rv.parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                e: MotionEvent,
+            ) {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dt = (e.eventTime - lastTime).coerceAtLeast(1L)
+                        velocityX = (e.rawX - lastX) * 1000f / dt
+                        lastX = e.rawX
+                        lastTime = e.eventTime
+                        updateDrag(e.rawX - startX)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        handleFinish(e.rawX - startX)
+                    }
+                }
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
+        }
+        list.addOnItemTouchListener(itemTouchListener)
+
+        overlay.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    startY = e.rawY
+                    lastX = e.rawX
+                    lastTime = e.eventTime
+                    velocityX = 0f
+                    dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - startX
+                    val dy = e.rawY - startY
+                    if (!dragging && dx > touchSlop && dx > kotlin.math.abs(dy) * 1.2f) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        val dt = (e.eventTime - lastTime).coerceAtLeast(1L)
+                        velocityX = (e.rawX - lastX) * 1000f / dt
+                        lastX = e.rawX
+                        lastTime = e.eventTime
+                        updateDrag(dx)
+                    }
+                    dragging
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) handleFinish(e.rawX - startX)
+                    dragging
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun animateEpisodesOverlay(show: Boolean) {
         playerBinding?.playerEpisodeOverlay?.let { overlay ->
             overlay.animate().cancel()
             (overlay.parent as? ViewGroup)?.layoutTransition = null // Disable layout transitions
 
-            val offset = 50 * overlay.resources.displayMetrics.density
+            val width = overlay.width.takeIf { it > 0 }?.toFloat()
+                ?: (350f * overlay.resources.displayMetrics.density)
+            val startX = if (show) width * 0.25f else overlay.translationX
+            val endX = if (show) 0f else width
 
-            overlay.translationX = if (show) offset else 0f
-            playerBinding?.playerEpisodeOverlay?.isVisible = true
+            overlay.translationX = startX
+            if (show) overlay.alpha = 0f
+            overlay.isVisible = true
 
             overlay.animate()
-                .translationX(if (show) 0f else offset)
+                .translationX(endX)
                 .alpha(if (show) 1f else 0f)
-                .setDuration(300)
-                .setInterpolator(AccelerateDecelerateInterpolator()).withEndAction {
+                .setDuration(if (show) 280L else 240L)
+                .setInterpolator(
+                    if (show) DecelerateInterpolator(1.6f) else AccelerateDecelerateInterpolator()
+                )
+                .withEndAction {
                     if (!show) {
-                        playerBinding?.playerEpisodeOverlay?.isGone = true
+                        overlay.isGone = true
+                        overlay.translationX = 0f
+                        overlay.alpha = 1f
                     }
                 }
                 .start()

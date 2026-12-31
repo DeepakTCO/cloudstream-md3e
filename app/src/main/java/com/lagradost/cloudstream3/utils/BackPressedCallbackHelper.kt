@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -33,6 +34,23 @@ object BackPressedCallbackHelper {
         id: String,
         callback: CallbackHelper.() -> Unit
     ) {
+        attachPredictiveBackCallback(
+            id = id,
+            callback = callback,
+        )
+    }
+
+    /**
+     * Attaches an [OnBackPressedCallback] with optional predictive-back progress and cancel hooks
+     * so custom back handlers animate smoothly alongside system gesture navigation.
+     */
+    fun ComponentActivity.attachPredictiveBackCallback(
+        id: String,
+        onStart: (() -> Unit)? = null,
+        onProgress: ((BackEventCompat) -> Unit)? = null,
+        onCancel: (() -> Unit)? = null,
+        callback: CallbackHelper.() -> Unit
+    ) {
         // OnBackPressedDispatcher ignores callbacks added to a destroyed activity as well
         if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
 
@@ -41,7 +59,7 @@ object BackPressedCallbackHelper {
             // never cleared by itself: remove it when the activity is destroyed
             lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onDestroy(owner: LifecycleOwner) {
-                    backPressedCallbacks.remove(this@attachBackPressedCallback)
+                    backPressedCallbacks.remove(this@attachPredictiveBackCallback)
                         ?.values?.forEach { it.remove() }
                 }
             })
@@ -49,7 +67,6 @@ object BackPressedCallbackHelper {
         }
         if (callbackMap.containsKey(id)) return
 
-        // We use WeakReference to protect against potential leaks.
         val activityRef = WeakReference(this)
         val newCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

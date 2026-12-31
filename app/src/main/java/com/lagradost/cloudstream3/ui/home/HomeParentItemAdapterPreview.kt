@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.Context
 import android.os.Bundle
 import android.os.Parcelable
@@ -12,6 +13,10 @@ import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
+import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
@@ -169,7 +174,7 @@ class HomeParentItemAdapterPreview(
                 try {
                     val context = v.context ?: return@ResumeItemAdapter
                     val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(context)
+                        SheetDialogBuilder(context)
                     // Copy pasted from https://github.com/recloudstream/cloudstream/pull/1658/files
                     builder.apply {
                         setTitle(R.string.clear_history)
@@ -310,7 +315,7 @@ class HomeParentItemAdapterPreview(
         private val previewViewpager: ViewPager2 =
             itemView.findViewById(R.id.home_preview_viewpager)
 
-        private val homePreviewShimmer: com.facebook.shimmer.ShimmerFrameLayout? =
+        private val homePreviewShimmer: View? =
             itemView.findViewById(R.id.home_preview_shimmer)
 
         private val previewViewpagerText: ViewGroup =
@@ -324,9 +329,9 @@ class HomeParentItemAdapterPreview(
         private val bookmarkRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_bookmarked_child_recyclerview)
 
-        private val headProfilePic: ImageView? = itemView.findViewById(R.id.home_head_profile_pic)
-        private val headProfilePicCard: View? =
-            itemView.findViewById(R.id.home_head_profile_padding)
+        // The phone header no longer has a profile chooser; these stay null.
+        private val headProfilePic: ImageView? = null
+        private val headProfilePicCard: View? = null
 
         private val alternateHeadProfilePic: ImageView? =
             itemView.findViewById(R.id.alternate_home_head_profile_pic)
@@ -340,7 +345,31 @@ class HomeParentItemAdapterPreview(
 
         private val homeNonePadding: View = itemView.findViewById(R.id.home_none_padding)
 
+        private fun updateDots() {
+            itemView.findViewById<PageDotsView>(R.id.home_preview_dots)
+                ?.setPage(previewViewpager.currentItem, previewAdapter.itemCount)
+        }
+
+        /** Phone only: a 2:3 poster card below the search bar, with the page dots under it. */
+        private fun sizeBanner() {
+            val phone = binding as? FragmentHomeHeadBinding ?: return
+            val context = itemView.context
+            val metrics = context.resources.displayMetrics
+            // The search bar and profile chooser are gone, so the banner moves up and grows into that space.
+            val top = context.getStatusBarHeight() + 8.toPx
+            val card = minOf((metrics.widthPixels - 24.toPx) * 3 / 2 + 40.toPx, metrics.heightPixels * 4 / 5)
+            val bottom = 32.toPx
+            phone.homePreviewViewpager.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = top
+                bottomMargin = bottom
+            }
+            phone.homePreviewViewpagerText.updateLayoutParams<ViewGroup.LayoutParams> {
+                height = top + card + bottom
+            }
+        }
+
         fun onSelect(item: LoadResponse, position: Int) {
+            updateDots()
             (binding as? FragmentHomeHeadTvBinding)?.apply {
                 homePreviewDescription.isGone = item.plot.isNullOrBlank()
                 homePreviewDescription.text = item.plot?.html() ?: ""
@@ -513,21 +542,67 @@ class HomeParentItemAdapterPreview(
             previewViewpager.setPageTransformer(HomeScrollTransformer())
 
             previewViewpager.adapter = previewAdapter
+            resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            resumeRecyclerView.setItemViewCacheSize(6)
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
+            bookmarkRecyclerView.setItemViewCacheSize(6)
             bookmarkRecyclerView.adapter = bookmarkAdapter
 
             resumeRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
                 nextRight = FOCUS_SELF
             )
+            (resumeRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                ?.initialPrefetchItemCount = 6
 
             bookmarkRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
                 nextRight = FOCUS_SELF
             )
+            (bookmarkRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
+                ?.initialPrefetchItemCount = 6
 
             fixPaddingStatusbarMargin(topPadding)
+
+            if (!isLayout(TV or EMULATOR)) {
+                val ctx = itemView.context
+                val theme = ctx.theme
+                val tv = android.util.TypedValue()
+                theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+                val checkedColor = tv.data
+                theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+                val checkedTextColor = tv.data
+                theme.resolveAttribute(R.attr.textColor, tv, true)
+                val uncheckedTextColor = tv.data
+                theme.resolveAttribute(R.attr.primaryGrayBackground, tv, true)
+                val uncheckedBgColor = tv.data
+                val chipBg = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(checkedColor, uncheckedBgColor)
+                )
+                val chipText = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(checkedTextColor, uncheckedTextColor)
+                )
+                val dp = ctx.resources.displayMetrics.density
+                val chipGroup = toggleList.firstOrNull()?.first?.parent as? ChipGroup
+                chipGroup?.chipSpacingHorizontal = (4 * dp).toInt()
+                chipGroup?.setPadding((2 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+                (chipGroup?.parent as? android.widget.HorizontalScrollView)?.isHorizontalFadingEdgeEnabled = false
+                for ((chip, _) in toggleList) {
+                    chip.chipStrokeWidth = 0f
+                    chip.chipCornerRadius = 100f * dp
+                    chip.chipBackgroundColor = chipBg
+                    chip.setTextColor(chipText)
+                    chip.chipIconTint = chipText
+                    chip.isCheckedIconVisible = false
+                    chip.chipMinHeight = 34f * dp
+                    chip.chipStartPadding = 12f * dp
+                    chip.chipEndPadding = 12f * dp
+                    chip.setEnsureMinTouchTargetSize(false)
+                }
+            }
 
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false
@@ -639,19 +714,6 @@ class HomeParentItemAdapterPreview(
                 }
             }
 
-            (binding as? FragmentHomeHeadBinding)?.apply {
-                homeSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                    override fun onQueryTextSubmit(query: String): Boolean {
-                        viewModel.queryTextSubmit(query)
-                        return true
-                    }
-
-                    override fun onQueryTextChange(newText: String): Boolean {
-                        viewModel.queryTextChange(newText)
-                        return true
-                    }
-                })
-            }
         }
 
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {
@@ -665,9 +727,8 @@ class HomeParentItemAdapterPreview(
 
             when (preview) {
                 is Resource.Success -> {
-                    homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
-                    previewAdapter.submitList(preview.value.second)
+                    previewAdapter.submitList(preview.value.second) { updateDots() }
                     previewAdapter.hasMoreItems = preview.value.first
                     /*if (!.setItems(
                             preview.value.second,
@@ -686,6 +747,7 @@ class HomeParentItemAdapterPreview(
 
                     previewViewpager.isVisible = true
                     previewViewpagerText.isVisible = true
+                    sizeBanner()
                     alternativeAccountPadding?.isVisible = false
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
@@ -702,11 +764,9 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.isGone = true
                     previewViewpagerText.isGone = true
                     homePreviewShimmer?.isVisible = true
-                    homePreviewShimmer?.startShimmer()
                 }
 
                 else -> {
-                    homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
                     previewAdapter.submitList(listOf())
                     previewViewpager.setCurrentItem(0, false)

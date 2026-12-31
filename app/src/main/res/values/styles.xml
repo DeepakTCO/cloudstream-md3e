@@ -5,14 +5,16 @@
         <item name="android:colorEdgeEffect">?attr/textColor</item>
 
         <item name="android:navigationBarColor">?attr/primaryBlackBackground</item>
-        <item name="android:statusBarColor">?attr/iconGrayBackground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
 
-        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentStatus">false</item>
         <item name="android:windowTranslucentNavigation">false</item>
 
         <item name="android:scrollbarThumbVertical">@null</item>
         <item name="android:scrollbarThumbHorizontal">@null</item>
 
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="fontFamily">@font/nunito</item>
         <item name="android:textViewStyle">@style/AppTextViewStyle</item>
         <item name="android:buttonStyle">@style/AppButtonStyle</item>
         <item name="android:editTextStyle">@style/AppEditStyle</item>
@@ -22,6 +24,15 @@
         <item name="bottomSheetDialogTheme">@style/AppBottomSheetDialogTheme</item>
         <item name="searchViewStyle">@style/AppSearchViewStyle</item>
         <item name="android:searchViewStyle">@style/AndroidSearchView</item>
+        <item name="popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/AppOverflowPopupMenu</item>
+        <item name="listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="android:listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="android:dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="popupMenuBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
 
         <item name="tabStyle">@style/Theme.Widget.Tabs</item>
         <item name="android:divider">@color/transparent</item>
@@ -61,6 +72,9 @@
         <item name="iconGrayBackground">@color/iconGrayBackground</item>
         <item name="boxItemBackground">@color/boxItemBackground</item>
         <item name="iconColor">@color/iconColor</item>
+        <item name="popupItemColor">@color/popup_item_dark</item>
+        <item name="popupItemSelectedColor">@color/popup_item_selected</item>
+        <item name="popupItemOnSelected">?attr/textColor</item>
         <item name="white">@color/white</item>
         <item name="black">@color/black</item>
         <item name="account_unselected_stroke">@color/grayTextColor</item>
@@ -86,21 +100,24 @@
     </style>
 
     <style name="AmoledModeLight" parent="AmoledMode">
-        <item name="primaryGrayBackground">@color/amoledModeLight</item>
-        <item name="boxItemBackground">@color/amoledModeLight</item>
+        <item name="primaryGrayBackground">#1C1C20</item>
+        <item name="boxItemBackground">#16161A</item>
+        <item name="popupItemColor">#1E1E22</item>
     </style>
 
     <style name="ChipFilled" parent="@style/Widget.Material3.Chip.Filter">
         <item name="chipBackgroundColor">@color/chip_color</item>
+        <item name="chipSurfaceColor">@color/transparent</item>
         <item name="chipStrokeColor">@color/white_transparent_toggle</item>
         <!--        <item name="chipStrokeColor">@color/transparent</item>-->
         <item name="chipStrokeWidth">2dp</item>
         <item name="textColor">@color/chip_color_text</item>
         <item name="android:textColor">@color/chip_color_text</item>
         <item name="checkedIconTint">@color/chip_color_text</item>
-        <item name="fontFamily">@font/google_sans</item>
+        <item name="fontFamily">@font/nunito</item>
         <item name="chipIconTint">@color/chip_color_text</item>
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:textFontWeight" tools:targetApi="p">500</item>
         <item name="android:tag">@string/tv_no_focus_tag</item>
         <item name="chipMinTouchTargetSize">0dp</item>
         <item name="checkedIconVisible">false</item>
@@ -116,8 +133,8 @@
         <item name="chipBackgroundColor">@color/transparent</item>
         <item name="chipSurfaceColor">#33FFFFFF</item>
         <item name="backgroundColor">@color/transparent</item>
-        <item name="android:textColor">@color/textColor</item>
-        <item name="textColor">@color/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
+        <item name="textColor">?attr/textColor</item>
     </style>
 
     <style name="ChipParent">
@@ -126,11 +143,20 @@
         <item name="textColor">?attr/textColor</item>
     </style>
 
-    <style name="AmoledMode">
-        <item name="primaryGrayBackground">@color/black</item>
+    <style name="AmoledDarkMode">
         <item name="primaryBlackBackground">@color/black</item>
-        <item name="iconGrayBackground">@color/primaryBlackBackground</item>
-        <item name="boxItemBackground">@color/black</item>
+        <item name="primaryGrayBackground">#1C1C20</item>
+        <item name="iconGrayBackground">#141416</item>
+        <item name="boxItemBackground">#19191C</item>
+        <item name="popupItemColor">#1E1E22</item>
+    </style>
+
+    <style name="AmoledMode">
+        <item name="primaryGrayBackground">#1C1C20</item>
+        <item name="primaryBlackBackground">@color/black</item>
+        <item name="iconGrayBackground">#141416</item>
+        <item name="boxItemBackground">#16161A</item>
+        <item name="popupItemColor">#1E1E22</item>
         <item name="textColor">@color/textColor</item>
         <item name="grayTextColor">@color/grayTextColor</item>
         <item name="white">@color/white</item>
@@ -171,6 +197,9 @@
     </style>
 
     <style name="LightMode">
+        <item name="popupItemColor">#E6E0E9</item>
+        <item name="popupItemSelectedColor">#EADDFF</item>
+        <item name="popupItemOnSelected">#21005D</item>
         <item name="primaryGrayBackground">@color/lightPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/lightBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/lightGrayBackground</item>
@@ -182,10 +211,12 @@
         <item name="account_unselected_stroke">@color/transparent</item>
         <item name="colorOnPrimary">@color/blackText</item>
         <item name="isLightTheme">true</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
     </style>
 
     <style name="DraculaMode">
+        <item name="popupItemColor">@color/DraculaPrimaryGrayBackground</item>
         <item name="primaryGrayBackground">@color/DraculaPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/DraculaBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/DraculaGrayBackground</item>
@@ -199,6 +230,7 @@
 
 
     <style name="SilentBlueMode">
+        <item name="popupItemColor">@color/SilentBluePrimaryGrayBackground</item>
         <item name="primaryGrayBackground">@color/SilentBluePrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/SilentBlueBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/SilentBlueGrayBackground</item>
@@ -211,6 +243,9 @@
     </style>
 
     <style name="LavenderMode">
+        <item name="popupItemColor">#E6E0E9</item>
+        <item name="popupItemSelectedColor">#EADDFF</item>
+        <item name="popupItemOnSelected">#21005D</item>
         <item name="primaryGrayBackground">@color/LavenderPrimaryGrayBackground</item>
         <item name="primaryBlackBackground">@color/LavenderBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/LavenderGrayBackground</item>
@@ -225,6 +260,7 @@
     </style>
 
     <style name="MonetMode">
+        <item name="popupItemColor">@color/material_dynamic_neutral20</item>
         <item name="primaryGrayBackground">@color/material_dynamic_neutral20</item>
         <item name="primaryBlackBackground">@color/material_dynamic_neutral10</item>
         <item name="iconGrayBackground">@color/material_dynamic_neutral20</item>
@@ -469,15 +505,27 @@
         <item name="android:searchIcon">@drawable/search_icon</item>
         <item name="android:queryHint">@string/search_hint</item>
         <item name="android:background">@color/transparent</item>
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
         <item name="closeIcon">@drawable/ic_baseline_close_24</item>
     </style>
 
+    <style name="SettingsTitle" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="fontFamily">@font/nunito</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <style name="AppBottomSheetDialogTheme">
-        <item name="android:windowIsFloating">true</item>
+        <!-- Not floating, so the sheet reaches the bottom edge under a transparent navigation bar. -->
+        <item name="android:windowIsFloating">false</item>
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
         <!-- To remove the background dim of bottom sheets use android:backgroundDimEnabled -->
         <!-- <item name="android:backgroundDimEnabled">false</item> -->
-        <item name="android:navigationBarColor">?attr/boxItemBackground</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowCloseOnTouchOutside">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@style/Animation.Design.BottomSheetDialog</item>
@@ -493,6 +541,7 @@
         <item name="backgroundTint">?attr/primaryBlackBackground</item>
         <item name="android:background">@drawable/rounded_dialog</item>
         <item name="behavior_peekHeight">512dp</item>
+        <item name="paddingBottomSystemWindowInsets">false</item>
     </style>
 
     <style name="PreferenceTheme" parent="@style/AppTheme" />
@@ -511,19 +560,21 @@
 
     <style name="TabNoCaps" parent="TextAppearance.Design.Tab">
         <item name="textAllCaps">false</item>
-        <item name="fontFamily">@font/google_sans</item>
+        <item name="fontFamily">@font/nunito</item>
+        <item name="android:textFontWeight" tools:targetApi="p">500</item>
     </style>
 
     <style name="AppTextViewStyle" parent="android:Widget.TextView">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
     </style>
 
     <style name="AppButtonStyle" parent="android:Widget.Holo.Button">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:textFontWeight" tools:targetApi="p">500</item>
     </style>
 
     <style name="AppEditStyle" parent="android:Widget.EditText">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
     </style>
 
     <style name="ResultInfoText">
@@ -540,7 +591,8 @@
     </style>
 
     <style name="AppMaterialButtonStyle" parent="Widget.MaterialComponents.Button">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="android:textFontWeight" tools:targetApi="p">500</item>
     </style>
 
     <style name="Theme.Widget.Tabs" parent="Widget.MaterialComponents.TabLayout.Colored">
@@ -620,8 +672,59 @@
         <item name="android:navigationBarColor">?attr/primaryBlackBackground</item>
     </style>
 
-    <style name="PopupMenu" parent="@android:style/Widget.PopupMenu">
-        <item name="android:backgroundTint">?attr/primaryBlackBackground</item>
+    <style name="AppPopupMenu" parent="@style/Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:overlapAnchor">false</item>
+    </style>
+
+    <style name="AppOverflowPopupMenu" parent="@style/Widget.Material3.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:overlapAnchor">false</item>
+    </style>
+
+    <style name="AppListPopupWindow" parent="@style/Widget.AppCompat.ListPopupWindow">
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupElevation">10dp</item>
+        <item name="android:dropDownVerticalOffset">8dp</item>
+        <item name="android:dropDownSelector">@drawable/md3e_popup_item_ripple</item>
+    </style>
+
+    <style name="AppDropDownListView" parent="@style/Widget.AppCompat.ListView.DropDown">
+        <item name="android:listSelector">@drawable/md3e_popup_item_ripple</item>
+        <item name="android:divider">@null</item>
+        <item name="android:dividerHeight">0dp</item>
+        <item name="android:overScrollMode">ifContentScrolls</item>
+        <item name="android:clipToPadding">false</item>
+    </style>
+
+    <!-- Theme overlay passed to ContextThemeWrapper when constructing PopupMenu instances. -->
+    <style name="PopupMenu" parent="">
+        <item name="popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/AppPopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/AppOverflowPopupMenu</item>
+        <item name="listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="android:listPopupWindowStyle">@style/AppListPopupWindow</item>
+        <item name="dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="android:dropDownListViewStyle">@style/AppDropDownListView</item>
+        <item name="popupMenuBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:popupBackground">@drawable/md3e_popup_menu_bg</item>
+        <item name="android:listPreferredItemHeightSmall">48dp</item>
+        <item name="android:listPreferredItemPaddingStart">18dp</item>
+        <item name="android:listPreferredItemPaddingEnd">18dp</item>
+        <item name="android:listPreferredItemPaddingLeft">18dp</item>
+        <item name="android:listPreferredItemPaddingRight">18dp</item>
+        <item name="android:textColor">?attr/textColor</item>
+        <item name="android:fontFamily">@font/nunito</item>
+        <item name="fontFamily">@font/nunito</item>
+        <item name="android:itemBackground">@drawable/md3e_popup_item_ripple</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/TextAppearance.Material3.BodyMedium</item>
+        <item name="textAppearanceLargePopupMenu">@style/TextAppearance.Material3.BodyLarge</item>
+        <item name="textAppearanceSmallPopupMenu">@style/TextAppearance.Material3.BodyMedium</item>
     </style>
 
     <style name="CustomPreferenceThemeOverlay" parent="@style/PreferenceThemeOverlay">
@@ -711,12 +814,23 @@
         <item name="android:tag">@string/tv_no_focus_tag</item>
     </style>
 
-    <style name="WhiteButton" parent="NiceButton">
-        <item name="strokeColor">?attr/iconGrayBackground</item>
-        <item name="backgroundTint">?attr/textColor</item>
-        <item name="iconTint">?attr/iconGrayBackground</item>
-        <item name="android:textColor">?attr/iconGrayBackground</item>
-        <item name="rippleColor">?attr/primaryBlackBackground</item>
+    <style name="ExpressiveButton" parent="Widget.Material3Expressive.Button">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">5dp</item>
+        <item name="android:layout_marginEnd">5dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:tag">@string/tv_no_focus_tag</item>
+    </style>
+
+    <style name="WhiteButton" parent="ExpressiveButton">
+        <item name="strokeColor">?attr/colorPrimary</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="rippleColor">?attr/colorOnPrimary</item>
     </style>
     <!-- This is so shit, because android has no native way to either changing the layout (android:layout) or changing the layout_height for no reason.
     So the only way to shrink the buttons is by using insetTop+insetBottom along with the drawable.
@@ -775,12 +889,13 @@
         <item name="expandedActiveIndicatorPaddingBottom">0dp</item>
     </style>
 
-    <style name="BlackButton" parent="NiceButton">
-        <item name="strokeColor">?attr/textColor</item>
-        <item name="backgroundTint">?attr/iconGrayBackground</item>
+    <!-- Secondary button: the app's own surface and text tokens, so it reads in light and dark themes. -->
+    <style name="BlackButton" parent="ExpressiveButton">
+        <item name="strokeColor">?attr/primaryGrayBackground</item>
+        <item name="backgroundTint">?attr/primaryGrayBackground</item>
         <item name="iconTint">?attr/textColor</item>
         <item name="android:textColor">?attr/textColor</item>
-        <item name="rippleColor">@color/black_button_ripple</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
     </style>
 
     <style name="SmallBlackButton" parent="BlackButton">
@@ -818,13 +933,25 @@
         <!--<item name="android:layout_height">35dp</item>-->
     </style>
 
+    <style name="ShapeAppearanceOverlay.MD3E.Fab" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
     <style name="ExtendedFloatingActionButton">
         <item name="elevation">0dp</item>
+        <item name="android:elevation">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.MD3E.Fab</item>
+        <item name="android:fontFamily">@font/nunito</item>
         <item name="android:textStyle">bold</item>
         <item name="backgroundTint">?attr/primaryGrayBackground</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
         <item name="tint">?attr/colorPrimary</item>
-        <item name="textColor">?attr/colorPrimary</item>
+        <item name="textColor">?attr/textColor</item>
+        <item name="android:textColor">?attr/textColor</item>
         <item name="iconTint">?attr/textColor</item>
+        <item name="android:minHeight">52dp</item>
         <item name="android:layout_margin">16dp</item>
         <item name="android:layout_gravity">end|bottom</item>
         <item name="textAllCaps">false</item>
@@ -853,25 +980,32 @@
     </style>
 
     <style name="MultiSelectButton" parent="BlackButton">
+        <!-- The medium Expressive size is 56dp tall with padding; squeezed into 40dp it cut the text. -->
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:minHeight">40dp</item>
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
-
-        <item name="strokeColor">?attr/textColor</item>
-        <item name="backgroundTint">?attr/iconGrayBackground</item>
-        <item name="iconTint">?attr/textColor</item>
-        <item name="android:textColor">?attr/textColor</item>
-        <item name="rippleColor">?attr/textColor</item>
     </style>
 
-    <style name="SelectableButton" parent="NiceButton">
+    <style name="SelectableButton" parent="ExpressiveButton">
+        <!-- The medium Expressive size is 56dp tall with padding; squeezed into 40dp it cut the text. -->
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:minHeight">40dp</item>
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_width">wrap_content</item>
-
-        <item name="strokeColor">@color/selectable_black</item>
-        <item name="backgroundTint">@color/selectable_white</item>
-        <item name="iconTint">@color/selectable_black</item>
-        <item name="android:textColor">@color/selectable_black</item>
-        <item name="rippleColor">@color/selectable_black</item>
+        <item name="strokeColor">?attr/colorPrimary</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="rippleColor">?attr/colorOnPrimary</item>
     </style>
 
     <style name="VideoButton">
@@ -882,6 +1016,7 @@
         <item name="android:shadowColor">@color/transparent</item>
 
         <item name="cornerRadius">3dp</item>
+        <item name="iconSize">24dp</item>
         <item name="iconTint">@color/white</item>
         <item name="textColor">@color/white</item>
         <item name="android:textColor">@color/white</item>
@@ -1027,7 +1162,7 @@
         <item name="castBackground">?attr/colorPrimary</item>
         <item name="castProgressBarColor">?attr/colorPrimary</item>
         <item name="castPlayButtonDrawable">@drawable/ic_baseline_play_arrow_24</item>
-        <item name="castPauseButtonDrawable">@drawable/netflix_pause</item>
+        <item name="castPauseButtonDrawable">@drawable/np_ic_pause</item>
         <item name="castStopButtonDrawable">@drawable/cast_ic_expanded_controller_stop</item>
         <item name="castSkipPreviousButtonDrawable">
             @drawable/cast_ic_expanded_controller_skip_previous
@@ -1068,7 +1203,7 @@
     <style name="PlayUnderlayProgress">
         <item name="shapeAppearanceOverlay">@style/RoundedImageView</item>
         <item name="android:scaleType">center</item>
-        <item name="android:src">@drawable/netflix_play</item>
+        <item name="android:src">@drawable/np_ic_play</item>
         <item name="android:layout_gravity">center</item>
     </style>
 

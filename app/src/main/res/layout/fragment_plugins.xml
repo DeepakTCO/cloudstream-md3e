@@ -12,19 +12,22 @@
     <com.google.android.material.appbar.AppBarLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/primaryGrayBackground">
+        android:background="@android:color/transparent">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/settings_toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/primaryGrayBackground"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="8dp"
+            android:background="@drawable/floating_toolbar_bg"
             android:paddingTop="@dimen/navbar_height"
             app:layout_scrollFlags="scroll|enterAlways"
             app:menu="@menu/repository"
             app:navigationIconTint="?attr/iconColor"
             app:titleTextColor="?attr/textColor"
-            tools:title="Overlord" />
+            tools:title="Overlord"
+            app:titleTextAppearance="@style/SettingsTitle" />
 
         <FrameLayout
             android:layout_width="match_parent"

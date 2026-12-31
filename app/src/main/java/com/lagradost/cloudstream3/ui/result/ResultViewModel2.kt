@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
@@ -1076,7 +1077,7 @@ class ResultViewModel2 : ViewModel() {
             context.getString(R.string.duplicate_message_multiple, bulletPoints)
         }
 
-        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+        val builder: AlertDialog.Builder = SheetDialogBuilder(context)
 
         val dialogClickListener =
             DialogInterface.OnClickListener { _, which ->

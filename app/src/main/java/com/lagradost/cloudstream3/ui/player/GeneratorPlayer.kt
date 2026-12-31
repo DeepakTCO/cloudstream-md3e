@@ -1,8 +1,9 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream3.utils.expandTall
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.app.Dialog
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -80,11 +81,7 @@ import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
 import com.lagradost.cloudstream3.ui.player.CS3IPlayer.Companion.preferredAudioTrackLanguage
 import com.lagradost.cloudstream3.ui.player.CustomDecoder.Companion.updateForcedEncoding
 import com.lagradost.cloudstream3.ui.player.PlayerSubtitleHelper.Companion.toSubtitleMimeType
-import com.lagradost.cloudstream3.ui.player.source_priority.LinkSource
-import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
+import com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
 import com.lagradost.cloudstream3.ui.result.ACTION_CLICK_DEFAULT
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
@@ -121,9 +118,9 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.languages
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
-import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideProgress
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.showProgress
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
@@ -191,6 +188,28 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var isPlayerActive: AtomicBoolean = AtomicBoolean(false)
     private var isNextEpisode: Boolean = false // this is used to reset the watch time
+    private val autoStartHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var autoStartRunnable: Runnable? = null
+    private var autoStartTier: Int = Int.MAX_VALUE
+
+    private fun cancelAutoStart() {
+        autoStartRunnable?.let { autoStartHandler.removeCallbacks(it) }
+        autoStartRunnable = null
+        autoStartTier = Int.MAX_VALUE
+    }
+
+    private fun scheduleAutoStart(tier: Int, delayMs: Long) {
+        if (autoStartRunnable != null && tier >= autoStartTier) return
+        autoStartRunnable?.let { autoStartHandler.removeCallbacks(it) }
+        autoStartTier = tier
+        val runnable = Runnable {
+            autoStartRunnable = null
+            autoStartTier = Int.MAX_VALUE
+            if (!isPlayerActive.get() && isAdded) startPlayer()
+        }
+        autoStartRunnable = runnable
+        autoStartHandler.postDelayed(runnable, delayMs)
+    }
 
     private var preferredAutoSelectSubtitles: String? = null // null means do nothing, "" means none
     private val allMeta: List<ResultEpisode>?
@@ -219,6 +238,12 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         currentSelectedSubtitles = subtitle
+        if (::viewModel.isInitialized) {
+            viewModel.activeSelectedSubtitle = subtitle
+            if (userInitiated) {
+                persistSession()
+            }
+        }
         //Log.i(TAG, "setSubtitles = $subtitle")
         return player.setPreferredSubtitles(subtitle)
     }
@@ -239,8 +264,36 @@ class GeneratorPlayer : FullScreenPlayer() {
         updatePlayerInfo()
     }
 
+    private var playbackAttemptStartMs: Long = 0L
+    private var recordedAttemptForLink: VideoLink? = null
+
     override fun playerStatusChanged() {
         super.playerStatusChanged()
+        context?.let { ctx ->
+            val playing = player.getIsPlaying()
+            if (isPlayerActive.get()) {
+                com.lagradost.cloudstream3.services.PlayerKeepAliveService.startOrUpdate(
+                    ctx,
+                    getPlayerVideoTitle(),
+                    playing,
+                )
+            }
+            if (playing && playbackAttemptStartMs > 0L) {
+                val activeLink = currentSelectedLink
+                if (activeLink != null && activeLink !== recordedAttemptForLink) {
+                    recordedAttemptForLink = activeLink
+                    val elapsedMs = (System.currentTimeMillis() - playbackAttemptStartMs).coerceAtLeast(1L)
+                    playbackAttemptStartMs = 0L
+                    val apiName = viewModel.currentApiName()
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.recordPlaybackSuccess(
+                        ctx,
+                        apiName,
+                        activeLink.first,
+                        elapsedMs,
+                    )
+                }
+            }
+        }
         if (player.getIsPlaying()) {
             viewModel.forceClearCache = false
         } else if (currentPlayerStatus == CSPlayerLoading.IsPaused) {
@@ -415,7 +468,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
             })
             .setPlayActionIconResourceId(R.drawable.ic_baseline_play_arrow_24)
-            .setPauseActionIconResourceId(R.drawable.netflix_pause)
+            .setPauseActionIconResourceId(R.drawable.np_ic_pause)
             .setSmallIconResourceId(R.drawable.baseline_headphones_24)
             .setStopActionIconResourceId(R.drawable.baseline_stop_24)
             .setRewindActionIconResourceId(R.drawable.go_back_30)
@@ -509,11 +562,22 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
+    private var pendingExpiredReloadPositionMs: Long? = null
+    private var attemptedExpiredLinkRefresh: Boolean = false
+    private var pendingBackgroundRefresh: Boolean = false
+    private var retriedAutoMimeForUrl: String? = null
+
+    private fun loadLink(
+        link: VideoLink?,
+        sameEpisode: Boolean,
+        explicitStartPosition: Long? = null,
+        explicitAutoPlay: Boolean? = null,
+    ) {
         if (link == null) return
         isPlayerActive.set(true)
         // manage UI
         binding?.playerLoadingOverlay?.isVisible = false
+        binding?.overlayLoadingSkipButton?.isVisible = false
         val isTorrent =
             link.first?.type == ExtractorLinkType.MAGNET || link.first?.type == ExtractorLinkType.TORRENT
 
@@ -528,6 +592,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
+        if (::viewModel.isInitialized) {
+            viewModel.activeSelectedLink = link
+        }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
@@ -539,20 +606,44 @@ class GeneratorPlayer : FullScreenPlayer() {
         context?.let { ctx ->
             val (url, uri) = link
             val subtitles = viewModel.state.subtitles
+            val startPos = explicitStartPosition ?: if (sameEpisode) null else {
+                val pendingPos = pendingExpiredReloadPositionMs
+                if (pendingPos != null && pendingPos > 0L) {
+                    pendingExpiredReloadPositionMs = null
+                    pendingPos
+                } else if (isNextEpisode) 0L else getPos()
+            }
             player.loadPlayer(
                 ctx,
                 sameEpisode,
                 url,
                 uri,
-                startPosition = if (sameEpisode) null else {
-                    if (isNextEpisode) 0L else getPos()
-                },
+                startPosition = startPos,
                 subtitles,
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(
                     subtitles, settings = true, downloads = true
                 ),
-                preview = true
+                preview = true,
+                autoPlay = explicitAutoPlay,
             )
+            val ep = viewModel.state.generatorState?.meta as? ResultEpisode
+            if (ep != null && url != null) {
+                val allLinks = viewModel.state.links.mapNotNull { it.first }
+                VideoLinksDiskCache.save(
+                    context = ctx,
+                    apiName = ep.apiName,
+                    episodeId = ep.id,
+                    links = allLinks,
+                    subtitles = subtitles,
+                    lastPlayed = url,
+                )
+            }
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.startOrUpdate(
+                ctx,
+                getPlayerVideoTitle(),
+                explicitAutoPlay ?: true,
+            )
+            persistSession(sync = false)
         }
 
         if (!sameEpisode) {
@@ -608,11 +699,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         val providers = subsProviders.toList()
         val isSingleProvider = subsProviders.size == 1
 
-        val dialog = Dialog(context, R.style.DialogFullscreenPlayer)
+        val dialog = BottomSheetDialog(context)
         val binding =
             DialogOnlineSubtitlesBinding.inflate(LayoutInflater.from(context), null, false)
         dialog.setContentView(binding.root)
-        fixSystemBarsPadding(binding.root)
 
         var currentSubtitles: List<AbstractSubtitleEntities.SubtitleEntity> = emptyList()
         var currentSubtitle: AbstractSubtitleEntities.SubtitleEntity? = null
@@ -666,6 +756,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
         dialog.show()
+        dialog.expandTall()
+        dialog.behavior.isDraggable = true
         binding.cancelBtt.setOnClickListener {
             dialog.dismissSafe()
         }
@@ -688,11 +780,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val currentTempMeta = getMetaData()
 
-        // bruh idk why it is not correct
-        val color =
-            ColorStateList.valueOf(context.colorFromAttribute(androidx.appcompat.R.attr.colorAccent))
-        binding.searchLoadingBar.progressTintList = color
-        binding.searchLoadingBar.indeterminateTintList = color
+        binding.searchLoadingBar.setIndicatorColor(context.colorFromAttribute(R.attr.colorPrimary))
 
         observeNullable(viewModel.currentSubtitleYear) {
             // When year is changed search again
@@ -731,7 +819,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         binding.subtitlesSearch.setOnQueryTextListener(object :
             androidx.appcompat.widget.SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
-                binding.searchLoadingBar.show()
+                binding.searchLoadingBar.isVisible = true
                 ioSafe {
                     val search =
                         SubtitleSearch(
@@ -763,7 +851,13 @@ class GeneratorPlayer : FullScreenPlayer() {
                             }
                         }
                     }
-                    val max = results.maxOfOrNull { it.size } ?: return@ioSafe
+                    val max = results.maxOfOrNull { it.size }
+                    if (max == null) {
+                        activity?.runOnUiThread {
+                            binding.searchLoadingBar.isVisible = false
+                        }
+                        return@ioSafe
+                    }
 
                     // very ugly
                     val items = ArrayList<AbstractSubtitleEntities.SubtitleEntity>()
@@ -777,7 +871,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     // ugly ik
                     activity?.runOnUiThread {
                         setSubtitlesList(items)
-                        binding.searchLoadingBar.hide()
+                        binding.searchLoadingBar.isVisible = false
                     }
                 }
 
@@ -1032,15 +1126,16 @@ class GeneratorPlayer : FullScreenPlayer() {
                 player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
                 val currentSubtitles = sortSubs(viewModel.state.subtitles)
 
-                val sourceDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val sourceDialog = BottomSheetDialog(ctx)
                 val binding =
                     PlayerSelectSourceAndSubsBinding.inflate(LayoutInflater.from(ctx), null, false)
                 sourceDialog.setContentView(binding.root)
 
-                fixSystemBarsPadding(binding.root)
                 selectSourceDialog = sourceDialog
 
                 sourceDialog.show()
+                sourceDialog.expandTall()
+                sourceDialog.behavior.isDraggable = true
                 val providerList = binding.sortProviders
                 val subtitleList = binding.sortSubtitles
                 val subtitleOptionList = binding.sortSubtitlesOptions
@@ -1068,7 +1163,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (isPlaying) {
                         player.handleEvent(CSPlayerEvent.Play)
                     }
-                    activity?.hideSystemUI()
+                    if (isResumed && !isRemoving) {
+                        activity?.hideSystemUI()
+                    }
                 }
 
                 if (subsProvidersIsActive) {
@@ -1131,19 +1228,45 @@ class GeneratorPlayer : FullScreenPlayer() {
                 var currentHiddenFooter: View? = null
                 var filteredLinks: List<DisplayLink> = emptyList()
 
-                fun refreshLinks(qualityProfile: Int) {
+                fun isSameVideoLink(a: VideoLink?, b: VideoLink?): Boolean {
+                    if (a === b) return true
+                    if (a == null || b == null) return false
+                    val aLink = a.first
+                    val bLink = b.first
+                    if (aLink != null && bLink != null) {
+                        return aLink.url == bLink.url &&
+                            aLink.source == bLink.source &&
+                            aLink.name == bLink.name
+                    }
+                    val aUri = a.second
+                    val bUri = b.second
+                    return aUri != null && bUri != null && aUri.uri == bUri.uri
+                }
+
+                fun refreshLinks() {
                     val currentLinkUsed = currentSelectedLink
                     // Always display current linkFooter
-                    val sortedLinks = viewModel.state.sortLinks(qualityProfile)
+                    val sortedLinks = viewModel.state.sortLinks(viewModel.currentApiName())
 
-                    filteredLinks =
-                        sortedLinks.filter { it.shouldUseLink || it.link == currentLinkUsed }
+                    val matched = sortedLinks.filter {
+                        it.shouldUseLink || isSameVideoLink(it.link, currentLinkUsed)
+                    }
+                    filteredLinks = if (
+                        currentLinkUsed != null &&
+                        matched.none { isSameVideoLink(it.link, currentLinkUsed) }
+                    ) {
+                        listOf(DisplayLink(currentLinkUsed, shouldUseLink = true, priority = 0)) + matched
+                    } else {
+                        matched
+                    }
 
-                    if (sortedLinks.isEmpty()) {
+                    if (filteredLinks.isEmpty()) {
                         sourceDialog.findViewById<LinearLayout>(R.id.sort_sources_holder)?.isGone =
                             true
                     } else {
-                        startSource = filteredLinks.indexOfFirst { it.link == currentLinkUsed }
+                        startSource = filteredLinks.indexOfFirst {
+                            isSameVideoLink(it.link, currentLinkUsed)
+                        }.coerceAtLeast(0)
                         sourceIndex = startSource
 
                         val sourcesArrayAdapter =
@@ -1166,7 +1289,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         }
 
                         providerList.setOnItemLongClickListener { _, _, position, _ ->
-                            sortedLinks.getOrNull(position)?.link?.first?.url?.let {
+                            filteredLinks.getOrNull(position)?.link?.first?.url?.let {
                                 clipboardHelper(
                                     txt(R.string.video_source),
                                     it
@@ -1196,7 +1319,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                 }
 
-                refreshLinks(currentQualityProfile)
+                refreshLinks()
 
                 sourceDialog.setOnDismissListener {
                     if (shouldDismiss) dismiss()
@@ -1312,41 +1435,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                     this.selectSourceDialog = null
                 }
 
-                fun setProfileName(profile: Int) {
-                    binding.sourceSettingsBtt.setText(
-                        QualityDataHelper.getProfileName(
-                            profile
-                        )
-                    )
-                }
-                setProfileName(currentQualityProfile)
-
-                binding.profilesClickSettings.setOnClickListener {
-                    val activity = activity ?: return@setOnClickListener
-                    val dialog = QualityProfileDialog(
-                        activity,
-                        R.style.DialogFullscreenPlayer,
-                        viewModel.state.links.mapNotNull {
-                            it.first?.let { extractorLink ->
-                                LinkSource(
-                                    extractorLink
-                                )
-                            }
-                        },
-                        currentQualityProfile
-                    ) { profile ->
-                        currentQualityProfile = profile.id
-                        setProfileName(profile.id)
-                    }
-
-                    dialog.setOnDismissListener {
-                        viewModel.state.clearSortedLinksCache()
-                        refreshLinks(currentQualityProfile)
-                    }
-
-                    dialog.show()
-                }
-
                 binding.subtitlesEncodingFormat.apply {
                     val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
 
@@ -1435,12 +1523,12 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val currentAudioTracks = tracks.allAudioTracks
                 val binding: PlayerSelectTracksBinding =
                     PlayerSelectTracksBinding.inflate(LayoutInflater.from(ctx), null, false)
-                val trackDialog = Dialog(ctx, R.style.DialogFullscreenPlayer)
+                val trackDialog = BottomSheetDialog(ctx)
                 this.selectTrackDialog = trackDialog
                 trackDialog.setContentView(binding.root)
                 trackDialog.show()
-
-                fixSystemBarsPadding(binding.root)
+                trackDialog.expandTall()
+                trackDialog.behavior.isDraggable = true
 
                 // selectTracksDialog = tracksDialog
 
@@ -1454,7 +1542,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (isPlaying) {
                         player.handleEvent(CSPlayerEvent.Play)
                     }
-                    activity?.hideSystemUI()
+                    if (isResumed && !isRemoving) {
+                        activity?.hideSystemUI()
+                    }
                 }
 
                 val videosArrayAdapter =
@@ -1583,7 +1673,15 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun playerError(exception: Throwable) {
         currentSelectedLink?.let { link ->
             viewModel.modifyState { this.addError(link) }
+            context?.let { ctx ->
+                com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.recordPlaybackFailure(
+                    ctx,
+                    viewModel.currentApiName(),
+                    link.first,
+                )
+            }
         }
+        playbackAttemptStartMs = 0L
 
         val currentUrl =
             currentSelectedLink?.let { it.first?.url ?: it.second?.uri?.toString() } ?: "unknown"
@@ -1599,6 +1697,56 @@ class GeneratorPlayer : FullScreenPlayer() {
                     "isPlaying=${player.getIsPlaying()}", exception
         )
 
+        val playbackCode = (exception as? androidx.media3.common.PlaybackException)?.errorCode
+        val isHttpError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        val isContainerError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+        // Evict dead HTTP responses or mislabeled/HTML error pages from persistent media cache
+        if ((isHttpError || isContainerError) && currentUrl != "unknown") {
+            CS3IPlayer.evictCacheForUrl(currentUrl)
+        }
+
+        // On 3003 (ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED), retry once bypassing cache with
+        // auto-detected MIME type in case the source was mislabeled or an HTML error page was cached.
+        if (isContainerError &&
+            currentUrl != "unknown" &&
+            retriedAutoMimeForUrl != currentUrl &&
+            player is CS3IPlayer
+        ) {
+            val ctx = context
+            if (ctx != null) {
+                retriedAutoMimeForUrl = currentUrl
+                (player as CS3IPlayer).reloadWithoutCacheAndAutoMime(ctx)
+                return
+            }
+        }
+
+        // If cached links are exhausted or stale and failed with HTTP 403/404/410 (2004),
+        // refresh fresh links in the background while staying inside the player UI (never
+        // wiping back to the full-screen Skip Loading overlay).
+        if (::viewModel.isInitialized &&
+            !attemptedExpiredLinkRefresh &&
+            viewModel.generator is RepoLinkGenerator &&
+            !hasNextMirror()
+        ) {
+            val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+                context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
+            } == true
+            val shouldRefreshNow = viewModel.restoredFromDiskCache || hasDiskCachedEp || isHttpError
+            if (shouldRefreshNow) {
+                attemptedExpiredLinkRefresh = true
+                pendingBackgroundRefresh = true
+                pendingExpiredReloadPositionMs =
+                    (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                        ?: viewModel.savedPositionMs.takeIf { it > 0L }
+                viewModel.forceClearCache = true
+                viewModel.refreshLinksInBackground()
+                return
+            }
+        }
+
         if (!hasNextMirror()) {
             viewModel.forceClearCache = true
         }
@@ -1608,7 +1756,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun noLinksFound() {
         viewModel.forceClearCache = true
         val hiddenLinks =
-            viewModel.state.sortLinks(currentQualityProfile).count { !it.shouldUseLink }
+            viewModel.state.sortLinks(viewModel.currentApiName()).count { !it.shouldUseLink }
 
         context?.let { ctx ->
             // Display that there are hidden links to the user.
@@ -1628,14 +1776,22 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun startPlayer() {
+        cancelAutoStart()
         // We don't want double load when you skip loading
         if (isPlayerActive.get()) {
             return
         }
 
-        val links = viewModel.state.sortLinks(currentQualityProfile)
+        val links = viewModel.state.sortLinks(viewModel.currentApiName())
 
-        val firstAvailableLink = links.firstOrNull { it.shouldUseLink }?.link
+        val lastPlayedUrl = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+            context?.let { ctx -> VideoLinksDiskCache.getLastPlayed(ctx, ep.apiName, ep.id)?.url }
+        }
+        val preferredCachedLink = lastPlayedUrl?.let { targetUrl ->
+            links.firstOrNull { it.link.first?.url == targetUrl && it.shouldUseLink }?.link
+                ?: links.firstOrNull { it.link.first?.url == targetUrl }?.link
+        }
+        val firstAvailableLink = preferredCachedLink ?: links.firstOrNull { it.shouldUseLink }?.link
         if (firstAvailableLink == null) {
             noLinksFound()
             return
@@ -1644,6 +1800,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (!isPlayerActive.compareAndSet(false, true)) {
             return
         }
+        binding?.overlayLoadingSkipButton?.isVisible = false
+        // Open background extraction gate immediately so remaining sources load in the background.
+        viewModel.releasePriorityGate()
         loadLink(firstAvailableLink, false)
         showPlayerMetadata()
     }
@@ -1712,11 +1871,13 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun getNextLink(): DisplayLink? {
-        val links = viewModel.state.sortLinks(currentQualityProfile)
-        val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
-        val nextPotentialLink =
-            links.withIndex().firstOrNull { it.index > currentIndex && it.value.shouldUseLink }
-        return nextPotentialLink?.value
+        val errored = viewModel.state.erroredLinks
+        val links = viewModel.state.sortLinks(viewModel.currentApiName())
+        return links.firstOrNull {
+            it.shouldUseLink &&
+                it.link != currentSelectedLink &&
+                it.link !in errored
+        }
     }
 
     override fun hasNextMirror(): Boolean {
@@ -1730,10 +1891,124 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
 
-        loadLink(nextLink.link, true)
+        loadLink(nextLink.link, true, explicitAutoPlay = true)
+    }
+
+    private fun persistSession(sync: Boolean = false) {
+        val ctx = context?.applicationContext ?: return
+        if (!::viewModel.isInitialized) return
+        val sessionUuid = viewModel.sessionUuid ?: arguments?.getString("uuid") ?: return
+        val selected = currentSelectedLink ?: viewModel.activeSelectedLink ?: return
+        val cachedSelected = PlayerSessionCache.CachedVideoLink.from(selected) ?: return
+
+        val currentPos = player.getPosition()?.takeIf { it > 0L }
+            ?: lastRecordedPosition.takeIf { it > 0L }
+            ?: viewModel.savedPositionMs
+        val currentDuration = player.getDuration()?.takeIf { it > 0L } ?: 0L
+        viewModel.savedPositionMs = currentPos
+        viewModel.savedWasPlaying = player.getIsPlaying()
+        viewModel.activeSelectedLink = selected
+        viewModel.activeSelectedSubtitle = currentSelectedSubtitles
+
+        val episodes = viewModel.generator?.videos
+            ?.filterIsInstance<ResultEpisode>()
+            .orEmpty()
+        val cachedLinks = viewModel.state.links.mapNotNull(PlayerSessionCache.CachedVideoLink::from)
+        val snapshot = PlayerSessionCache.PlayerSessionSnapshot(
+            uuid = sessionUuid,
+            episodeIndex = viewModel.episodeIndex,
+            positionMs = currentPos,
+            durationMs = currentDuration,
+            selectedLink = cachedSelected,
+            selectedSubtitle = currentSelectedSubtitles,
+            links = cachedLinks.ifEmpty { listOf(cachedSelected) },
+            subtitles = viewModel.state.subtitles.toList(),
+            episodes = episodes,
+            fallbackId = viewModel.generator?.getId(viewModel.episodeIndex),
+        )
+        PlayerSessionCache.save(ctx, snapshot, sync = sync)
+    }
+
+    private fun clearSessionCache() {
+        val sessionUuid = if (::viewModel.isInitialized) {
+            viewModel.sessionUuid ?: arguments?.getString("uuid")
+        } else {
+            arguments?.getString("uuid")
+        }
+        if (sessionUuid != null) {
+            generators.remove(sessionUuid)
+        }
+        context?.applicationContext?.let { ctx ->
+            PlayerSessionCache.clear(ctx, onlyUuid = sessionUuid)
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.onCloseRequested = null
+            com.lagradost.cloudstream3.services.PlayerKeepAliveService.stop(ctx)
+        }
+    }
+
+    override fun minimizeToMiniPlayer() {
+        val host = activity as? MainActivity ?: return
+        if (!isLayout(PHONE) || !::viewModel.isInitialized) return
+        val pipEnabled = PreferenceManager.getDefaultSharedPreferences(host)
+            .getBoolean(host.getString(R.string.pip_enabled_key), true)
+        if (!pipEnabled) return
+        val generator = viewModel.generator ?: return
+        val loading = !isPlayerActive.get()
+        val running = player as? CS3IPlayer ?: return
+        val buffering = currentPlayerStatus == CSPlayerLoading.IsBuffering
+        // A video paused on purpose is left behind.
+        if (!loading && (running.currentExoPlayer == null ||
+                    (!running.getIsPlaying() && !buffering))
+        ) return
+
+        val session = MiniPlayer.Session(
+            generator = generator,
+            index = viewModel.episodeIndex,
+            syncData = arguments?.getSafeSerializable<HashMap<String, String>>("syncData"),
+            id = viewModel.state.generatorState?.id,
+            meta = currentMeta,
+            nextMeta = nextMeta,
+            links = viewModel.state.links,
+            subtitles = viewModel.state.subtitles,
+            selectedLink = currentSelectedLink ?: viewModel.activeSelectedLink,
+            selectedSubtitle = currentSelectedSubtitles ?: viewModel.activeSelectedSubtitle,
+        )
+        val reopen: (MiniPlayer.Session) -> Unit = { saved ->
+            host.navigate(
+                R.id.global_to_navigation_player,
+                newInstance(saved.generator, saved.index, saved.syncData)
+            )
+        }
+        if (loading) {
+            MiniPlayer.showLoading(host, session, reopen)
+            return
+        }
+        // Hand the running player over, so closing this screen releases an empty one instead.
+        playerView?.player = null
+        player = CS3IPlayer()
+        isPlayerActive.set(false)
+        MiniPlayer.show(host, running, session, buffering, reopen)
+    }
+
+    override fun onUserExitPlayer() {
+        playerHostView?.exitFullscreen()
+        clearSessionCache()
+    }
+
+    override fun onPause() {
+        persistSession(sync = false)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        persistSession(sync = false)
+        super.onStop()
     }
 
     override fun onDestroy() {
+        cancelAutoStart()
+        if (isRemoving) {
+            clearSessionCache()
+        }
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
         super.onDestroy()
@@ -2393,11 +2668,14 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     @MainThread
     fun releasePlayer() {
+        cancelAutoStart()
         player.release()
         resetSkipButton()
         lastRecordedPosition = 0L
         currentSelectedSubtitles = null
         currentSelectedLink = null
+        pendingBackgroundRefresh = false
+        attemptedExpiredLinkRefresh = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true
@@ -2406,23 +2684,111 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     fun exitPlayer() {
+        clearSessionCache()
         playerHostView?.exitFullscreen()
         player.release()
         activity?.popCurrentPage()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putInt("index", viewModel.episodeIndex)
+        val currentUuid = if (::viewModel.isInitialized) {
+            viewModel.sessionUuid ?: arguments?.getString("uuid")
+        } else {
+            arguments?.getString("uuid")
+        }
+        if (currentUuid != null) {
+            outState.putString("uuid", currentUuid)
+        }
+        if (::viewModel.isInitialized) {
+            outState.putInt("index", viewModel.episodeIndex)
+            val pos = player.getPosition()?.takeIf { it > 0L }
+                ?: lastRecordedPosition.takeIf { it > 0L }
+                ?: viewModel.savedPositionMs
+            if (pos > 0L) {
+                outState.putLong("saved_position", pos)
+            }
+            outState.putBoolean("was_playing", player.getIsPlaying())
+        }
+        persistSession(sync = true)
         super.onSaveInstanceState(outState)
     }
 
     override fun onBindingCreated(binding: FragmentPlayerBinding, savedInstanceState: Bundle?) {
+        val handedOff = MiniPlayer.takePendingExpand()
+        if (handedOff != null) {
+            player = handedOff.player
+        } else {
+            // Only one video at a time.
+            MiniPlayer.close()
+        }
         viewModel = ViewModelProvider(this)[PlayerGeneratorViewModel::class.java]
         sync = ViewModelProvider(this)[SyncViewModel::class.java]
 
         val uuid = savedInstanceState?.getString("uuid") ?: arguments?.getString("uuid")
-        val index = savedInstanceState?.getInt("index") ?: arguments?.getInt("index")
-        val generator = generators[uuid]
+        val argIndex = if (savedInstanceState?.containsKey("index") == true) {
+            savedInstanceState.getInt("index")
+        } else {
+            arguments?.getInt("index")
+        }
+        val savedPos = savedInstanceState?.getLong("saved_position", 0L) ?: 0L
+        val savedWasPlaying = savedInstanceState?.getBoolean("was_playing", false) ?: false
+
+        var generator = uuid?.let { generators[it] } ?: viewModel.generator
+        var index = argIndex
+        var restoredSnapshot: PlayerSessionCache.PlayerSessionSnapshot? = null
+        var restoredLinks: Set<VideoLink> = emptySet()
+        var restoredSubtitles: Set<SubtitleData> = emptySet()
+        var restoredSelectedLink: VideoLink? = null
+
+        if (generator == null && uuid != null) {
+            context?.let { ctx ->
+                val snapshot = PlayerSessionCache.load(ctx, expectedUuid = uuid)
+                if (snapshot != null) {
+                    restoredSnapshot = snapshot
+                    val sessionLinks = snapshot.links.map { it.toVideoLink() }
+                    val ep = snapshot.episodes.getOrNull(snapshot.episodeIndex)
+                    val diskLinks = ep?.let {
+                        VideoLinksDiskCache.load(ctx, it.apiName, it.id)?.links?.map { cached ->
+                            cached.toExtractorLink() to null
+                        }
+                    }.orEmpty()
+                    val combined = linkedMapOf<String, VideoLink>()
+                    (sessionLinks + diskLinks).forEach { candidate ->
+                        val key = candidate.first?.let { "${it.source}|${it.name}|${it.url}" }
+                            ?: candidate.second?.uri?.toString()
+                            ?: return@forEach
+                        combined.putIfAbsent(key, candidate)
+                    }
+                    val rawSelected = snapshot.selectedLink?.toVideoLink()
+                    if (rawSelected != null) {
+                        val selKey = rawSelected.first?.let { "${it.source}|${it.name}|${it.url}" }
+                            ?: rawSelected.second?.uri?.toString()
+                        if (selKey != null) {
+                            restoredSelectedLink = combined.getOrPut(selKey) { rawSelected }
+                        } else {
+                            restoredSelectedLink = rawSelected
+                        }
+                    }
+                    restoredLinks = combined.values.toSet()
+                    val diskSubs = ep?.let {
+                        VideoLinksDiskCache.load(ctx, it.apiName, it.id)?.subtitles
+                    }.orEmpty()
+                    restoredSubtitles = (snapshot.subtitles + diskSubs).toSet()
+                    val rebuilt = PlayerSessionCache.buildRestoredGenerator(
+                        snapshot = snapshot,
+                        links = restoredLinks,
+                        subtitles = restoredSubtitles,
+                    )
+                    generators[uuid] = rebuilt
+                    generator = rebuilt
+                    index = snapshot.episodeIndex
+                }
+            }
+        }
+
+        com.lagradost.cloudstream3.services.PlayerKeepAliveService.onCloseRequested = {
+            activity?.runOnUiThread { exitPlayer() }
+        }
 
         unwrapBundle(savedInstanceState)
         unwrapBundle(arguments)
@@ -2430,11 +2796,51 @@ class GeneratorPlayer : FullScreenPlayer() {
         super.onBindingCreated(binding, savedInstanceState)
 
         // Avoid showing no links found
-        if (generator == null || index == null) {
+        val activeGenerator = generator
+        val activeIndex = index
+        if (activeGenerator == null || activeIndex == null) {
             exitPlayer()
             return
         }
-        viewModel.attachGenerator(generator, index)
+        viewModel.sessionUuid = uuid
+
+        val snapshotToRestore = restoredSnapshot
+        if (handedOff != null) {
+            val mergedLinks = handedOff.links.ifEmpty {
+                listOfNotNull(handedOff.currentLink).toSet()
+            }
+            viewModel.restoreCachedState(
+                newGenerator = activeGenerator,
+                index = activeIndex,
+                cachedLinks = mergedLinks,
+                cachedSubtitles = handedOff.subtitles,
+            )
+            val livePos = handedOff.player.getPosition()?.takeIf { it > 0L } ?: 0L
+            viewModel.savedPositionMs = livePos
+            viewModel.savedWasPlaying = handedOff.player.getIsPlaying()
+            viewModel.activeSelectedLink = handedOff.currentLink
+            viewModel.activeSelectedSubtitle = handedOff.selectedSubtitle
+            currentSelectedLink = handedOff.currentLink
+            currentSelectedSubtitles = handedOff.selectedSubtitle
+            lastRecordedPosition = livePos
+        } else if (snapshotToRestore != null) {
+            viewModel.restoreCachedState(
+                newGenerator = activeGenerator,
+                index = activeIndex,
+                cachedLinks = restoredLinks,
+                cachedSubtitles = restoredSubtitles,
+            )
+            val resumePos = snapshotToRestore.positionMs.takeIf { it > 0L } ?: savedPos
+            viewModel.savedPositionMs = resumePos
+            viewModel.savedWasPlaying = false
+            viewModel.activeSelectedLink = restoredSelectedLink
+            viewModel.activeSelectedSubtitle = snapshotToRestore.selectedSubtitle
+            currentSelectedLink = restoredSelectedLink
+            currentSelectedSubtitles = snapshotToRestore.selectedSubtitle
+            lastRecordedPosition = resumePos
+        } else {
+            viewModel.attachGenerator(activeGenerator, activeIndex)
+        }
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -2473,15 +2879,65 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         preferredAutoSelectSubtitles = getAutoSelectLanguageTagIETF()
 
-        val selectedLink = currentSelectedLink
-        if (selectedLink == null) {
+        val selectedLink = currentSelectedLink ?: viewModel.activeSelectedLink
+        if (handedOff != null) {
+            // Live player handed straight back from MiniPlayer / PiP: attach with zero reload.
+            isPlayerActive.set(true)
+            binding.playerLoadingOverlay.isVisible = false
+            binding.overlayLoadingSkipButton.isVisible = false
+            playerView?.player = handedOff.player.currentExoPlayer
+            val liveStatus = when {
+                handedOff.player.getIsPlaying() -> CSPlayerLoading.IsPlaying
+                handedOff.buffering -> CSPlayerLoading.IsBuffering
+                else -> CSPlayerLoading.IsPaused
+            }
+            currentPlayerStatus = liveStatus
+            playerHostView?.updateIsPlaying(liveStatus, liveStatus)
+            val isTorrent = handedOff.currentLink?.first?.type == ExtractorLinkType.MAGNET ||
+                handedOff.currentLink?.first?.type == ExtractorLinkType.TORRENT
+            playerBinding?.downloadHeader?.isVisible = false
+            playerBinding?.downloadHeaderToggle?.isVisible = isTorrent
+            if (!isLayout(PHONE)) {
+                playerBinding?.downloadBothHeader?.isVisible = isTorrent
+            }
+            setTitle()
+            handedOff.player.getAspectRatio()?.let { ratio ->
+                setPlayerDimen(ratio.numerator to ratio.denominator)
+            }
+            showPlayerMetadata()
+            playerStatusChanged()
+        } else if (selectedLink == null) {
             viewModel.loadLinks()
         } else {
-            // Recreated view, so we need to recreate the
-            loadLink(selectedLink, true)
+            // Restored from ViewModel or PlayerSessionCache: resume right on the cached
+            // frame and link without re-fetching links or unexpectedly auto-playing audio.
+            val resumePos = (viewModel.savedPositionMs.takeIf { it > 0L } ?: savedPos)
+                .takeIf { it > 0L }
+            val autoPlay = if (snapshotToRestore != null) false else {
+                if (savedInstanceState != null) savedWasPlaying else null
+            }
+            loadLink(
+                link = selectedLink,
+                sameEpisode = true,
+                explicitStartPosition = resumePos,
+                explicitAutoPlay = autoPlay,
+            )
+            showPlayerMetadata()
         }
 
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.overlayLoadingSkipButton.attachBounceOnTouch(0.92f)
+            binding.playerLoadingGoBack.attachBounceOnTouch(0.88f)
+        }
         binding.overlayLoadingSkipButton.setOnClickListener {
+            com.lagradost.cloudstream4.haptics.AppHapticsState.let { state ->
+                if (state.enabled) {
+                    androidx.core.view.ViewCompat.performHapticFeedback(
+                        it,
+                        androidx.core.view.HapticFeedbackConstantsCompat.CONFIRM,
+                    )
+                }
+            }
             // Mark as "success" early
             viewModel.modifyState {
                 copy(loading = Resource.Success(Unit))
@@ -2489,6 +2945,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         binding.playerLoadingGoBack.setOnClickListener {
+            minimizeToMiniPlayer()
             exitPlayer()
         }
 
@@ -2515,7 +2972,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             // Downloaded subtitles cannot be selected immediately after loading since
             // player.getCurrentPreferredSubtitle() cannot fetch data from non-loaded subtitles
             // Resulting in unselecting the downloaded subtitle
-            if (subtitles.lastOrNull()?.origin != SubtitleOrigin.DOWNLOADED_FILE) {
+            if (currentSelectedSubtitles == null &&
+                subtitles.lastOrNull()?.origin != SubtitleOrigin.DOWNLOADED_FILE
+            ) {
                 autoSelectSubtitles()
             }
         }
@@ -2524,7 +2983,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             when (loading) {
                 is Resource.Loading -> {
-                    releasePlayer()
+                    if (!isPlayerActive.get()) {
+                        releasePlayer()
+                    }
                 }
 
                 is Resource.Success -> {
@@ -2545,10 +3006,29 @@ class GeneratorPlayer : FullScreenPlayer() {
         observe(viewModel.currentLinks) { (_, instance) ->
             if (instance != viewModel.state.instance) return@observe // Outdated observe
 
-            val sortedLinks = viewModel.state.sortLinks(currentQualityProfile)
+            val apiName = viewModel.currentApiName()
+            val sortedLinks = viewModel.state.sortLinks(apiName)
+            if (pendingBackgroundRefresh) {
+                val errored = viewModel.state.erroredLinks
+                val fresh = sortedLinks.firstOrNull {
+                    it.shouldUseLink && it.link !in errored
+                }
+                if (fresh != null) {
+                    pendingBackgroundRefresh = false
+                    val resumePos = pendingExpiredReloadPositionMs
+                    pendingExpiredReloadPositionMs = null
+                    loadLink(
+                        link = fresh.link,
+                        sameEpisode = true,
+                        explicitStartPosition = resumePos,
+                        explicitAutoPlay = true,
+                    )
+                    return@observe
+                }
+            }
             val usableLinks = sortedLinks.count { link -> link.shouldUseLink }
 
-            val turnVisible = usableLinks > 0 && viewModel.generator?.canSkipLoading == true
+            val turnVisible = !isPlayerActive.get() && usableLinks > 0 && viewModel.generator?.canSkipLoading == true
             val wasGone = binding.overlayLoadingSkipButton.isGone
 
             binding.overlayLoadingSkipButton.apply {
@@ -2563,17 +3043,95 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
             safe {
-                if (!isPlayerActive.get() && viewModel.state.links.any { link ->
-                        getLinkPriority(currentQualityProfile, link.first) >=
-                                QualityDataHelper.AUTO_SKIP_PRIORITY
+                val ctx = context
+                if (!isPlayerActive.get() && ctx != null) {
+                    val topSources = SourceSelectionStore.getTopSources(ctx, apiName, 3)
+                    if (topSources.isNotEmpty()) {
+                        var hasRank0 = false
+                        var hasRank0TopQuality = false
+                        var hasRank1 = false
+                        var hasRank1TopQuality = false
+                        var hasRank2 = false
+                        var hasRank2TopQuality = false
+                        for (link in viewModel.state.links) {
+                            val rank = SourceSelectionStore.getSourceRank(ctx, apiName, link.first)
+                            val isTopQ = SourceSelectionStore.isTopQuality(ctx, link.first?.quality)
+                            when (rank) {
+                                0 -> {
+                                    hasRank0 = true
+                                    if (isTopQ) {
+                                        hasRank0TopQuality = true
+                                        break
+                                    }
+                                }
+                                1 -> {
+                                    hasRank1 = true
+                                    if (isTopQ) hasRank1TopQuality = true
+                                }
+                                2 -> {
+                                    hasRank2 = true
+                                    if (isTopQ) hasRank2TopQuality = true
+                                }
+                            }
+                        }
+                        val rank0Done = viewModel.isTopRankSettled(0)
+                        val rank0Active = viewModel.isTopRankActive(0)
+                        val rank1Done = viewModel.isTopRankSettled(1)
+                        val rank1Active = viewModel.isTopRankActive(1)
+                        when {
+                            hasRank0TopQuality -> {
+                                cancelAutoStart()
+                                startPlayer()
+                            }
+                            hasRank0 -> scheduleAutoStart(tier = 1, delayMs = 300L)
+                            hasRank1 -> {
+                                when {
+                                    rank0Done && hasRank1TopQuality -> {
+                                        cancelAutoStart()
+                                        startPlayer()
+                                    }
+                                    rank0Done -> scheduleAutoStart(tier = 2, delayMs = 250L)
+                                    rank0Active -> scheduleAutoStart(tier = 3, delayMs = 650L)
+                                    else -> scheduleAutoStart(tier = 2, delayMs = 250L)
+                                }
+                            }
+                            hasRank2 -> {
+                                val higherDone = rank0Done && rank1Done
+                                val higherActive = rank0Active || rank1Active
+                                when {
+                                    higherDone && hasRank2TopQuality -> {
+                                        cancelAutoStart()
+                                        startPlayer()
+                                    }
+                                    higherDone -> scheduleAutoStart(tier = 4, delayMs = 250L)
+                                    higherActive -> scheduleAutoStart(tier = 5, delayMs = 750L)
+                                    else -> scheduleAutoStart(tier = 4, delayMs = 350L)
+                                }
+                            }
+                        }
                     }
-                ) {
-                    startPlayer()
                 }
             }
 
             if (turnVisible && wasGone) {
                 binding.overlayLoadingSkipButton.requestFocus()
+            }
+
+            if (isPlayerActive.get() && viewModel.state.links.isNotEmpty()) {
+                val ep = viewModel.state.generatorState?.meta as? ResultEpisode
+                context?.let { ctx ->
+                    if (ep != null) {
+                        VideoLinksDiskCache.save(
+                            context = ctx,
+                            apiName = ep.apiName,
+                            episodeId = ep.id,
+                            links = viewModel.state.links.mapNotNull { it.first },
+                            subtitles = viewModel.state.subtitles,
+                            lastPlayed = currentSelectedLink?.first,
+                        )
+                    }
+                    persistSession(sync = false)
+                }
             }
         }
     }

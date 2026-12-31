@@ -290,8 +290,8 @@ class GithubViewModel(
             contentType = remoteContentType
         )
 
-        // If on stable, only check that the display name matches
-        if (!prerelease && release.displayName == versionName) {
+        // On stable, compare release tag against installed versionName (e.g. 1.0 -> 1.1).
+        if (!prerelease && !isRemoteVersionNewer(release.tagName, versionName)) {
             updateState {
                 copy(dialog = baseDialog.copy(state = GithubUpdateDialogState.NoUpdateFound))
             }
@@ -317,5 +317,25 @@ class GithubViewModel(
                 )
             )
         }
+    }
+
+    private fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boolean {
+        val remote = remoteTag.trim().removePrefix("v").removePrefix("V")
+        val local = localVersion.trim().removePrefix("v").removePrefix("V")
+        if (remote.isBlank()) return false
+        if (local.equals("test", ignoreCase = true)) return true
+
+        val remoteParts = remote.split('.').mapNotNull { it.toIntOrNull() }
+        val localParts = local.split('.').mapNotNull { it.toIntOrNull() }
+        if (remoteParts.isNotEmpty() && localParts.isNotEmpty()) {
+            val maxLen = maxOf(remoteParts.size, localParts.size)
+            for (i in 0 until maxLen) {
+                val r = remoteParts.getOrElse(i) { 0 }
+                val l = localParts.getOrElse(i) { 0 }
+                if (r != l) return r > l
+            }
+            return false
+        }
+        return remote != local
     }
 }

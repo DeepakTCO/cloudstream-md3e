@@ -337,6 +337,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import io.ktor.http.Url
 import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerialName
@@ -939,21 +940,56 @@ suspend fun loadExtractor(
 
     val currentUrl = unshortenLinkSafe(url)
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
+    val targetCtx = currentCoroutineContext()[SourceTargetContext]
 
-    // Iterate in reverse order so the new registered ExtractorApi takes priority
-    for (index in extractorApis.lastIndex downTo 0) {
-        val extractor = extractorApis[index]
-        if (compareUrl.startsWith(extractor.mainUrl.replace(schemaStripRegex, ""))) {
+    suspend fun runMatchedExtractor(extractor: ExtractorApi): Boolean {
+        if (targetCtx == null) {
             try {
                 extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
             } catch (e: Exception) {
                 logError(e)
-                // Rethrow if we have timed out
                 if (e is CancellationException) {
                     throw e
                 }
             }
             return true
+        }
+
+        val hook = targetCtx.hook
+        val priorityIdx = hook.matchTopPriority(extractor.name, currentUrl, extractor.mainUrl)
+        if (priorityIdx !in 0..2) {
+            hook.awaitPriorityGate()
+            currentCoroutineContext().ensureActive()
+        } else {
+            hook.onExtractorStart(currentUrl, extractor.name, priorityIdx)
+        }
+
+        var emittedCount = 0
+        val wrappedCallback: (ExtractorLink) -> Unit = { link ->
+            emittedCount++
+            hook.onExtractorLink(currentUrl, extractor.name, link)
+            callback(link)
+        }
+        try {
+            extractor.getUrl(currentUrl, referer, subtitleCallback, wrappedCallback)
+        } catch (e: Exception) {
+            logError(e)
+            if (e is CancellationException) {
+                throw e
+            }
+        } finally {
+            if (priorityIdx in 0..2) {
+                hook.onExtractorFinish(currentUrl, extractor.name, priorityIdx, emittedCount)
+            }
+        }
+        return true
+    }
+
+    // Iterate in reverse order so the new registered ExtractorApi takes priority
+    for (index in extractorApis.lastIndex downTo 0) {
+        val extractor = extractorApis[index]
+        if (compareUrl.startsWith(extractor.mainUrl.replace(schemaStripRegex, ""))) {
+            return runMatchedExtractor(extractor)
         }
     }
 
@@ -965,16 +1001,7 @@ suspend fun loadExtractor(
                 currentUrl
             ) > 80
         ) {
-            try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
-            } catch (e: Exception) {
-                logError(e)
-                // Rethrow if we have timed out
-                if (e is CancellationException) {
-                    throw e
-                }
-            }
-            return true
+            return runMatchedExtractor(extractor)
         }
     }
 

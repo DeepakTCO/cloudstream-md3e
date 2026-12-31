@@ -105,7 +105,14 @@
                 android:id="@+id/settings_extensions"
                 style="@style/SettingsItem"
                 android:nextFocusUp="@id/settings_credits"
+                android:nextFocusDown="@id/settings_sources_selection"
                 android:text="@string/extensions" />
+
+            <TextView
+                android:id="@+id/settings_sources_selection"
+                style="@style/SettingsItem"
+                android:nextFocusUp="@id/settings_extensions"
+                android:text="@string/category_sources_selection" />
 
             <LinearLayout
                 android:id="@+id/app_version_info"

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings.testing
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -165,8 +165,8 @@ object TestScreen : Screen {
                             }
                         }) {
                         if (loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
+                            com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
+                                modifier = Modifier.size(28.dp),
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                         } else {
@@ -312,8 +312,7 @@ object TestScreen : Screen {
         dismiss: () -> Unit,
     ) {
         val (dismissFocus, confirmFocus) = remember { FocusRequester.createRefs() }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = dismiss,
             title = {
                 Text(text = result.name)
@@ -439,8 +438,8 @@ object TestScreen : Screen {
                 colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
             ) {
                 if (result.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(MaterialTheme.padding.small),
+                    com.lagradost.cloudstream4.compose.ExpressiveInlineLoadingIndicator(
+                        modifier = Modifier.size(28.dp),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 } else {

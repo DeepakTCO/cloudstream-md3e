@@ -53,7 +53,7 @@
     <string name="download_parallel_key">download_parallel_key</string>
     <string name="download_concurrent_key">download_concurrent_key</string>
     <string name="download_path_key_visual">download_path_key_visual</string>
-    <string name="app_name_download_path">Cloudstream</string>
+    <string name="app_name_download_path">MaterialStream</string>
     <string name="app_layout_key">app_layout_key</string>
     <string name="primary_color_key">primary_color_key</string>
     <string name="restore_key">restore_key</string>
@@ -61,6 +61,8 @@
     <string name="automatic_backup_key">automatic_backup_key</string>
     <string name="prefer_media_type_key">prefer_media_type_key_2</string>
     <string name="app_theme_key">app_theme_key</string>
+    <string name="dynamic_colors_key">dynamic_colors_key</string>
+    <string name="amoled_dark_key">amoled_dark_key</string>
     <string name="episode_sync_enabled_key">episode_sync_enabled_key</string>
     <string name="log_enabled_key">log_enabled_key</string>
     <string name="show_logcat_key">show_logcat_key</string>
@@ -148,14 +150,14 @@
 
         \n\nThe app is purely for educational and personal use.
 
-        \n\nCloudStream does not host any content on the app, and has no control over what media is put up or taken down.
-        CloudStream functions like any other search engine, such as Google. CloudStream does not host, upload or
+        \n\nMaterialStream does not host any content on the app, and has no control over what media is put up or taken down.
+        MaterialStream functions like any other search engine, such as Google. MaterialStream does not host, upload or
         manage any videos, films or content. It simply crawls, aggregates and displays links in a convenient,
         user-friendly interface.
 
         \n\nIt merely scrapes 3rd-party websites that are publicly accessible via any regular web browser. It is the
         responsibility of user to avoid any actions that might violate the laws governing his/her locality. Use
-        CloudStream at your own risk.
+        MaterialStream at your own risk.
     </string>
 
     <plurals name="episodes">

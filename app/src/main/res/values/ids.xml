@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="edge_to_edge_base_padding" type="id" />
+    <item name="edge_to_edge_base_bottom_margin" type="id" />
+    <item name="edge_to_edge_nav_obstruction" type="id" />
+    <item name="edge_to_edge_base_bottom_translation" type="id" />
+    <item name="edge_to_edge_dock_padded" type="id" />
+    <item name="bounce_touch_attached" type="id" />
+</resources>

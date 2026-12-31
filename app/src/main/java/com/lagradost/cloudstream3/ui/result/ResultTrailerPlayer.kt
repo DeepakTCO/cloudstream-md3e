@@ -90,7 +90,7 @@ class ResultTrailerPlayer : ResultFragmentPhone() {
                 }
                 root.setPadding(0, 0, 0, 0)
             } else {
-                fixSystemBarsPadding(root)
+                fixSystemBarsPadding(root, padTop = true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     ViewCompat.requestApplyInsets(root)
                 }

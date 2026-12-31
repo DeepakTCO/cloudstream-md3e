@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -560,7 +561,7 @@ object AppContextUtils {
         }
 
         runOnUiThread {
-            AlertDialog.Builder(this).apply {
+            SheetDialogBuilder(this).apply {
                 setTitle(repositoryData.name)
                 setMessage(R.string.download_all_plugins_from_repo)
                 setPositiveButton(R.string.open_downloaded_repo) { _, _ ->

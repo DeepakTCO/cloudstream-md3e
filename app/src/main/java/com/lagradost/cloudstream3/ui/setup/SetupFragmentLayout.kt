@@ -12,13 +12,22 @@ import com.lagradost.cloudstream3.databinding.FragmentSetupLayoutBinding
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.roundAsGroup
 
 class SetupFragmentLayout : BaseFragment<FragmentSetupLayoutBinding>(
     BaseFragment.BindingCreator.Inflate(FragmentSetupLayoutBinding::inflate)
 ) {
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
     }
 
     override fun onBindingCreated(binding: FragmentSetupLayoutBinding) {
@@ -39,6 +48,7 @@ class SetupFragmentLayout : BaseFragment<FragmentSetupLayoutBinding>(
             arrayAdapter.addAll(prefNames.toList())
             binding.apply {
                 listview1.adapter = arrayAdapter
+                listview1.roundAsGroup()
                 listview1.choiceMode = AbsListView.CHOICE_MODE_SINGLE
                 listview1.setItemChecked(
                     prefValues.indexOf(currentLayout), true

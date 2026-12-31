@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lagradost.cloudstream4.compose.WhiteIconButton
@@ -121,9 +122,12 @@ fun AppBar(
             title = titleContent,
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    elevation = if (isActionMode) 3.dp else 0.dp,
-                ),
+                containerColor = backgroundColor ?: if (isActionMode) {
+                    MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp)
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
+                scrolledContainerColor = backgroundColor ?: MaterialTheme.colorScheme.background,
             ),
             scrollBehavior = scrollBehavior,
         )
@@ -140,6 +144,8 @@ fun AppBarTitle(
         title?.let {
             Text(
                 text = it,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

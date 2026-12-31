@@ -1,19 +1,26 @@
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
-        xmlns:app="http://schemas.android.com/apk/res-auto"
-        android:id="@+id/toast_layout_root"
-        android:orientation="horizontal"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="5dp"
-        app:cardCornerRadius="10dp"
-        app:cardBackgroundColor="?attr/primaryBlackBackground"
-        android:background="?attr/primaryBlackBackground">
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/toast_layout_root"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    app:cardBackgroundColor="?attr/primaryGrayBackground"
+    app:cardCornerRadius="26dp"
+    app:cardElevation="8dp"
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="1dp">
 
     <TextView
-            android:padding="20dp"
-            android:id="@+id/text"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:textColor="?attr/textColor" />
+        android:id="@+id/text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/nunito"
+        android:gravity="center"
+        android:maxWidth="320dp"
+        android:paddingHorizontal="22dp"
+        android:paddingVertical="12dp"
+        android:textColor="?attr/textColor"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
-</androidx.cardview.widget.CardView>
+</com.google.android.material.card.MaterialCardView>

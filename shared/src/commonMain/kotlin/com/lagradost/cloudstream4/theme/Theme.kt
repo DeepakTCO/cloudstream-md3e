@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream4.theme
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.InfiniteTransition
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,31 +47,41 @@ enum class CloudStreamThemeMode {
 }
 
 @Composable
-fun modeToTheme(mode : CloudStreamThemeMode, primaryColor: CloudStreamPrimaryColor) : CloudStreamColorScheme {
-    val dynamicTheme = DeviceTheme.resolveDynamicTheme()
-    val dynamicPrimary = DeviceTheme.resolveDynamicPrimaryColor()
-    val dynamicSecondary = DeviceTheme.resolveDynamicSecondaryColor()
+fun modeToTheme(
+    mode: CloudStreamThemeMode,
+    dynamicColors: Boolean,
+    amoledDark: Boolean,
+): CloudStreamColorScheme {
     val systemDark = isSystemInDarkTheme()
-    val color = remember(mode, primaryColor, systemDark, dynamicTheme, dynamicPrimary, dynamicSecondary) {
-        val base = when (mode) {
-            CloudStreamThemeMode.Dark -> darkScheme()
-            CloudStreamThemeMode.Amoled -> amoledScheme()
-            CloudStreamThemeMode.AmoledLight -> amoledLightScheme()
-            CloudStreamThemeMode.Light -> lightScheme()
-            CloudStreamThemeMode.Dracula -> draculaScheme()
-            CloudStreamThemeMode.Lavender -> lavenderScheme()
-            CloudStreamThemeMode.SilentBlue -> silentBlueScheme()
-            CloudStreamThemeMode.FollowSystem -> if (systemDark) darkScheme() else lightScheme()
-            CloudStreamThemeMode.Dynamic -> dynamicTheme
-        }
-        when {
-            mode == CloudStreamThemeMode.Dynamic -> base
-            primaryColor == CloudStreamPrimaryColor.DYNAMIC -> base.copy(primary = dynamicPrimary)
-            primaryColor == CloudStreamPrimaryColor.DYNAMIC_TWO -> base.copy(primary = dynamicSecondary)
-            else -> base.copy(primary = primaryColor.color)
+    val useDark = when (mode) {
+        CloudStreamThemeMode.Light, CloudStreamThemeMode.Lavender -> false
+        CloudStreamThemeMode.Dark,
+        CloudStreamThemeMode.Amoled,
+        CloudStreamThemeMode.AmoledLight,
+        CloudStreamThemeMode.Dracula,
+        CloudStreamThemeMode.SilentBlue -> true
+        CloudStreamThemeMode.FollowSystem,
+        CloudStreamThemeMode.Dynamic -> systemDark
+    }
+    val dynamicScheme = if (dynamicColors) DeviceTheme.resolveDynamicTheme(useDark) else null
+    val base = when {
+        dynamicScheme != null -> dynamicScheme
+        useDark -> darkScheme()
+        else -> lightScheme()
+    }
+    return remember(mode, dynamicColors, amoledDark, systemDark, base) {
+        val isAmoled = useDark && (amoledDark || mode == CloudStreamThemeMode.Amoled || mode == CloudStreamThemeMode.AmoledLight)
+        if (isAmoled) {
+            base.copy(
+                background = Color.Black,
+                surfaceVariant = Color(0xFF1C1C20),
+                surface = Color(0xFF121215),
+                surfaceContainer = Color(0xFF1E1E22),
+            )
+        } else {
+            base
         }
     }
-    return color
 }
 
 private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
@@ -83,19 +94,38 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
         onBackground = onBackground,
         onSurface = onBackground,
         onSurfaceVariant = onSurfaceVariant,
-        onPrimary = Color.White,
+        onPrimary = onPrimary,
     )
 } else {
+    // Every container role must be set, otherwise Material's baseline purple-grey leaks through
+    // and cards become the same colour as the page.
+    fun tone(amount: Float) = lerp(background, onBackground, amount)
+    val isPureBlack = background == Color.Black
+    val low = if (isPureBlack) Color(0xFF18181C) else tone(0.08f)
+    val mid = if (isPureBlack) Color(0xFF1E1E22) else lerp(background, surfaceVariant, 0.58f)
+    val high = if (isPureBlack) Color(0xFF25252A) else surfaceVariant
+    val highest = if (isPureBlack) Color(0xFF2E2E34) else tone(0.18f)
+    val accentContainer = lerp(background, primary, 0.28f)
     darkColorScheme(
         primary = primary,
         background = background,
         surface = surface,
         surfaceVariant = surfaceVariant,
-        surfaceContainer = surfaceContainer,
+        surfaceContainer = mid,
         onBackground = onBackground,
         onSurface = onBackground,
         onSurfaceVariant = onSurfaceVariant,
-        onPrimary = Color.White,
+        onPrimary = onPrimary,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = low,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
+        primaryContainer = accentContainer,
+        onPrimaryContainer = onBackground,
+        secondaryContainer = accentContainer,
+        onSecondaryContainer = onBackground,
+        outline = tone(0.45f),
+        outlineVariant = tone(0.22f),
     )
 }
 
@@ -117,10 +147,11 @@ fun CloudStreamPreviewTheme(content: @Composable () -> Unit) {
 @Composable
 fun CloudStreamTheme(
     mode: CloudStreamThemeMode = CloudStreamThemeMode.FollowSystem,
-    primaryColor: CloudStreamPrimaryColor = CloudStreamPrimaryColor.NORMAL,
+    dynamicColors: Boolean = false,
+    amoledDark: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val csColors = modeToTheme(mode, primaryColor)
+    val csColors = modeToTheme(mode, dynamicColors, amoledDark)
     val globalTransition = rememberInfiniteTransition(label = "GlobalSharedTransition")
     // We do not provide csColors as a global, because people should use MaterialTheme directly instead
     CompositionLocalProvider(LocalSharedInfiniteTransition provides globalTransition) {

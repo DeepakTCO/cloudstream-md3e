@@ -71,6 +71,9 @@ class ActorAdaptor(
         when (val binding = holder.view) {
             is CastItemBinding -> {
                 val itemView = binding.root
+                com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                    itemView.attachBounceOnTouch(0.93f)
+                }
                 val isInverted = inverted.getOrDefault(item, false)
 
                 val (mainImg, vaImage) = if (!isInverted || item.voiceActor?.image.isNullOrBlank()) {

@@ -94,7 +94,7 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
     private var bottomSheetDialog: BottomSheetDialog? = null
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        fixSystemBarsPadding(view, padTop = true, padBottom = true)
 
         // Fix grid
         HomeFragment.currentSpan = view.context.getSpanCount()
@@ -148,6 +148,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
         if (isSingleProvider && firstProvider != null) {
             binding.quickSearchAutofitResults.apply {
                 setRecycledViewPool(SearchAdapter.sharedPool)
+                setHasFixedSize(true)
+                setItemViewCacheSize(12)
                 adapter = SearchAdapter(
                     this,
                 ) { callback ->
@@ -185,6 +187,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             }
         } else {
             binding.quickSearchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            binding.quickSearchMasterRecycler.setHasFixedSize(true)
+            binding.quickSearchMasterRecycler.setItemViewCacheSize(8)
             binding.quickSearchMasterRecycler.adapter =
                 ParentItemAdapter(
                     id = "quickSearchMasterRecycler".hashCode(),
@@ -288,15 +292,6 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                 is Resource.Loading -> {
                     searchExitIcon?.alpha = 0f
                     binding.quickSearchLoadingBar.alpha = 1f
-                }
-            }
-        }
-
-        if (isLayout(PHONE or EMULATOR)) {
-            binding.quickSearchBack.apply {
-                isVisible = true
-                setOnClickListener {
-                    activity?.popCurrentPage()
                 }
             }
         }

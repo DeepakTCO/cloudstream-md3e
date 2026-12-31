@@ -413,6 +413,22 @@
         app:exitAnim="@anim/exit_anim"
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim" />
+    <action
+        android:id="@+id/action_navigation_global_to_navigation_settings_sources"
+        app:destination="@id/navigation_settings_sources"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim" />
+
+    <fragment
+        android:id="@+id/navigation_settings_sources"
+        android:name="com.lagradost.cloudstream3.ui.settings.sources.SourcesSelectionFragment2"
+        android:label="@string/category_sources_selection"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim" />
 
     <fragment
         android:id="@+id/navigation_subtitles"
@@ -435,6 +451,15 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/chromecast_subtitle_settings" />
+
+    <fragment
+        android:id="@+id/navigation_source_search"
+        android:name="com.lagradost.cloudstream3.ui.search.SourceSearchFragment"
+        android:label="@string/search"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim" />
 
     <fragment
         android:id="@+id/navigation_quick_search"

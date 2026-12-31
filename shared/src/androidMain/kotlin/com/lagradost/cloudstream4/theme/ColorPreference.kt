@@ -8,21 +8,11 @@ import androidx.preference.PreferenceManager
 
 fun perfToMode(perf: String?) =
     when (perf) {
-        "System" -> CloudStreamThemeMode.FollowSystem
-        "Black" -> CloudStreamThemeMode.Dark
-        "Light" -> CloudStreamThemeMode.Light
-        "Amoled" -> CloudStreamThemeMode.Amoled
-        "AmoledLight" -> CloudStreamThemeMode.AmoledLight
-        "Dracula" -> CloudStreamThemeMode.Dracula
-        "Lavender" -> CloudStreamThemeMode.Lavender
-        "SilentBlue" -> CloudStreamThemeMode.SilentBlue
-        "Monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            CloudStreamThemeMode.Dynamic
-        } else {
+        "Light", "Lavender" -> CloudStreamThemeMode.Light
+        "Dark", "Black", "Amoled", "AmoledLight", "Dracula", "SilentBlue" ->
             CloudStreamThemeMode.Dark
-        }
-
-        else -> CloudStreamThemeMode.Dark
+        "System", "Monet" -> CloudStreamThemeMode.FollowSystem
+        else -> CloudStreamThemeMode.FollowSystem
     }
 
 fun perfToColor(perf : String?) = when (perf) {

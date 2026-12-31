@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.account
 
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -325,8 +325,7 @@ object AccountScreen {
         }
 
         val isTv = isLayout(TV)
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             confirmButton = {
                 if (exists) {
                     WhiteButton(text = stringResource(R.string.delete)) {
@@ -418,31 +417,24 @@ object AccountScreen {
                                 painter = painterResource(R.drawable.add_photo_alternate_24px),
                                 contentDescription = null
                             )
-                            DropdownMenu(expanded = selectProfileImage, onDismissRequest = {
-                                selectProfileImage = false
-                            }, shape = RoundedShape()) {
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_url)) },
-                                    onClick = {
+                            com.lagradost.cloudstream4.compose.ExpressiveDropdownMenu(
+                                expanded = selectProfileImage,
+                                onDismissRequest = { selectProfileImage = false },
+                                items = listOf(
+                                    stringResource(R.string.edit_profile_image_url) to {
                                         pendingDialog = WaitForDialogType.NewProfileUrl
                                         selectProfileImage = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_picker)) },
-                                    onClick = {
+                                    },
+                                    stringResource(R.string.edit_profile_image_picker) to {
                                         selectFileSelector.launchSafe(arrayOf("image/*"))
                                         selectProfileImage = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(text = stringResource(R.string.edit_profile_image_default)) },
-                                    onClick = {
+                                    },
+                                    stringResource(R.string.edit_profile_image_default) to {
                                         pendingDialog = WaitForDialogType.NewProfilePicture
                                         selectProfileImage = false
-                                    }
-                                )
-                            }
+                                    },
+                                ),
+                            )
                         },
                         onPreferenceClick = {
                             selectProfileImage = true
@@ -563,8 +555,7 @@ object AccountScreen {
 
     @Composable
     fun EnterPinDialog(expected: String, onDismissRequest: (() -> Unit), onCorrect: (() -> Unit)) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {},
             dismissButton = {
@@ -604,8 +595,7 @@ object AccountScreen {
     @Composable
     fun SetPinDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
         var inputText by remember { mutableStateOf("") }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 if (inputText.length == 4) {
@@ -650,8 +640,7 @@ object AccountScreen {
     @Composable
     fun SetUrlDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
         var inputText by remember { mutableStateOf("") }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
+        SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {
                 WhiteButton(
@@ -684,9 +673,8 @@ object AccountScreen {
         onDismissRequest: (() -> Unit),
         onSet: ((Int) -> Unit)
     ) {
-        AlertDialog(
+        SheetAlertDialog(
             properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = onDismissRequest,
             confirmButton = { },
             dismissButton = {

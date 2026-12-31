@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
         android:orientation="vertical"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -19,10 +20,12 @@
             android:textStyle="bold"
             android:layout_margin="10dp" />
 
-    <ProgressBar
-            android:layout_margin="20dp"
-
-            android:layout_gravity="center"
-            android:layout_width="60dp"
-            android:layout_height="60dp" />
+    <com.google.android.material.loadingindicator.LoadingIndicator
+        style="@style/Widget.Material3.LoadingIndicator"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:layout_margin="20dp"
+        app:indicatorColor="?attr/colorPrimary"
+        app:indicatorSize="48dp" />
 </LinearLayout>

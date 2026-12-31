@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.getFolderSize
 import com.lagradost.cloudstream3.ui.subtitles.ChromecastSubtitlesFragment
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
@@ -56,12 +55,17 @@ object SettingsPlayerScreen : SearchableSettings {
                 }
         }
 
+        val retentionDays by settings.player.videoCacheRetentionDays.collectAsState()
         var cacheSize by remember { mutableLongStateOf(0L) }
+        var persistentCacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
         val cacheDir = LocalContext.current.cacheDir
-        LaunchedEffect(cacheCleared) {
+        LaunchedEffect(cacheCleared, retentionDays) {
             withContext(Dispatchers.IO) {
+                com.lagradost.cloudstream3.ui.player.CS3IPlayer.pruneExpiredCache(context)
                 cacheSize = getFolderSize(cacheDir)
+                persistentCacheSize = com.lagradost.cloudstream3.ui.player.CS3IPlayer
+                    .getPersistentVideoCacheSize(context)
             }
         }
 
@@ -102,24 +106,6 @@ object SettingsPlayerScreen : SearchableSettings {
                         preference = settings.player.defaultPlayer,
                         entries = players,
                     ),
-
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.source_priority),
-                        subtitle = stringResource(R.string.source_priority_help),
-                        icon = painterResource(R.drawable.ic_baseline_people_24),
-                        onClick = {
-                            ioSafe {
-                                val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                                val activity = activity ?: return@ioSafe
-                                activity.runOnUiThread {
-                                    QualityProfileDialog(
-                                        activity,
-                                        R.style.DialogFullscreenPlayer,
-                                        defaultSources,
-                                    ).show()
-                                }
-                            }
-                        }),
 
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.pipEnabled,
@@ -403,6 +389,46 @@ object SettingsPlayerScreen : SearchableSettings {
                             ioSafe {
                                 cacheDir.deleteRecursively()
                                 cacheCleared += 1
+                            }
+                        }),
+
+                    Preference.PreferenceItem.ListPreference(
+                        preference = settings.player.videoCacheRetentionDays,
+                        title = stringResource(R.string.video_cache_retention_settings),
+                        subtitle = stringResource(
+                            R.string.video_cache_retention_desc,
+                            when (retentionDays.coerceIn(1, 7)) {
+                                1 -> stringResource(R.string.video_cache_retention_1_day)
+                                3 -> stringResource(R.string.video_cache_retention_3_days)
+                                5 -> stringResource(R.string.video_cache_retention_5_days)
+                                else -> stringResource(R.string.video_cache_retention_7_days)
+                            },
+                        ),
+                        icon = painterResource(R.drawable.history_toggle_off_24px),
+                        entries = persistentMapOf(
+                            1 to stringResource(R.string.video_cache_retention_1_day),
+                            3 to stringResource(R.string.video_cache_retention_3_days),
+                            5 to stringResource(R.string.video_cache_retention_5_days),
+                            7 to stringResource(R.string.video_cache_retention_7_days),
+                        ),
+                    ),
+
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.hard_drive_24px),
+                        title = stringResource(R.string.video_persistent_cache_clear_settings),
+                        subtitle = stringResource(
+                            R.string.video_persistent_cache_clear_desc,
+                            formatShortFileSize(LocalContext.current, persistentCacheSize),
+                        ),
+                        onClick = {
+                            ioSafe {
+                                com.lagradost.cloudstream3.ui.player.CS3IPlayer
+                                    .clearPersistentVideoCache(context)
+                                cacheCleared += 1
+                                com.lagradost.cloudstream3.CommonActivity.showToast(
+                                    R.string.video_persistent_cache_cleared,
+                                    android.widget.Toast.LENGTH_SHORT,
+                                )
                             }
                         })
                 )

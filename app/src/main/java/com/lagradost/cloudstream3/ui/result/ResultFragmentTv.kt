@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.result
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.animation.Animator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -790,7 +791,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             observe(viewModel.episodeSynopsis) { description ->
                 context?.let { ctx ->
                     val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
+                        SheetDialogBuilder(ctx, R.style.AlertDialogCustom)
                     builder.setMessage(description.html())
                         .setTitle(R.string.synopsis)
                         .setOnDismissListener {
@@ -890,7 +891,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                                 } else {
                                     context?.let { ctx ->
                                         val builder: AlertDialog.Builder =
-                                            AlertDialog.Builder(ctx, R.style.AlertDialogCustom)
+                                            SheetDialogBuilder(ctx, R.style.AlertDialogCustom)
                                         builder.setMessage(d.plotText.asString(ctx).html())
                                             .setTitle(d.plotHeaderText.asString(ctx))
                                             .show()

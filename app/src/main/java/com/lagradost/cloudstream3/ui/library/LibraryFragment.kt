@@ -52,6 +52,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -124,7 +125,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padBottom = isLandscape(),
+            padTop = !isLayout(PHONE),
+            padBottom = true,
             padLeft = !isLayout(PHONE)
         )
     }
@@ -134,8 +136,103 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
+        // Let Library content scroll edge-to-edge behind the status bar; pad the scrolling header
+        // child itself so the AppBarLayout collapses completely when scrolled down.
+        if (isLayout(PHONE)) {
+            val statusBarHeight = binding.root.context.let { ctx ->
+                val resId = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (resId > 0) ctx.resources.getDimensionPixelSize(resId) else 0
+            }
+            binding.searchBarContent?.let { header ->
+                header.setPadding(
+                    header.paddingLeft,
+                    statusBarHeight + (8 * resources.displayMetrics.density).toInt(),
+                    header.paddingRight,
+                    header.paddingBottom
+                )
+            }
+        }
+        // Keep scrolled tabs inside the tray's rounded ends.
+        binding.libraryTabLayout.clipToOutline = true
+        binding.providerSelector.clipToOutline = true
+        com.lagradost.cloudstream3.utils.BounceAnimations.run {
+            binding.providerSelector.attachBounceOnTouch(0.88f)
+            binding.librarySort.attachBounceOnTouch(0.88f)
+            binding.libraryDownloads.attachBounceOnTouch(0.92f)
+            binding.libraryRandom.attachBounceOnTouch(0.92f)
+        }
         binding.sortFab.setOnClickListener(sortChangeClickListener)
+        binding.libraryDownloads.setOnClickListener {
+            activity?.navigate(R.id.navigation_downloads)
+        }
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+
+        // On phone, Sort lives in the symmetrical top header bar next to the search pill.
+        if (isLayout(PHONE)) {
+            binding.libraryDownloads.extend()
+        } else {
+            var equalFabWidth = 0
+            fun syncExtendedFabWidths() {
+                val downloads = binding.libraryDownloads
+                val sort = binding.sortFab
+                if (!downloads.isExtended || !sort.isExtended) return
+                if (downloads.width <= 0 || sort.width <= 0) return
+                val target = maxOf(downloads.width, sort.width, equalFabWidth)
+                equalFabWidth = target
+                listOf(downloads, sort).forEach { fab ->
+                    if (fab.layoutParams.width != target) {
+                        fab.layoutParams = fab.layoutParams.apply { width = target }
+                    }
+                }
+            }
+            val initialMeasureListener = object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(
+                    v: View,
+                    left: Int,
+                    top: Int,
+                    right: Int,
+                    bottom: Int,
+                    oldLeft: Int,
+                    oldTop: Int,
+                    oldRight: Int,
+                    oldBottom: Int
+                ) {
+                    if (binding.libraryDownloads.width > 0 && binding.sortFab.width > 0) {
+                        binding.libraryDownloads.removeOnLayoutChangeListener(this)
+                        binding.sortFab.removeOnLayoutChangeListener(this)
+                        syncExtendedFabWidths()
+                    }
+                }
+            }
+            binding.libraryDownloads.addOnLayoutChangeListener(initialMeasureListener)
+            binding.sortFab.addOnLayoutChangeListener(initialMeasureListener)
+            val extendCallback = object :
+                com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton.OnChangedCallback() {
+                override fun onExtended(
+                    extendedFab: com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                ) {
+                    if (equalFabWidth > 0 && extendedFab.layoutParams.width != equalFabWidth) {
+                        extendedFab.layoutParams =
+                            extendedFab.layoutParams.apply { width = equalFabWidth }
+                    }
+                }
+            }
+            binding.libraryDownloads.addOnExtendAnimationListener(object :
+                android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    extendCallback.onExtended(binding.libraryDownloads)
+                }
+            })
+            binding.sortFab.addOnExtendAnimationListener(object :
+                android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    extendCallback.onExtended(binding.sortFab)
+                }
+            })
+            binding.libraryDownloads.extend()
+            binding.sortFab.extend()
+            binding.libraryDownloads.post { syncExtendedFabWidths() }
+        }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
             ?.apply {
@@ -282,10 +379,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding.viewpager.adapter = ViewpagerAdapter(
             { isScrollingDown: Boolean ->
                 if (isScrollingDown) {
-                    binding.sortFab.shrink()
+                    if (!isLayout(PHONE)) binding.sortFab.shrink()
+                    binding.libraryDownloads.shrink()
                     binding.libraryRandom.shrink()
                 } else {
-                    binding.sortFab.extend()
+                    if (!isLayout(PHONE)) binding.sortFab.extend()
+                    binding.libraryDownloads.extend()
                     binding.libraryRandom.extend()
                 }
             }) callback@{ searchClickCallback ->
@@ -327,20 +426,16 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         val startLoading = Runnable {
             binding.apply {
-                gridview.numColumns = root.context.getSpanCount()
-                gridview.adapter =
-                    context?.let { LoadingPosterAdapter(it, 6 * 3) }
                 libraryLoadingOverlay.isVisible = true
-                libraryLoadingShimmer.startShimmer()
+                libraryLoadingShimmer.isVisible = true
                 emptyListTextview.isVisible = false
             }
         }
 
         val stopLoading = Runnable {
             binding.apply {
-                gridview.adapter = null
                 libraryLoadingOverlay.isVisible = false
-                libraryLoadingShimmer.stopShimmer()
+                libraryLoadingShimmer.isVisible = false
             }
         }
 
@@ -438,6 +533,14 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             tab.view.nextFocusDownId = R.id.search_result_root
 
                             tab.view.setOnClickListener {
+                                com.lagradost.cloudstream4.haptics.AppHapticsState.let { state ->
+                                    if (state.enabled) {
+                                        androidx.core.view.ViewCompat.performHapticFeedback(
+                                            it,
+                                            androidx.core.view.HapticFeedbackConstantsCompat.SEGMENT_TICK,
+                                        )
+                                    }
+                                }
                                 val currentItem = binding.viewpager.currentItem
                                 val distance = abs(position - currentItem)
                                 hideViewpager(distance)

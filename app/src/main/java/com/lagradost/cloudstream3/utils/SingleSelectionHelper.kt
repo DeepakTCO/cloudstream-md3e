@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
 import android.app.Activity
 import android.app.Dialog
 import android.text.Spanned
@@ -60,7 +62,7 @@ object SingleSelectionHelper {
         // This was temporarily removed until better UI is made
         /*if (isLayout(TV or EMULATOR)) {
             val binding = OptionsPopupTvBinding.inflate(layoutInflater)
-            val dialog = AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            val dialog = SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
                 .create()
 
@@ -135,6 +137,7 @@ object SingleSelectionHelper {
         arrayAdapter.addAll(items)
 
         listView.adapter = arrayAdapter
+        listView.roundAsGroup()
         if (isMultiSelect) {
             listView.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
         } else {
@@ -235,8 +238,27 @@ object SingleSelectionHelper {
         val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
             LayoutInflater.from(this)
         )
+        if (isLayout(PHONE or EMULATOR)) {
+            val dialog = BottomSheetDialog(this)
+            dialog.setContentView(binding.root)
+            dialog.show()
+            dialog.expandTall(0.85f)
+            showDialog(
+                binding,
+                dialog,
+                items,
+                selectedIndex,
+                name,
+                showApply = true,
+                isMultiSelect = true,
+                callback,
+                dismissCallback
+            )
+            return
+        }
+
         val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
 
         val dialog = builder.create()
@@ -267,8 +289,27 @@ object SingleSelectionHelper {
         val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
             LayoutInflater.from(this)
         )
+        if (isLayout(PHONE or EMULATOR)) {
+            val dialog = BottomSheetDialog(this)
+            dialog.setContentView(binding.root)
+            dialog.show()
+            dialog.expandTall(0.85f)
+            showDialog(
+                binding,
+                dialog,
+                items,
+                listOf(selectedIndex),
+                name,
+                showApply,
+                false,
+                { if (it.isNotEmpty()) callback.invoke(it.first()) },
+                dismissCallback
+            )
+            return
+        }
+
         val builder =
-            AlertDialog.Builder(this, R.style.AlertDialogCustom)
+            SheetDialogBuilder(this, R.style.AlertDialogCustom)
                 .setView(binding.root)
 
         val dialog = builder.create()
@@ -308,6 +349,7 @@ object SingleSelectionHelper {
         builder.setContentView(binding.root)
 
         builder.show()
+        builder.applySheetNavigationBarInsets()
         showDialog(
             binding,
             builder,
@@ -337,6 +379,7 @@ object SingleSelectionHelper {
         //builder.setContentView(R.layout.bottom_selection_dialog_direct)
         builder.setContentView(binding.root)
         builder.show()
+        builder.applySheetNavigationBarInsets()
         showDialog(
             binding,
             builder,
@@ -368,6 +411,7 @@ object SingleSelectionHelper {
         builder.setContentView(binding.root)
 
         builder.show()
+        builder.applySheetNavigationBarInsets()
         showInputDialog(
             binding,
             builder,
@@ -397,5 +441,6 @@ object SingleSelectionHelper {
         }
 
         dialog.show()
+        dialog.applySheetNavigationBarInsets()
     }
 }

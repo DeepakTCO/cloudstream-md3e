@@ -42,6 +42,7 @@ class CustomDecoder(
     private val assSupport: LibassSubtitleSupport? = null
 ) : SubtitleParser {
     companion object {
+        private val CONTROL_CHARS_REGEX = Regex("""[\p{Cntrl}\p{Cf}]""")
         fun updateForcedEncoding(context: Context) {
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
             val value = settingsManager.getString(
@@ -237,9 +238,8 @@ class CustomDecoder(
         // First we remove all invisible characters at the start, this is an issue in some subtitle files
         // Cntrl is control characters: https://en.wikipedia.org/wiki/Unicode_control_characters
         // Cf is formatting characters: https://www.compart.com/en/unicode/category/Cf
-        val controlCharsRegex = Regex("""[\p{Cntrl}\p{Cf}]""")
         val trimmedText =
-            data.trimStart { it.isWhitespace() || controlCharsRegex.matches(it.toString()) }
+            data.trimStart { it.isWhitespace() || CONTROL_CHARS_REGEX.matches(it.toString()) }
 
         //https://github.com/LagradOst/CloudStream-2/blob/ddd774ee66810137ff7bd65dae70bcf3ba2d2489/CloudStreamForms/CloudStreamForms/Script/MainChrome.cs#L388
         val subtitleParser = when {

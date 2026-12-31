@@ -5,12 +5,20 @@
     <PreferenceCategory android:title="@string/pref_category_looks">
         <Preference
             android:icon="@drawable/ic_baseline_color_lens_24"
-            android:key="@string/primary_color_key"
-            android:title="@string/primary_color_settings" />
-        <Preference
-            android:icon="@drawable/ic_baseline_color_lens_24"
             android:key="@string/app_theme_key"
             android:title="@string/app_theme_settings" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:icon="@drawable/ic_baseline_color_lens_24"
+            android:key="@string/dynamic_colors_key"
+            android:summary="@string/dynamic_colors_settings_des"
+            android:title="@string/dynamic_colors_settings" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:icon="@drawable/ic_baseline_brightness_2_24"
+            android:key="@string/amoled_dark_key"
+            android:summary="@string/amoled_dark_settings_des"
+            android:title="@string/amoled_dark_settings" />
         <Preference
             android:icon="@drawable/ic_baseline_tv_24"
             android:key="@string/app_layout_key"

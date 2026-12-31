@@ -24,7 +24,8 @@
     <LinearLayout
         android:id="@+id/blank_repo_screen"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:layout_margin="20dp"
         android:gravity="center"
         android:orientation="vertical"
@@ -43,18 +44,16 @@
             android:gravity="center"
             android:text="@string/blank_repo_message"
             android:textSize="16sp" />
-
-<!--        <com.google.android.material.button.MaterialButton-->
-<!--            android:id="@+id/list_repositories"-->
-<!--            style="@style/WhiteButton"-->
-<!--            android:layout_width="wrap_content"-->
-<!--            android:text="@string/view_public_repositories_button" />-->
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/repo_recycler_view"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="12dp"
+        android:clipToPadding="false"
         android:nextFocusLeft="@id/prev_btt"
         android:nextFocusRight="@id/next_btt"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
@@ -64,18 +63,12 @@
     <LinearLayout
         android:id="@+id/apply_btt_holder"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:layout_gravity="bottom"
-        android:layout_marginTop="-60dp"
-        android:gravity="bottom|end"
-        android:orientation="horizontal">
-
-<!--        <com.google.android.material.button.MaterialButton-->
-<!--            android:id="@+id/view_public_repositories_button"-->
-<!--            style="@style/WhiteButton"-->
-<!--            android:layout_width="wrap_content"-->
-<!--            android:layout_gravity="center_vertical|end"-->
-<!--            android:text="@string/add_repository" />-->
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical|end"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="16dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/next_btt"

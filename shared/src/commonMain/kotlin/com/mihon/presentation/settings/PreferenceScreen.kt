@@ -1,5 +1,8 @@
 package com.mihon.presentation.settings
 
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -43,7 +46,12 @@ fun PreferenceScreen(
     LazyColumn(
         modifier = modifier,
         state = state,
-        contentPadding = contentPadding,
+        contentPadding = PaddingValues(
+            start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+            top = contentPadding.calculateTopPadding(),
+            end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+            bottom = contentPadding.calculateBottomPadding() + LocalBottomObstruction.current,
+        ),
     ) {
         items.fastForEachIndexed { i, preference ->
             when (preference) {

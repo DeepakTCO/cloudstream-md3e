@@ -16,12 +16,15 @@
             android:id="@+id/settings_toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/primaryGrayBackground"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="8dp"
+            android:background="@drawable/floating_toolbar_bg"
             android:paddingTop="@dimen/navbar_height"
             app:layout_scrollFlags="scroll|enterAlways"
             app:navigationIconTint="?attr/iconColor"
             app:titleTextColor="?attr/textColor"
-            tools:title="@string/category_provider_test">
+            tools:title="@string/category_provider_test"
+            app:titleTextAppearance="@style/SettingsTitle">
 
         </com.google.android.material.appbar.MaterialToolbar>
 

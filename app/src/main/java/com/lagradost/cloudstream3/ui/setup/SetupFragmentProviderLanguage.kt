@@ -16,13 +16,22 @@ import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getNameNextToFlagEmoji
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.roundAsGroup
 
 class SetupFragmentProviderLanguage : BaseFragment<FragmentSetupProviderLanguagesBinding>(
     BaseFragment.BindingCreator.Inflate(FragmentSetupProviderLanguagesBinding::inflate)
 ) {
 
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(view)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
     }
 
     override fun onBindingCreated(binding: FragmentSetupProviderLanguagesBinding) {
@@ -49,6 +58,7 @@ class SetupFragmentProviderLanguage : BaseFragment<FragmentSetupProviderLanguage
             arrayAdapter.addAll(languagesTagName.map { it.second })
             binding.apply {
                 listview1.adapter = arrayAdapter
+                listview1.roundAsGroup()
                 listview1.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
                 currentIndexList.forEach {
                     listview1.setItemChecked(it, true)

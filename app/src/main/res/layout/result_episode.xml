@@ -3,17 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/episode_holder"
-
     android:layout_width="match_parent"
-    android:layout_height="50dp"
-    android:layout_marginBottom="5dp"
-
-    android:nextFocusRight="@id/download_button"
-    app:cardBackgroundColor="@color/transparent"
-    app:cardCornerRadius="@dimen/rounded_image_radius"
-    app:cardElevation="0dp"
+    android:layout_height="52dp"
+    android:layout_marginBottom="4dp"
     android:foreground="@drawable/outline_drawable"
-    >
+    android:nextFocusRight="@id/download_button"
+    app:cardBackgroundColor="?attr/popupItemColor"
+    app:cardCornerRadius="20dp"
+    app:cardElevation="0dp">
     <!--
         android:nextFocusLeft="@id/result_episode_download"
         -->

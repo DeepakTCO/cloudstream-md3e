@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.ui.home
 
+import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
+import com.lagradost.cloudstream3.utils.expandTall
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -87,6 +90,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
+import com.lagradost.cloudstream3.utils.expandDynamic
 
 private const val TAG = "HomeFragment"
 
@@ -181,7 +185,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             if (deleteCallback != null) {
                 binding.homeExpandedDelete.setOnClickListener {
                     try {
-                        val builder: AlertDialog.Builder = AlertDialog.Builder(context)
+                        val builder: AlertDialog.Builder = SheetDialogBuilder(context)
                         val dialogClickListener =
                             DialogInterface.OnClickListener { _, which ->
                                 when (which) {
@@ -272,9 +276,19 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 configEvent -= spanListener
             }
 
-            //(recycle.adapter as SearchAdapter).notifyDataSetChanged()
-
             bottomSheetDialogBuilder.show()
+            bottomSheetDialogBuilder.applySheetNavigationBarInsets(
+                scrollView = binding.homeExpandedRecycler
+            )
+            val metrics = context.resources.displayMetrics
+            bottomSheetDialogBuilder.behavior.apply {
+                isDraggable = true
+                skipCollapsed = false
+                maxWidth = metrics.widthPixels
+                peekHeight = (metrics.heightPixels * 0.65f).toInt()
+                state = BottomSheetBehavior.STATE_COLLAPSED
+            }
+            binding.homeExpandedRecycler.isNestedScrollingEnabled = true
             return bottomSheetDialogBuilder
         }
 
@@ -386,7 +400,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
-            //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
+            //val builder: AlertDialog.Builder = SheetDialogBuilder(this)
             //builder.setView(R.layout.home_select_mainpage)
             val builder =
                 BottomSheetDialog(this)
@@ -400,6 +414,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             builder.setContentView(binding.root)
             builder.show()
+            builder.expandDynamic()
             builder.let { dialog ->
                 val isMultiLang = getApiProviderLangSettings().let { set ->
                     set.size > 1 || set.contains(AllLanguagesName)
@@ -439,6 +454,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             .inflate(R.layout.sort_bottom_single_provider_choice, parent, false)
                         val titleText = view.findViewById<TextView>(R.id.text1)
                         val pinIcon = view.findViewById<ImageView>(R.id.pinicon)
+                        val checkIcon = view.findViewById<ImageView>(R.id.check_icon)
                         val settingsIcon = view.findViewById<ImageView>(R.id.action_settings)
 
                         val name = getItem(position)
@@ -446,7 +462,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val providerApi = currentValidApis[position]
                         val isPinned =
                             pinnedphashset.contains(providerApi.name)
+                        val isSelected = providerApi.name == currentApiName
+
                         pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
+                        checkIcon?.visibility = if (isSelected) View.VISIBLE else View.GONE
 
                         val pluginInstance = providerApi.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
                         val isDownloadedPluginWithSettings = pluginInstance?.openSettings != null && !isLayout(TV)
@@ -461,6 +480,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                     logError(e)
                                 }
                             }
+                        } else {
+                            settingsIcon.setOnClickListener(null)
                         }
 
                         return view
@@ -547,6 +568,47 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     preSelectedTypes.clear()
                     preSelectedTypes.addAll(list)
                     updateList()
+                }
+                if (isLayout(PHONE)) {
+                    val group = binding.tvtypesChipsScroll.tvtypesChips.root
+                    val theme = group.context.theme
+                    val tv = android.util.TypedValue()
+                    theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+                    val checkedColor = tv.data
+                    theme.resolveAttribute(com.google.android.material.R.attr.colorOnPrimary, tv, true)
+                    val checkedTextColor = tv.data
+                    val uncheckedTextColor =
+                        com.lagradost.cloudstream3.utils.UIHelper.run { group.context.colorFromAttribute(R.attr.textColor) }
+                    val uncheckedBgColor =
+                        com.lagradost.cloudstream3.utils.UIHelper.run { group.context.colorFromAttribute(R.attr.primaryGrayBackground) }
+                    val chipBg = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(checkedColor, uncheckedBgColor)
+                    )
+                    val chipText = android.content.res.ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(checkedTextColor, uncheckedTextColor)
+                    )
+                    val dp = group.resources.displayMetrics.density
+                    binding.tvtypesChipsScroll.root.isHorizontalFadingEdgeEnabled = false
+                    group.chipSpacingHorizontal = (6 * dp).toInt()
+                    for (i in 0 until group.childCount) {
+                        val chip = group.getChildAt(i) as? Chip ?: continue
+                        chip.chipStrokeWidth = 0f
+                        chip.chipCornerRadius = 100f * dp
+                        chip.chipBackgroundColor = chipBg
+                        chip.setTextColor(chipText)
+                        chip.chipIconTint = chipText
+                        chip.rippleColor = android.content.res.ColorStateList.valueOf(
+                            androidx.core.graphics.ColorUtils.setAlphaComponent(checkedColor, 64)
+                        )
+                        chip.isClickable = true
+                        chip.isCheckedIconVisible = false
+                        chip.chipMinHeight = 36f * dp
+                        chip.chipStartPadding = 14f * dp
+                        chip.chipEndPadding = 14f * dp
+                        chip.setEnsureMinTouchTargetSize(false)
+                    }
                 }
                 updateList()
             }
@@ -663,7 +725,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         fixSystemBarsPadding(
             view,
             padTop = false,
-            padBottom = isLandscape(),
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
 
@@ -696,6 +758,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel, accountViewModel
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
+            homeMasterRecycler.setItemViewCacheSize(8)
             homeMasterRecycler.adapter = homeMasterAdapter
 
             homeApiFab.isVisible = isLayout(PHONE)
@@ -852,7 +915,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isVisible = true
-                        homeLoadingShimmer.stopShimmer()
+                        homeLoadingShimmer.isVisible = false
 
                         //home_loaded?.isVisible = true
                         if (toggleRandomButton) {
@@ -876,7 +939,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
                     //Open browser directly, without a menu.
                     is Resource.Failure -> {
-                        homeLoadingShimmer.stopShimmer()
+                        homeLoadingShimmer.isVisible = false
                         homeReloadConnectionerror.setOnClickListener(apiChangeClickListener)
                         homeReloadConnectionOpenInBrowser.setOnClickListener {
                             val currentApi = currentApiName?.let { getApiFromNameNull(it) }
@@ -919,7 +982,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        homeLoadingShimmer.startShimmer()
+                        homeLoadingShimmer.isVisible = true
                         homeLoading.isVisible = true
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true

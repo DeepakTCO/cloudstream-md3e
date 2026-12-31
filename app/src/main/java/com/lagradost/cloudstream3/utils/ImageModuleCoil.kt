@@ -44,8 +44,9 @@ object ImageLoader {
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(context, 0.1)//10 % of heap for mem-cache
-                    .strongReferencesEnabled(false)
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25) // Keep decoded posters hot during rapid scrolling
+                    .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {

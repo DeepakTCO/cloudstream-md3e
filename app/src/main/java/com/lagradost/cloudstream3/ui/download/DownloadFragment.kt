@@ -79,7 +79,8 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
-            padBottom = isLandscape(),
+            padTop = true,
+            padBottom = true,
             padLeft = isLayout(TV or EMULATOR)
         )
     }
@@ -129,10 +130,6 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             )
 
             val hasBytes = it > 0
-            if (hasBytes) {
-                binding.downloadLoadingBytes.stopShimmer()
-            } else binding.downloadLoadingBytes.startShimmer()
-
             binding.downloadBytesBar.isVisible = hasBytes
             binding.downloadLoadingBytes.isGone = hasBytes
         }
@@ -149,11 +146,13 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             val size = cards.currentDownloads.size + cards.queue.size
             val context = binding.root.context
             val baseText = context.getString(R.string.download_queue)
-            binding.downloadQueueText.text = if (size > 0) {
+            val label = if (size > 0) {
                 "$baseText (${cards.currentDownloads.size}/$size)"
             } else {
                 baseText
             }
+            binding.downloadQueueButton.contentDescription = label
+            binding.downloadQueueButton.tooltipText = label
         }
 
         observe(downloadViewModel.selectedBytes) {
@@ -232,6 +231,11 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         }
 
         binding.apply {
+            com.lagradost.cloudstream3.utils.BounceAnimations.run {
+                openLocalVideoButton.attachBounceOnTouch(0.90f)
+                downloadStreamButton.attachBounceOnTouch(0.90f)
+                downloadQueueButton.attachBounceOnTouch(0.88f)
+            }
             openLocalVideoButton.apply {
                 isGone = isLayout(TV)
                 setOnClickListener { openLocalVideo() }

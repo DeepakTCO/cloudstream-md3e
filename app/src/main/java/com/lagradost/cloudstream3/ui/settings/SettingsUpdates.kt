@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.settings
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -142,7 +143,7 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
         }
 
         getPref(R.string.show_logcat_key)?.setOnPreferenceClickListener { pref ->
-            val builder = AlertDialog.Builder(pref.context, R.style.AlertDialogCustom)
+            val builder = SheetDialogBuilder(pref.context, R.style.AlertDialogCustom)
 
             val binding = LogcatBinding.inflate(layoutInflater, null, false)
             builder.setView(binding.root)
@@ -252,15 +253,22 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
         }
 
         getPref(R.string.auto_download_plugins_key)?.setOnPreferenceClickListener {
-            val prefNames = resources.getStringArray(R.array.auto_download_plugin)
-            val prefValues =
-                enumValues<AutoDownloadMode>().sortedBy { x -> x.value }.map { x -> x.value }
+            val prefNames = listOf(
+                getString(R.string.none),
+                getString(R.string.all),
+                getString(R.string.subtitles_filter_lang),
+            )
+            val prefValues = listOf(
+                AutoDownloadMode.Disable.value,
+                AutoDownloadMode.All.value,
+                AutoDownloadMode.FilterByLang.value,
+            )
 
             val current = settingsManager.getInt(getString(R.string.auto_download_plugins_key), 0)
 
             activity?.showBottomDialog(
-                prefNames.toList(),
-                prefValues.indexOf(current),
+                prefNames,
+                prefValues.indexOf(current).coerceAtLeast(0),
                 getString(R.string.automatic_plugin_download_mode_title),
                 true,
                 {}

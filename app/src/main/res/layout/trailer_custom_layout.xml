@@ -276,7 +276,7 @@
                     android:nextFocusRight="@id/player_restart"
                     android:nextFocusUp="@id/player_go_back"
                     android:nextFocusDown="@id/player_pause_play"
-                    android:src="@drawable/ic_baseline_arrow_back_24"
+                    android:src="@drawable/np_ic_arrow_left"
                     android:tag="@string/tv_no_focus_tag"
                     app:tint="@android:color/white" />
 
@@ -383,18 +383,17 @@
             tools:visibility="visible" />
 
         <!--use for thinner app:trackThickness="3dp" com.google.android.material.progressindicator.CircularProgressIndicator-->
-        <ProgressBar
+        <com.google.android.material.loadingindicator.LoadingIndicator
             android:id="@+id/player_buffering"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            style="@style/Widget.Material3.LoadingIndicator"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:layout_gravity="center"
-
             android:clickable="false"
             android:focusable="false"
             android:focusableInTouchMode="false"
-
-            android:indeterminate="true"
             android:visibility="gone"
+            app:indicatorSize="44dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintLeft_toLeftOf="parent"
             app:layout_constraintRight_toRightOf="parent"
@@ -479,7 +478,7 @@
                     android:nextFocusUp="@id/player_go_back"
                     android:nextFocusDown="@id/player_lock"
 
-                    android:src="@drawable/netflix_pause"
+                    android:src="@drawable/np_ic_pause"
                     app:tint="@color/white"
                     tools:ignore="ContentDescription" />
             </FrameLayout>
@@ -851,7 +850,7 @@
                         android:nextFocusLeft="@id/player_skip_episode"
                         android:nextFocusRight="@id/player_resize_btt"
                         android:text="@string/video_lock"
-                        app:icon="@drawable/video_locked"
+                        app:icon="@drawable/np_ic_lock"
 
                         app:iconSize="30dp" />
 
@@ -868,7 +867,7 @@
 
                             android:nextFocusRight="@id/player_speed_btt"
                             android:text="@string/video_aspect_ratio_resize"
-                            app:icon="@drawable/ic_baseline_aspect_ratio_24" />
+                            app:icon="@drawable/np_ic_aspect_ratio" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/player_speed_btt"
@@ -876,7 +875,7 @@
                             android:nextFocusLeft="@id/player_resize_btt"
 
                             android:nextFocusRight="@id/player_subtitle_offset_btt"
-                            app:icon="@drawable/ic_baseline_speed_24"
+                            app:icon="@drawable/np_ic_speed"
                             tools:text="Speed" />
 
                         <com.google.android.material.button.MaterialButton
@@ -887,7 +886,7 @@
                             android:text="@string/subtitle_offset"
 
                             android:visibility="gone"
-                            app:icon="@drawable/ic_outline_subtitles_24"
+                            app:icon="@drawable/np_ic_subtitle_track"
                             tools:visibility="visible" />
 
                         <com.google.android.material.button.MaterialButton
@@ -961,7 +960,7 @@
                 android:layout_height="wrap_content"
                 android:layout_centerHorizontal="true"
                 android:layout_marginBottom="220dp"
-                android:src="@drawable/ic_baseline_volume_up_24"
+                android:src="@drawable/np_ic_volume"
                 app:tint="@android:color/white"
                 tools:ignore="ContentDescription">
 
@@ -1021,7 +1020,7 @@
                 android:layout_height="wrap_content"
                 android:layout_centerHorizontal="true"
                 android:layout_marginBottom="220dp"
-                android:src="@drawable/ic_baseline_brightness_7_24"
+                android:src="@drawable/np_ic_brightness"
                 app:tint="@android:color/white"
                 tools:ignore="ContentDescription">
 

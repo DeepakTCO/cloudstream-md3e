@@ -4,26 +4,73 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-apk-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build prerelease debug APK
+    name: ${{ github.ref_name == 'master' && 'Build MaterialStream Release' || 'Build MaterialStream debug' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Restore stable signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: material-stream-signing-keystore-v1-${{ github.ref_name == 'master' && 'master' || 'debug' }}
+
+      - name: Compute build metadata
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref_name }}" = "master" ]; then
+            LATEST=$(gh release list -R "${{ github.repository }}" --limit 100 --json tagName \
+              --jq '[.[].tagName | gsub("^v"; "") | select(test("^[0-9]+\\.[0-9]+$"))] | sort_by(split(".") | map(tonumber)) | last // ""' 2>/dev/null || echo "")
+            if [ -z "$LATEST" ]; then
+              VERSION="1.0"
+              MAJOR=1
+              MINOR=0
+            else
+              MAJOR=$(echo "$LATEST" | cut -d. -f1)
+              MINOR=$(echo "$LATEST" | cut -d. -f2)
+              MINOR=$((MINOR + 1))
+              VERSION="${MAJOR}.${MINOR}"
+            fi
+            VERSION_CODE=$((MAJOR * 1000 + MINOR + 100))
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "version_name=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+            echo "apk_name=MaterialStream.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=MaterialStream" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleStableRelease" >> "$GITHUB_OUTPUT"
+            echo "apk_glob=app/build/outputs/apk/stable/release/*.apk" >> "$GITHUB_OUTPUT"
+            echo "Master release build: MaterialStream v${VERSION} (versionCode=${VERSION_CODE})"
+          else
+            VERSION_CODE=$(date -u +%s | awk '{print int($1 / 60)}')
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+            echo "version_name=test" >> "$GITHUB_OUTPUT"
+            echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+            echo "apk_name=MaterialStream debug.apk" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=MaterialStream debug" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=assembleStableDebug" >> "$GITHUB_OUTPUT"
+            echo "apk_glob=app/build/outputs/apk/stable/debug/*.apk" >> "$GITHUB_OUTPUT"
+            echo "Debug build: MaterialStream debug (versionName=test, versionCode=${VERSION_CODE})"
+          fi
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
@@ -32,12 +79,33 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Build and run checks
-        run: ./gradlew assemblePrereleaseDebug lint check
+        run: ./gradlew "${{ steps.meta.outputs.gradle_task }}" -PappVersionName="${{ steps.meta.outputs.version_name }}" -PappVersionCode="${{ steps.meta.outputs.version_code }}" lint check
+
+      - name: Package APK with branch name
+        run: |
+          mkdir -p dist
+          SRC_APK=$(ls ${{ steps.meta.outputs.apk_glob }} | head -n 1)
+          cp "$SRC_APK" "dist/${{ steps.meta.outputs.apk_name }}"
+          ls -lh dist/
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: cloudstream-prerelease-debug-${{ github.sha }}
-          path: app/build/outputs/apk/prerelease/debug/*.apk
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: dist/${{ steps.meta.outputs.apk_name }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Create GitHub Release (master only)
+        if: steps.meta.outputs.is_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.meta.outputs.version_name }}"
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          gh release create "$VERSION" "dist/${{ steps.meta.outputs.apk_name }}" \
+            -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "MaterialStream $VERSION" \
+            --notes "MaterialStream $VERSION release build (${SHORT_SHA})." \
+            --latest

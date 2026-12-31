@@ -24,14 +24,25 @@
     android:orientation="vertical"
     android:minWidth="300dp">
 
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="8dp"
+        android:paddingBottom="0dp" />
+
     <!-- Current value display — updated programmatically -->
     <TextView
         android:id="@+id/compressor_current_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="20dp"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:fontFamily="@font/nunito"
         android:gravity="center_horizontal"
+        android:textColor="?attr/textColor"
         android:textSize="20sp"
+        android:textStyle="bold"
         tools:text="Compressor: Off" />
 
     <!-- On / Off row — styled like speed preset buttons -->
@@ -47,10 +58,12 @@
             style="@style/BlackButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="4dp"
             android:layout_weight="1"
             android:nextFocusRight="@id/compressor_disable_btt"
             android:nextFocusDown="@id/compressor_threshold_bar"
-            android:text="@string/compressor_on">
+            android:text="@string/compressor_on"
+            app:cornerRadius="100dp">
             <requestFocus />
         </com.google.android.material.button.MaterialButton>
 
@@ -59,10 +72,12 @@
             style="@style/BlackButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="4dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/compressor_enable_btt"
             android:nextFocusDown="@id/compressor_threshold_bar"
-            android:text="@string/compressor_off" />
+            android:text="@string/compressor_off"
+            app:cornerRadius="100dp" />
 
     </LinearLayout>
 
@@ -88,7 +103,9 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:gravity="center_vertical">
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/threshold_minus"
@@ -98,7 +115,10 @@
             android:nextFocusRight="@id/compressor_threshold_bar"
             android:nextFocusUp="@id/compressor_enable_btt"
             android:nextFocusDown="@id/ratio_minus"
-            android:src="@drawable/media3_icon_minus"
+            android:src="@drawable/np_ic_remove"
+            app:backgroundTint="?attr/primaryGrayBackground"
+            app:elevation="0dp"
+            app:fabSize="mini"
             app:tint="?attr/textColor" />
 
         <com.google.android.material.slider.Slider
@@ -106,20 +126,25 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:layout_marginHorizontal="8dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/threshold_minus"
             android:nextFocusRight="@id/threshold_plus"
             android:nextFocusUp="@id/compressor_enable_btt"
             android:nextFocusDown="@id/compressor_ratio_bar"
-            android:valueFrom="-30"
-            android:valueTo="0"
             android:stepSize="1"
             android:value="-24"
+            android:valueFrom="-30"
+            android:valueTo="0"
             app:labelStyle="@style/BlackLabel"
-            app:thumbColor="?attr/white"
+            app:thumbColor="?attr/colorPrimary"
+            app:thumbHeight="40dp"
+            app:thumbTrackGapSize="6dp"
+            app:thumbWidth="4dp"
             app:tickVisible="false"
-            app:trackColorActive="?attr/white"
-            app:trackColorInactive="?attr/primaryGrayBackground" />
+            app:trackColorActive="?attr/colorPrimary"
+            app:trackColorInactive="?attr/popupItemColor"
+            app:trackHeight="16dp" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/threshold_plus"
@@ -129,7 +154,10 @@
             android:nextFocusLeft="@id/compressor_threshold_bar"
             android:nextFocusUp="@id/compressor_disable_btt"
             android:nextFocusDown="@id/ratio_plus"
-            android:src="@drawable/media3_icon_plus"
+            android:src="@drawable/np_ic_add"
+            app:backgroundTint="?attr/primaryGrayBackground"
+            app:elevation="0dp"
+            app:fabSize="mini"
             app:tint="?attr/textColor" />
 
     </LinearLayout>
@@ -156,7 +184,9 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:gravity="center_vertical">
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/ratio_minus"
@@ -166,7 +196,10 @@
             android:nextFocusRight="@id/compressor_ratio_bar"
             android:nextFocusUp="@id/threshold_minus"
             android:nextFocusDown="@id/compressor_preset_light"
-            android:src="@drawable/media3_icon_minus"
+            android:src="@drawable/np_ic_remove"
+            app:backgroundTint="?attr/primaryGrayBackground"
+            app:elevation="0dp"
+            app:fabSize="mini"
             app:tint="?attr/textColor" />
 
         <com.google.android.material.slider.Slider
@@ -174,20 +207,25 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:layout_marginHorizontal="8dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/ratio_minus"
             android:nextFocusRight="@id/ratio_plus"
             android:nextFocusUp="@id/compressor_threshold_bar"
             android:nextFocusDown="@id/compressor_preset_light"
-            android:valueFrom="0"
-            android:valueTo="24"
             android:stepSize="1"
             android:value="12"
+            android:valueFrom="0"
+            android:valueTo="24"
             app:labelStyle="@style/BlackLabel"
-            app:thumbColor="?attr/white"
+            app:thumbColor="?attr/colorPrimary"
+            app:thumbHeight="40dp"
+            app:thumbTrackGapSize="6dp"
+            app:thumbWidth="4dp"
             app:tickVisible="false"
-            app:trackColorActive="?attr/white"
-            app:trackColorInactive="?attr/primaryGrayBackground" />
+            app:trackColorActive="?attr/colorPrimary"
+            app:trackColorInactive="?attr/popupItemColor"
+            app:trackHeight="16dp" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/ratio_plus"
@@ -197,7 +235,10 @@
             android:nextFocusLeft="@id/compressor_ratio_bar"
             android:nextFocusUp="@id/threshold_plus"
             android:nextFocusDown="@id/compressor_preset_heavy"
-            android:src="@drawable/media3_icon_plus"
+            android:src="@drawable/np_ic_add"
+            app:backgroundTint="?attr/primaryGrayBackground"
+            app:elevation="0dp"
+            app:fabSize="mini"
             app:tint="?attr/textColor" />
 
     </LinearLayout>
@@ -206,79 +247,95 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="14dp">
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="8dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/compressor_preset_light"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/compressor_preset_light"
             android:nextFocusRight="@id/compressor_preset_dialog"
             android:nextFocusUp="@id/ratio_minus"
-            android:text="@string/compressor_preset_light" />
+            android:text="@string/compressor_preset_light"
+            app:cornerRadius="100dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/compressor_preset_dialog"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/compressor_preset_light"
             android:nextFocusRight="@id/compressor_preset_heavy"
             android:nextFocusUp="@id/compressor_ratio_bar"
-            android:text="@string/compressor_preset_dialog" />
+            android:text="@string/compressor_preset_dialog"
+            app:cornerRadius="100dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/compressor_preset_heavy"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
             android:nextFocusLeft="@id/compressor_preset_dialog"
             android:nextFocusRight="@id/compressor_preset_heavy"
             android:nextFocusUp="@id/ratio_plus"
-            android:text="@string/compressor_preset_heavy" />
+            android:text="@string/compressor_preset_heavy"
+            app:cornerRadius="100dp" />
 
     </LinearLayout>
 
     <!-- Apply / Reset / Cancel — exactly like subtitle_offset.xml -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:paddingBottom="20dp"
+        android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:gravity="bottom|end"
-        android:orientation="horizontal">
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical|end"
+        android:orientation="horizontal"
+        android:paddingBottom="16dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/apply_btt"
             style="@style/WhiteButton"
             android:layout_width="wrap_content"
             android:layout_gravity="center_vertical|end"
+            android:layout_marginHorizontal="4dp"
             android:nextFocusRight="@id/reset_btt"
             android:nextFocusUp="@id/compressor_preset_light"
-            android:text="@string/sort_apply" />
+            android:text="@string/sort_apply"
+            app:cornerRadius="100dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/reset_btt"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
             android:layout_gravity="center_vertical|end"
+            android:layout_marginHorizontal="4dp"
             android:nextFocusLeft="@id/apply_btt"
             android:nextFocusRight="@id/cancel_btt"
             android:nextFocusUp="@id/compressor_preset_dialog"
-            android:text="@string/reset_btn" />
+            android:text="@string/reset_btn"
+            app:cornerRadius="100dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/cancel_btt"
             style="@style/BlackButton"
             android:layout_width="wrap_content"
             android:layout_gravity="center_vertical|end"
+            android:layout_marginHorizontal="4dp"
             android:nextFocusLeft="@id/reset_btt"
             android:nextFocusUp="@id/compressor_preset_heavy"
-            android:text="@string/sort_cancel" />
+            android:text="@string/sort_cancel"
+            app:cornerRadius="100dp" />
 
     </LinearLayout>
 

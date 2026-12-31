@@ -1,20 +1,17 @@
-<!--<CheckedTextView
-        xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
-        android:id="@android:id/text1"
-        android:layout_width="match_parent"
-        android:layout_height="?android:attr/listPreferredItemHeightSmall"
-        android:textAppearance="?android:attr/textAppearanceListItemSmall"
-        android:gravity="center_vertical"
-        android:textColor="?attr/textColor"
-        tools:text="Example Text"
-        android:background="?attr/bitDarkerGrayBackground"
-        android:checkMark="?android:attr/listChoiceIndicatorSingle"
-        android:paddingStart="?android:attr/listPreferredItemPaddingStart"
-        android:paddingEnd="?android:attr/listPreferredItemPaddingEnd"/>
--->
-
+<?xml version="1.0" encoding="utf-8"?>
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/text1"
-    style="@style/CheckLabel"
+    style="@style/NoCheckLabel"
+    android:background="@drawable/popup_item_bg"
+    android:foreground="@drawable/popup_item_ripple"
+    android:clipToOutline="true"
+    android:minHeight="60dp"
+    android:paddingStart="20dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="12dp"
+    android:textColor="@color/popup_item_text"
+    android:textStyle="normal"
+    android:drawableEnd="@drawable/popup_item_check"
     tools:text="hello" />

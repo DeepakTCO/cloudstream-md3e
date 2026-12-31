@@ -1,19 +1,25 @@
 package com.lagradost.cloudstream4.compose
 
+import com.mihon.presentation.settings.LocalBottomObstruction
+import androidx.compose.ui.platform.LocalDensity
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.lagradost.cloudstream4.haptics.AppHapticsProvider
+import com.lagradost.cloudstream4.haptics.AppHapticsState
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
-import com.lagradost.cloudstream4.theme.perfToColor
 import com.lagradost.cloudstream4.theme.perfToMode
 import com.mihon.presentation.LocalBackPress
 import com.mihon.presentation.settings.collectAsState
@@ -23,34 +29,59 @@ fun Screen.createComposeView(
     inflater: LayoutInflater,
     container: ViewGroup?,
     savedInstanceState: Bundle?,
+    syncBackground: Boolean = false,
 ): View = ComposeView(inflater.context).apply {
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    val hostView = if (syncBackground) this else null
     setContent {
-        CloudStreamThemeAppSettings(this@createComposeView::Content)
+        CloudStreamThemeAppSettings(
+            backgroundHostView = hostView,
+            content = this@createComposeView::Content,
+        )
     }
 }
 
 @Composable
-fun CloudStreamThemeAppSettings(content: @Composable () -> Unit) {
+fun CloudStreamThemeAppSettings(
+    backgroundHostView: View? = null,
+    content: @Composable () -> Unit,
+) {
     val settings = rememberAppSettings()
     val mode by settings.ui.theme.collectAsState()
-    val primaryColor by settings.ui.primaryColor.collectAsState()
+    val dynamicColors by settings.ui.dynamicColors.collectAsState()
+    val amoledDark by settings.ui.amoledDark.collectAsState()
     val layout by settings.ui.layout.collectAsState()
+    val hapticsEnabled by settings.ui.hapticFeedback.collectAsState()
     val layoutFlag = DeviceLayout.layoutToFlag(LocalContext.current, layout)
+
+    AppHapticsState.enabled = hapticsEnabled
+    SideEffect {
+        AppHapticsState.enabled = hapticsEnabled
+    }
 
     CloudStreamTheme(
         mode = perfToMode(mode),
-        primaryColor = perfToColor(primaryColor),
+        dynamicColors = dynamicColors,
+        amoledDark = amoledDark,
     ) {
+        if (backgroundHostView != null) {
+            val backgroundColor = MaterialTheme.colorScheme.background.toArgb()
+            SideEffect {
+                backgroundHostView.setBackgroundColor(backgroundColor)
+            }
+        }
         val backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current) {
             "No OnBackPressedDispatcherOwner was provided via LocalOnBackPressedDispatcherOwner"
         }.onBackPressedDispatcher
 
-        CompositionLocalProvider(
-            LocalBackPress provides backDispatcher::onBackPressed,
-            DeviceLayout.LocalLayout provides layoutFlag
-        ) {
-            content()
+        AppHapticsProvider {
+            CompositionLocalProvider(
+                LocalBackPress provides backDispatcher::onBackPressed,
+                DeviceLayout.LocalLayout provides layoutFlag,
+                LocalBottomObstruction provides with(LocalDensity.current) { DockInsets.heightPx.toDp() }
+            ) {
+                content()
+            }
         }
     }
 }

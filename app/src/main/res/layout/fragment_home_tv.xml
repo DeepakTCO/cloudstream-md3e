@@ -23,48 +23,19 @@
             android:visibility="gone"
             tools:visibility="gone" />
 
-        <com.facebook.shimmer.ShimmerFrameLayout
+        <FrameLayout
             android:id="@+id/home_loading_shimmer"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="60dp"
-            android:orientation="vertical"
-            app:shimmer_auto_start="true"
-            app:shimmer_base_alpha="0.2"
-            app:shimmer_duration="@integer/loading_time"
-            app:shimmer_highlight_alpha="0.3">
+            android:layout_height="match_parent">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <androidx.cardview.widget.CardView
-                    android:layout_width="match_parent"
-                    android:layout_height="400dp"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginTop="10dp"
-                    android:layout_marginEnd="10dp"
-                    android:alpha="0.25"
-                    app:cardBackgroundColor="@color/grayShimmer"
-                    app:cardCornerRadius="@dimen/rounded_image_radius" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/result_padding"
-                    android:layout_marginTop="@dimen/result_padding"
-                    android:layout_marginEnd="@dimen/result_padding"
-                    android:orientation="vertical">
-
-                    <include layout="@layout/loading_list" />
-
-                    <include layout="@layout/loading_list" />
-
-                    <include layout="@layout/loading_list" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.facebook.shimmer.ShimmerFrameLayout>
+            <com.google.android.material.loadingindicator.LoadingIndicator
+                style="@style/Widget.Material3.LoadingIndicator"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                app:indicatorColor="?attr/colorPrimary"
+                app:indicatorSize="52dp" />
+        </FrameLayout>
 
     </FrameLayout>
 
@@ -146,7 +117,7 @@
             android:visibility="visible"
             android:format12Hour="hh:mm a"
             android:format24Hour="HH:mm"
-            android:fontFamily="@font/google_sans"
+            android:fontFamily="@font/nunito"
             android:textStyle="bold"
             android:gravity="start"
             android:layout_gravity="start"

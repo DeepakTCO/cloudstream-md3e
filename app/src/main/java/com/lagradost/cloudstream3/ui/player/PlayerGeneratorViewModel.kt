@@ -10,10 +10,9 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safeApiCall
-import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
+import com.lagradost.cloudstream3.ui.settings.sources.SourceLoadCoordinatorRegistry
+import com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -66,53 +65,36 @@ data class VideoState(
      *
      * sortedBy is not exactly expensive, but each hasNextMirror does it again, so this alleviates unnecessary recomputation
      * */
-    private val sortedLinks: ConcurrentHashMap<Int, List<DisplayLink>> = ConcurrentHashMap()
+    private val sortedLinks: ConcurrentHashMap<String, List<DisplayLink>> = ConcurrentHashMap()
 
-    /**
-     * The cache is guaranteed to be up to date link-wise due to the immutable links.
-     * However, hideNegativeSources and hideErrorSources could be updated, which requires clearing the cache.
-     */
+    /** Clears cached sorted links when source/quality priority changes. */
     fun clearSortedLinksCache() = sortedLinks.clear()
 
-    private fun hasLinkErrored(link: VideoLink): Boolean {
-        return erroredLinks.any { it == link }
-    }
-
-    private fun VideoLink.toDisplayLink(
-        qualityProfile: Int,
-        hideNegativeSources: Boolean,
-        hideErrorSources: Boolean
-    ): DisplayLink {
-        val priority = getLinkPriority(qualityProfile, this.first)
-        val shouldHideLink =
-            (hideNegativeSources && priority < 0) || (hideErrorSources && hasLinkErrored(this))
-        val displayLink = DisplayLink(this, !shouldHideLink, priority)
-
-        return displayLink
+    private fun VideoLink.toDisplayLink(apiName: String?): DisplayLink {
+        val priority = SourceSelectionStore.getLinkPriority(null, apiName, this.first)
+        return DisplayLink(this, shouldUseLink = true, priority = priority)
     }
 
     // Modifying sortedLinks is not considered a "visible" side effect, and rerunning it does not change the result
     // It is by all standards, idempotent and by extension also pure as it has no "visible" side effect
-    /** Returns .links in the sorted order according to the qualityProfile.
+    /** Returns .links in the sorted order according to Sources Selection for [apiName].
      * Use .links if order is not needed */
     @Contract(pure = true)
-    fun sortLinks(qualityProfile: Int): List<DisplayLink> {
-        sortedLinks[qualityProfile]?.let {
+    fun sortLinks(apiName: String? = null): List<DisplayLink> {
+        val resolvedApi = apiName?.trim().orEmpty()
+        val cacheKey = "$resolvedApi#${SourceSelectionStore.configVersion}"
+        sortedLinks[cacheKey]?.let {
             return it
         }
 
-        val hideNegativeSources =
-            QualityDataHelper.getProfileSetting(qualityProfile, ProfileSettings.HideNegativeSources)
-        val hideErrorSources =
-            QualityDataHelper.getProfileSetting(qualityProfile, ProfileSettings.HideErrorSources)
-
         return links.map { link ->
-            // negative because we want to sort highest quality first
-            link.toDisplayLink(qualityProfile, hideNegativeSources, hideErrorSources)
+            link.toDisplayLink(resolvedApi.ifBlank { null })
         }.sortedBy {
-            // negative because we want to sort highest quality first
+            // negative because we want to sort highest priority first
             -it.priority
-        }.also { value -> sortedLinks[qualityProfile] = value }
+        }.also { value ->
+            sortedLinks[cacheKey] = value
+        }
     }
 
     @Contract(pure = true)
@@ -179,6 +161,24 @@ class PlayerGeneratorViewModel : ViewModel() {
 
     @Volatile
     var episodeIndex: Int = 0
+
+    @Volatile
+    var sessionUuid: String? = null
+
+    @Volatile
+    var activeSelectedLink: VideoLink? = null
+
+    @Volatile
+    var activeSelectedSubtitle: SubtitleData? = null
+
+    @Volatile
+    var savedPositionMs: Long = 0L
+
+    @Volatile
+    var savedWasPlaying: Boolean = false
+
+    @Volatile
+    var restoredFromDiskCache: Boolean = false
 
     /**
      * The state of the video player, only modify it by modifyState to make sure observe is called,
@@ -325,6 +325,41 @@ class PlayerGeneratorViewModel : ViewModel() {
     }
 
     /**
+     * Restores cached links/subtitles/metadata from [PlayerSessionCache] without emitting
+     * [Resource.Loading], which would otherwise release the player and reset UI state.
+     */
+    @Synchronized
+    fun restoreCachedState(
+        newGenerator: VideoGenerator<*>,
+        index: Int,
+        cachedLinks: Set<VideoLink>,
+        cachedSubtitles: Set<SubtitleData>,
+    ) {
+        generator = newGenerator
+        episodeIndex = index
+        restoredFromDiskCache = true
+        val newInstance = state.instance + 1
+        state = VideoState(
+            subtitles = cachedSubtitles.toPersistentSet(),
+            links = cachedLinks.toPersistentSet(),
+            loading = Resource.Success(Unit),
+            generatorState = GeneratorState(
+                meta = newGenerator.videos.getOrNull(index),
+                nextMeta = newGenerator.videos.getOrNull(index + 1),
+                id = newGenerator.getId(index),
+                response = (newGenerator as? RepoLinkGenerator)?.page,
+                index = index,
+                allMeta = newGenerator.videos,
+            ),
+            instance = newInstance,
+        )
+        _currentSubtitles.postValue(VideoLive(state.subtitles, newInstance))
+        _currentStamps.postValue(VideoLive(state.stamps, newInstance))
+        _currentLinks.postValue(VideoLive(state.links, newInstance))
+        _loadingLinks.postValue(VideoLive(state.loading, newInstance))
+    }
+
+    /**
      * If duplicate nothing will happen
      * */
     fun addSubtitles(file: Set<SubtitleData>) {
@@ -382,6 +417,21 @@ class PlayerGeneratorViewModel : ViewModel() {
             subtitle.originalName.contains(lang, ignoreCase = true)
         }
     }
+
+    fun currentApiName(): String? =
+        (state.generatorState?.meta as? ResultEpisode)?.apiName
+
+    fun releasePriorityGate() {
+        SourceLoadCoordinatorRegistry.release(currentApiName(), state.generatorState?.id)
+    }
+
+    fun isTopRankActive(rank: Int): Boolean =
+        SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
+            ?.isTopRankActive(rank) == true
+
+    fun isTopRankSettled(rank: Int): Boolean =
+        SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
+            ?.isTopRankSettled(rank) == true
 
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
@@ -443,6 +493,42 @@ class PlayerGeneratorViewModel : ViewModel() {
                         else -> this
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Re-fetches fresh links (`clearCache = true`) without emitting [Resource.Loading],
+     * so an active player never snaps back to the full-screen Skip Loading overlay.
+     */
+    fun refreshLinksInBackground(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
+        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex")
+        currentJob?.cancel()
+        val index = episodeIndex
+        val activeInstance = state.instance
+        currentJob = viewModelScope.launchSafe {
+            safeApiCall {
+                generator?.generateLinks(
+                    sourceTypes = sourceTypes,
+                    clearCache = true,
+                    callback = { link ->
+                        if (isActive) {
+                            modifyState {
+                                if (instance != activeInstance) this else add(link)
+                            }
+                        }
+                    },
+                    isCasting = false,
+                    offset = index,
+                    subtitleCallback = { sub ->
+                        if (isActive && isValidSubtitle(sub)) {
+                            modifyState {
+                                if (instance != activeInstance) this else add(sub)
+                            }
+                        }
+                    },
+                )
+                Unit
             }
         }
     }

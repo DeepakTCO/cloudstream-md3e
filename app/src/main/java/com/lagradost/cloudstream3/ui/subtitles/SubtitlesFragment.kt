@@ -436,11 +436,20 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
 
     var systemBarsAddPadding = isLayout(TV or EMULATOR)
     override fun fixLayout(view: View) {
-        fixSystemBarsPadding(
-            view,
-            padBottom = systemBarsAddPadding || isLandscape(),
-            padLeft = systemBarsAddPadding
-        )
+        val win = dialog?.window
+        if (win != null) {
+            com.lagradost.cloudstream3.utils.configureFullscreenPlayerDialog(
+                requireContext(),
+                win,
+                view
+            )
+        } else {
+            fixSystemBarsPadding(
+                view,
+                padBottom = systemBarsAddPadding || isLandscape(),
+                padLeft = systemBarsAddPadding
+            )
+        }
     }
 
     override fun onBindingCreated(binding: SubtitleSettingsBinding) {

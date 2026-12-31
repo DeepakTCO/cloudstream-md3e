@@ -58,7 +58,14 @@ class HomeScrollAdapter(
 
         when (binding) {
             is HomeScrollViewBinding -> {
-                binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders)
+                binding.homeScrollPreview.loadImage(
+                    item.backgroundPosterUrl ?: item.posterUrl,
+                    item.posterHeaders
+                )
+                binding.homeScrollPreview.contentDescription = item.name
+                binding.homeScrollPreview.setOnClickListener { view ->
+                    callback.invoke(view, position, item)
+                }
                 binding.homeScrollPreviewTags.apply {
                     text = item.tags?.joinToString(" • ") ?: ""
                     isGone = item.tags.isNullOrEmpty()

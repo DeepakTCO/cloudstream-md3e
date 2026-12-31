@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.download
 
+import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import android.content.Context
 import android.content.DialogInterface
 import android.os.Environment
@@ -550,7 +551,7 @@ class DownloadViewModel : ViewModel() {
         ids: Set<Int>,
         parentIds: Set<Int>
     ) {
-        val builder = AlertDialog.Builder(context)
+        val builder = SheetDialogBuilder(context)
         val dialogClickListener =
             DialogInterface.OnClickListener { _, which ->
                 when (which) {
