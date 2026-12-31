@@ -79,7 +79,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Build and run checks
-        run: ./gradlew "${{ steps.meta.outputs.gradle_task }}" -PappVersionName="${{ steps.meta.outputs.version_name }}" -PappVersionCode="${{ steps.meta.outputs.version_code }}" lint check
+        run: |
+          set +e
+          ./gradlew "${{ steps.meta.outputs.gradle_task }}" -PappVersionName="${{ steps.meta.outputs.version_name }}" -PappVersionCode="${{ steps.meta.outputs.version_code }}" lint check 2>&1 | tee build.log
+          EXIT=${PIPESTATUS[0]}
+          if [ "$EXIT" -ne 0 ]; then
+            ERR=$(grep -E "(^e: |FAILURE:|> Task .* FAILED|AAPT: error:|error:|What went wrong:|Execution failed|Unresolved reference|Type mismatch|Cannot access|found [0-9]+ error)" build.log | head -n 40 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-1800)
+            echo "::error title=Gradle failure summary::${ERR}"
+            ERR2=$(grep -E "(^e: |FAILURE:|> Task .* FAILED|error:|What went wrong:|Execution failed)" build.log | tail -n 30 | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-1800)
+            echo "::error title=Gradle failure tail::${ERR2}"
+            TAIL=$(tail -n 35 build.log | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-1800)
+            echo "::error title=Gradle raw tail::${TAIL}"
+          fi
+          exit "$EXIT"
 
       - name: Package APK with branch name
         run: |
