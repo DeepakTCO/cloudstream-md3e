@@ -582,11 +582,8 @@ object SourceSelectionStore {
             }
             if (reordered == ext.sources && ext.manuallyOrdered) return
 
-            // Detect whether the user explicitly changed anything after the top 3.
-            val oldTail = ext.sources.drop(3).map { it.name.lowercase() }
-            val newTail = reordered.drop(3).map { it.name.lowercase() }
-            val tailChanged = oldTail != newTail && ext.sources.size > 3
-            val keepAutoTail = if (tailChanged) false else ext.autoOrderTail
+            // Once a user manually orders an extension, keep every position strictly matching Source Selection.
+            val keepAutoTail = false
 
             val updatedGlobalPref = mergeGlobalPreference(current.globalSourcePreference, reordered)
             val updatedExt = ext.copy(
@@ -657,10 +654,34 @@ object SourceSelectionStore {
         if (link == null) return Int.MAX_VALUE
         val cleanApi = apiName?.trim().orEmpty()
         if (cleanApi.isBlank()) return Int.MAX_VALUE
-        val sources = ensureLoaded(context).extensions[cleanApi]?.sources ?: return Int.MAX_VALUE
-        val name = cleanSourceName(link.source, link.name) ?: return Int.MAX_VALUE
-        val idx = sources.indexOfFirst { it.name.equals(name, ignoreCase = true) }
-        return if (idx >= 0) idx else Int.MAX_VALUE
+        val extensions = ensureLoaded(context).extensions
+        val ext = extensions[cleanApi]
+            ?: extensions.entries.firstOrNull { it.key.equals(cleanApi, ignoreCase = true) }?.value
+            ?: return Int.MAX_VALUE
+        val sources = ext.sources
+        if (sources.isEmpty()) return Int.MAX_VALUE
+
+        val primaryName = cleanSourceName(link.source, link.name)
+        if (!primaryName.isNullOrBlank()) {
+            val exactIdx = sources.indexOfFirst { it.name.equals(primaryName, ignoreCase = true) }
+            if (exactIdx >= 0) return exactIdx
+            val normPrimary = normalizeSourceKey(primaryName)
+            if (normPrimary.isNotBlank()) {
+                val normIdx = sources.indexOfFirst { normalizeSourceKey(it.name) == normPrimary }
+                if (normIdx >= 0) return normIdx
+            }
+        }
+        val fallbackName = link.name.trim()
+        if (fallbackName.isNotBlank() && !fallbackName.equals(primaryName, ignoreCase = true)) {
+            val exactIdx = sources.indexOfFirst { it.name.equals(fallbackName, ignoreCase = true) }
+            if (exactIdx >= 0) return exactIdx
+            val normFallback = normalizeSourceKey(fallbackName)
+            if (normFallback.isNotBlank()) {
+                val normIdx = sources.indexOfFirst { normalizeSourceKey(it.name) == normFallback }
+                if (normIdx >= 0) return normIdx
+            }
+        }
+        return Int.MAX_VALUE
     }
 
     private fun bucketQuality(rawQuality: Int?): Qualities {

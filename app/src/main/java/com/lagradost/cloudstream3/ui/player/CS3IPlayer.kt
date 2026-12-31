@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -18,6 +19,8 @@ import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.C.TIME_UNSET
 import androidx.media3.common.C.TRACK_TYPE_AUDIO
 import androidx.media3.common.C.TRACK_TYPE_TEXT
@@ -34,6 +37,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -164,6 +169,8 @@ class CS3IPlayer : IPlayer {
     var videoBufferMs = 0L
     private var bypassCacheForCurrentLoad: Boolean = false
     private var forceAutoMimeForCurrentLoad: Boolean = false
+    private var forceDefaultHttpForCurrentLoad: Boolean = false
+    private var usedHttpFallbackForCurrentLink: Boolean = false
 
     val imageGenerator = IPreviewGenerator.new()
 
@@ -917,14 +924,48 @@ class CS3IPlayer : IPlayer {
             link: ExtractorLink,
             engine: CronetEngine?,
             interceptor: Interceptor?,
+            forceDefaultHttp: Boolean = false,
         ): HttpDataSource.Factory {
-            val userAgent = link.headers.entries.find {
+            // Case-insensitive header merge so providers don't cause duplicate Referer/User-Agent headers (HTTP 400/401/403).
+            val normalizedHeaders = LinkedHashMap<String, String>()
+            val seenKeys = HashSet<String>()
+            for ((k, v) in link.headers) {
+                val lower = k.lowercase()
+                if (seenKeys.add(lower)) {
+                    normalizedHeaders[k] = v
+                }
+            }
+            if (link.referer.isNotBlank() && "referer" !in seenKeys) {
+                normalizedHeaders["Referer"] = link.referer
+                seenKeys.add("referer")
+            }
+            // Extract HTTP Basic Auth from URI userInfo (same behavior as Just Player).
+            if ("authorization" !in seenKeys) {
+                runCatching {
+                    val parsed = link.url.toUri()
+                    val userInfo = parsed.userInfo
+                    if (!userInfo.isNullOrEmpty() && userInfo.contains(':')) {
+                        val encoded = Base64.encodeToString(userInfo.toByteArray(), Base64.NO_WRAP)
+                        normalizedHeaders["Authorization"] = "Basic $encoded"
+                        seenKeys.add("authorization")
+                    }
+                }
+            }
+
+            val userAgent = normalizedHeaders.entries.find {
                 it.key.equals("User-Agent", ignoreCase = true)
             }?.value ?: USER_AGENT
 
-            val source = if (interceptor == null) {
+            val source = if (forceDefaultHttp) {
+                Log.d(TAG, "Using clean DefaultHttpDataSource fallback for $link")
+                DefaultHttpDataSource.Factory()
+                    .setUserAgent(userAgent)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(CRONET_TIMEOUT_MS)
+                    .setReadTimeoutMs(CRONET_TIMEOUT_MS)
+            } else if (interceptor == null) {
                 if (engine == null) {
-                    Log.d(TAG, "Using DefaultHttpDataSource for $link")
+                    Log.d(TAG, "Using OkHttpDataSource fallback for $link")
                     OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
                 } else {
                     Log.d(TAG, "Using CronetDataSource for $link")
@@ -943,17 +984,10 @@ class CS3IPlayer : IPlayer {
                 OkHttpDataSource.Factory(client).setUserAgent(userAgent)
             }
 
-            // Do no include empty referer, if the provider wants those they can use the header map.
-            val refererMap =
-                if (link.referer.isBlank()) emptyMap() else mapOf("referer" to link.referer)
-
-            // These are extra headers the browser like to insert, not sure if we want to include them
-            // for WIDEVINE/drm as well? Do that if someone gets 404 and creates an issue.
-            val headers =
-                refererMap + link.headers // Adds the headers from the provider, e.g Authorization
-
             return source.apply {
-                setDefaultRequestProperties(headers)
+                if (normalizedHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(normalizedHeaders)
+                }
             }
         }
 
@@ -1382,7 +1416,9 @@ class CS3IPlayer : IPlayer {
                             val activeCompressor = compressor
                             if (activeCompressor == null) {
                                 // no nextlib = EXTENSION_RENDERER_MODE_OFF, no compressor = fully default sink
-                                DefaultRenderersFactory(context)
+                                DefaultRenderersFactory(context).apply {
+                                    setEnableDecoderFallback(true)
+                                }
                             } else {
                                 object : DefaultRenderersFactory(context) {
                                     @OptIn(UnstableApi::class)
@@ -1397,6 +1433,8 @@ class CS3IPlayer : IPlayer {
                                         )
                                         .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))
                                         .build()
+                                }.apply {
+                                    setEnableDecoderFallback(true)
                                 }
                             }
                         }
@@ -1533,6 +1571,9 @@ class CS3IPlayer : IPlayer {
         // This includes the updated MKV extractor that enabled seeking in formats where the seek information is at the back of the file
         val extractorFactor = UpdatedDefaultExtractorsFactory()
             .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
+            // Adopted from Just Player (ExoPlayer#8571) for HDMV DTS and large TS streams.
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+            .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
             .also { it.assSupport = libass }
 
         // Create an online connection with cache for all online sources
@@ -1670,6 +1711,13 @@ class CS3IPlayer : IPlayer {
                 playbackPosition
             )
             setHandleAudioBecomingNoisy(true)
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ false
+            )
             setPlaybackSpeed(playBackSpeed)
             this.addAnalyticsListener(tracksAnalyticsListener)
         }
@@ -1878,6 +1926,28 @@ class CS3IPlayer : IPlayer {
                             exoPlayer?.prepare()
                         }
 
+
+                        (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                                && currentLink != null
+                                && !usedHttpFallbackForCurrentLink -> {
+                            val linkToRetry = currentLink!!
+                            val resumePos = (exoPlayer?.currentPosition ?: playbackPosition).coerceAtLeast(0L)
+                            Log.w(TAG, "Stream failed (${error.errorCodeName}); retrying once with clean DefaultHttpDataSource")
+                            usedHttpFallbackForCurrentLink = true
+                            forceDefaultHttpForCurrentLoad = true
+                            bypassCacheForCurrentLoad = true
+                            evictCacheForUrl(linkToRetry.url)
+                            playbackPosition = resumePos
+                            Handler(Looper.getMainLooper()).post {
+                                if (currentLink?.url == linkToRetry.url && isPlayerActive) {
+                                    reloadPlayer(context)
+                                }
+                            }
+                            return
+                        }
 
                         else -> {
                             event(ErrorEvent(error))
@@ -2253,11 +2323,18 @@ class CS3IPlayer : IPlayer {
             val provider = getApiFromNameNull(link.source)
             val interceptor: Interceptor? = provider?.getVideoInterceptor(link)
 
+            val useDefaultHttp = forceDefaultHttpForCurrentLoad
+            forceDefaultHttpForCurrentLoad = false
+            if (!useDefaultHttp) {
+                usedHttpFallbackForCurrentLink = false
+            }
+
             val onlineSourceFactory =
                 createVideoSource(
                     link = link,
-                    engine = tryCreateEngine(context, simpleCacheSize),
-                    interceptor = interceptor
+                    engine = if (useDefaultHttp) null else tryCreateEngine(context, simpleCacheSize),
+                    interceptor = interceptor,
+                    forceDefaultHttp = useDefaultHttp,
                 )
 
             val offlineSourceFactory = context.createOfflineSource()

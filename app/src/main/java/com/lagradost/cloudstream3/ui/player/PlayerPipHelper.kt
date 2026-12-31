@@ -67,13 +67,27 @@ object PlayerPipHelper {
         val appOps =
             getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
-                android.os.Process.myUid(),
-                packageName
-            ) == AppOpsManager.MODE_ALLOWED
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    android.os.Process.myUid(),
+                    packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    android.os.Process.myUid(),
+                    packageName
+                )
+            }
+            mode != AppOpsManager.MODE_IGNORED && mode != AppOpsManager.MODE_ERRORED
         } else true
     }
+
+    @Volatile
+    var lastPipParams: PictureInPictureParams? = null
+        private set
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun getPen(activity: Activity, code: Int): PendingIntent {
@@ -113,15 +127,17 @@ object PlayerPipHelper {
             CSPlayerLoading.IsBuffering, CSPlayerLoading.IsPlaying -> pipEnabled
             else -> false
         }
+        // Always keep CommonActivity.isPipDesired up to date on all API levels so
+        // onUserLeaveHint can reliably fall back when OEM auto-enter does not fire.
+        CommonActivity.isPipDesired = isPipDesired
 
         // On lower api ver setPictureInPictureParams is not supported,
         // so we enter pip manually in onUserLeaveHint
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            CommonActivity.isPipDesired = isPipDesired
             return
         }
 
-        if(activity == null) return
+        if (activity == null) return
 
         val actions: ArrayList<RemoteAction> = ArrayList()
         actions.add(
@@ -132,14 +148,6 @@ object PlayerPipHelper {
                 CSPlayerEvent.PlayAsAudio
             )
         )
-        /*actions.add(
-            getRemoteAction(
-                activity,
-                R.drawable.go_back_30,
-                R.string.go_back_30,
-                CSPlayerEvent.SeekBack
-            )
-        )*/
 
         if (status == CSPlayerLoading.IsPlaying) {
             actions.add(
@@ -178,27 +186,24 @@ object PlayerPipHelper {
         // java.lang.IllegalArgumentException: setPictureInPictureParams: Aspect ratio is too extreme
         // (must be between 0.418410 and 2.390000)
         val fixedRational =
-            aspectRatio?.toFloat()?.coerceIn(mixAspectRatio, maxAspectRatio)?.let {
-                Rational((it * ratioAccuracy).roundToInt(), ratioAccuracy)
-            }
+            aspectRatio?.toFloat()?.takeIf { it.isFinite() && it > 0f }
+                ?.coerceIn(mixAspectRatio, maxAspectRatio)?.let {
+                    Rational((it * ratioAccuracy).roundToInt(), ratioAccuracy)
+                } ?: Rational(16, 9)
 
         safe {
-            activity.setPictureInPictureParams(
-                PictureInPictureParams.Builder()
-                    .apply {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            setSeamlessResizeEnabled(true)
-                            setAutoEnterEnabled(isPipDesired && activity.isPIPPossible())
-                        } else {
-                            // We enter pip manually in onUserLeaveHint as the smooth transition
-                            // is not supported yet
-                            CommonActivity.isPipDesired = isPipDesired
-                        }
+            val params = PictureInPictureParams.Builder()
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setSeamlessResizeEnabled(true)
+                        setAutoEnterEnabled(isPipDesired && activity.isPIPPossible())
                     }
-                    .setAspectRatio(fixedRational)
-                    .setActions(actions)
-                    .build()
-            )
+                }
+                .setAspectRatio(fixedRational)
+                .setActions(actions)
+                .build()
+            lastPipParams = params
+            activity.setPictureInPictureParams(params)
         }
     }
 

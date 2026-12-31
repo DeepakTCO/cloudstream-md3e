@@ -523,6 +523,10 @@ object MiniPlayer {
     /** The app is no longer visible, which also covers the system window being dismissed. */
     fun onHostStopped(host: Activity) {
         if (activity !== host || host.isChangingConfigurations) return
+        if (inSystemPip || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && host.isInPictureInPictureMode)) {
+            saveProgress()
+            return
+        }
         saveProgress()
         player?.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
         refresh()

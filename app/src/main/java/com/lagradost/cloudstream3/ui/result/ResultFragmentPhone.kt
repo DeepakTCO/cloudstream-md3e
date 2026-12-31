@@ -1672,39 +1672,53 @@ private object RoundedMediaRouteDialogFactory : MediaRouteDialogFactory() {
 private fun styleCastDialog(dialog: Dialog) {
     val ctx = dialog.context
     val window = dialog.window ?: return
-    val rawSurface = com.google.android.material.color.MaterialColors.getColor(
-        ctx,
-        com.google.android.material.R.attr.colorSurfaceContainerHigh,
-        ctx.colorFromAttribute(R.attr.primaryGrayBackground),
-    )
+    val rawSurface = ctx.colorFromAttribute(R.attr.primaryGrayBackground)
     val solidSurface = androidx.core.graphics.ColorUtils.setAlphaComponent(rawSurface, 255)
-    val rawOutline = com.google.android.material.color.MaterialColors.getColor(
-        ctx,
-        com.google.android.material.R.attr.colorOutlineVariant,
-        ctx.colorFromAttribute(R.attr.grayTextColor),
-    )
-    val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(rawOutline, 95)
+    val primaryText = ctx.colorFromAttribute(R.attr.textColor)
+    val secondaryText = ctx.colorFromAttribute(R.attr.grayTextColor)
+    val accent = ctx.colorFromAttribute(R.attr.colorPrimary)
+    val strokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(secondaryText, 75)
     val card = GradientDrawable().apply {
         setColor(solidSurface)
         setStroke(1.toPx, strokeColor)
         cornerRadius = 28.toPx.toFloat()
     }
     window.setBackgroundDrawable(InsetDrawable(card, 16.toPx, 0, 16.toPx, 0))
-    window.setDimAmount(0.6f)
+    window.setDimAmount(0.55f)
     dialog.setCanceledOnTouchOutside(true)
 
     fun styleContent(view: View) {
-        if (view is ListView) {
-            view.divider = null
-            view.dividerHeight = 0
-            view.clipToPadding = false
-            view.setPadding(8.toPx, 4.toPx, 8.toPx, 12.toPx)
-            view.roundAsGroup()
-            return
-        }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                styleContent(view.getChildAt(i))
+        when (view) {
+            is android.widget.ProgressBar -> {
+                val tint = android.content.res.ColorStateList.valueOf(accent)
+                view.indeterminateTintList = tint
+                view.progressTintList = tint
+            }
+            is android.widget.TextView -> {
+                val entryName = if (view.id != View.NO_ID) {
+                    runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()
+                } else {
+                    null
+                }
+                val isSecondary = entryName == "mr_chooser_route_desc" ||
+                    entryName == "mr_chooser_searching"
+                view.setTextColor(if (isSecondary) secondaryText else primaryText)
+            }
+            is ListView -> {
+                view.divider = null
+                view.dividerHeight = 0
+                view.clipToPadding = false
+                view.setPadding(8.toPx, 4.toPx, 8.toPx, 12.toPx)
+                view.roundAsGroup()
+                for (i in 0 until view.childCount) {
+                    styleContent(view.getChildAt(i))
+                }
+                return
+            }
+            is ViewGroup -> {
+                for (i in 0 until view.childCount) {
+                    styleContent(view.getChildAt(i))
+                }
             }
         }
     }

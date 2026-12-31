@@ -183,20 +183,14 @@ object CommonActivity {
         try {
             val binding = ToastBinding.inflate(act.layoutInflater)
             binding.text.text = message.trim()
-            val rawBg = com.google.android.material.color.MaterialColors.getColor(
-                act,
-                com.google.android.material.R.attr.colorSurfaceContainerHigh,
-                act.colorFromAttribute(R.attr.primaryGrayBackground),
-            )
+            val rawBg = act.colorFromAttribute(R.attr.primaryGrayBackground)
             val solidBg = androidx.core.graphics.ColorUtils.setAlphaComponent(rawBg, 255)
             binding.toastLayoutRoot.setCardBackgroundColor(solidBg)
-            val rawOutline = com.google.android.material.color.MaterialColors.getColor(
-                act,
-                com.google.android.material.R.attr.colorOutlineVariant,
-                act.colorFromAttribute(R.attr.grayTextColor),
-            )
+            val primaryText = act.colorFromAttribute(R.attr.textColor)
+            val secondaryText = act.colorFromAttribute(R.attr.grayTextColor)
+            binding.text.setTextColor(primaryText)
             binding.toastLayoutRoot.strokeColor =
-                androidx.core.graphics.ColorUtils.setAlphaComponent(rawOutline, 95)
+                androidx.core.graphics.ColorUtils.setAlphaComponent(secondaryText, 75)
 
             // custom toasts are deprecated and won't appear when cs3 sets minSDK to api30 (A11)
             val toast = Toast(act)
@@ -311,21 +305,25 @@ object CommonActivity {
     /** Enters pip mode if it is both possible and desired to do so*/
     private fun Activity.enterPIPMode() {
         if (!isPipDesired || !this.isPIPPossible()) return
+        if (isFinishing || isDestroyed) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val params = com.lagradost.cloudstream3.ui.player.PlayerPipHelper.lastPipParams
+                    ?: PictureInPictureParams.Builder()
+                        .setAspectRatio(android.util.Rational(16, 9))
+                        .build()
                 try {
-                    enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                    enterPictureInPictureMode(params)
                 } catch (_: Exception) {
                     // Use fallback just in case
                     @Suppress("DEPRECATION")
                     enterPictureInPictureMode()
                 }
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    @Suppress("DEPRECATION")
-                    enterPictureInPictureMode()
-                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                @Suppress("DEPRECATION")
+                enterPictureInPictureMode()
             }
         } catch (e: Exception) {
             logError(e)
@@ -333,8 +331,9 @@ object CommonActivity {
     }
 
     fun onUserLeaveHint(act: Activity) {
-        // On Android 12 and later we use setAutoEnterEnabled() instead.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+        // On Android 12+, setAutoEnterEnabled handles gesture navigation, but some OEMs,
+        // 3-button navigation, and MiniPlayer overlays do not trigger auto-enter reliably.
+        // enterPIPMode() safely no-ops if already in PiP mode.
         act.enterPIPMode()
     }
 
