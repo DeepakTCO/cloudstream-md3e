@@ -543,11 +543,9 @@ class HomeParentItemAdapterPreview(
 
             previewViewpager.adapter = previewAdapter
             resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
-            resumeRecyclerView.setHasFixedSize(true)
             resumeRecyclerView.setItemViewCacheSize(6)
             resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
-            bookmarkRecyclerView.setHasFixedSize(true)
             bookmarkRecyclerView.setItemViewCacheSize(6)
             bookmarkRecyclerView.adapter = bookmarkAdapter
 

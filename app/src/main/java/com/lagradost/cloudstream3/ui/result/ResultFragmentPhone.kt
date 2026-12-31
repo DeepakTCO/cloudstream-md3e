@@ -858,7 +858,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultRecommendationsList.apply {
                 spanCount = 3
                 setRecycledViewPool(SearchAdapter.sharedPool)
-                setHasFixedSize(true)
                 setItemViewCacheSize(10)
                 adapter =
                     SearchAdapter(
