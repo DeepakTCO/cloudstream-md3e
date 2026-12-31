@@ -453,7 +453,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 val edgeZonePx = 80.toPx.toFloat()
                 val minScrollPx = 4.toPx.toFloat()
                 val maxScrollPx = 16.toPx.toFloat()
-                val slideInterpolator = androidx.interpolator.view.animation.FastOutSlowInInterpolator()
+                val slideInterpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
 
                 fun performDragHaptic(view: View?, constant: Int) {
                     if (view != null && com.lagradost.cloudstream4.haptics.AppHapticsState.enabled) {

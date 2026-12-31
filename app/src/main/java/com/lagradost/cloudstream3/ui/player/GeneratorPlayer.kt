@@ -1751,7 +1751,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         if (pendingBackgroundRefresh && !foundNew && isAdded) {
                             pendingBackgroundRefresh = false
                             pendingExpiredReloadPositionMs = null
-                            super.playerError(exception)
+                            forwardPlayerErrorToSuper(exception)
                         }
                     }
                 }
@@ -1762,6 +1762,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (!hasNextMirror()) {
             viewModel.forceClearCache = true
         }
+        super.playerError(exception)
+    }
+
+    private fun forwardPlayerErrorToSuper(exception: Throwable) {
         super.playerError(exception)
     }
 
