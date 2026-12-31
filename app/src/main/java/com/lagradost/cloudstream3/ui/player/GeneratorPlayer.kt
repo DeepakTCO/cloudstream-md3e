@@ -782,6 +782,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var pendingExpiredReloadPositionMs: Long? = null
     private var attemptedExpiredLinkRefresh: Boolean = false
+    private var attemptedEarly401Refresh: Boolean = false
     private var pendingBackgroundRefresh: Boolean = false
     private var retriedAutoMimeForUrl: String? = null
 
@@ -1966,6 +1967,24 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
+        // If a cached link fails with HTTP 401 while backup mirrors remain, kick off a silent
+        // background refresh immediately so fresh tokens are ready without delaying failover.
+        if (::viewModel.isInitialized &&
+            httpCode == 401 &&
+            !attemptedEarly401Refresh &&
+            viewModel.generator is RepoLinkGenerator &&
+            hasNextMirror()
+        ) {
+            val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
+                context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
+            } == true
+            if (viewModel.restoredFromDiskCache || hasDiskCachedEp) {
+                attemptedEarly401Refresh = true
+                viewModel.forceClearCache = true
+                viewModel.refreshLinksInBackground()
+            }
+        }
+
         // If cached links are exhausted or stale and failed with HTTP 401/403/404/410/416 (2004),
         // refresh fresh links in the background while staying inside the player UI (never
         // wiping back to the full-screen Skip Loading overlay).
@@ -2060,14 +2079,18 @@ class GeneratorPlayer : FullScreenPlayer() {
         // If we are in an auto mode and have multiple un-errored candidates without a fresh
         // cached last-played link (or after switching networks / on expiring hosts), race first.
         val isNearExpiry = ctx != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)
+        val isTokenExpired = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isAuthOrUrlExpired(
+            url = lastPlayedUrl,
+            headers = preferredCachedLink?.first?.headers.orEmpty(),
+        )
         val networkChanged = ctx != null && VideoLinksDiskCache.isNetworkChanged(ctx, cachedEntry)
         val isExpiring = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isExpiringUrl(lastPlayedUrl)
-        val shouldRefreshCached = ctx != null && preferredCachedLink != null && (isNearExpiry || networkChanged)
+        val shouldRefreshCached = ctx != null && preferredCachedLink != null && (isNearExpiry || isTokenExpired || networkChanged)
         val usableCandidates = viewModel.state.links.filter { it !in viewModel.state.erroredLinks }
         val shouldRace = ctx != null &&
             mode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL &&
             usableCandidates.size > 1 &&
-            (preferredCachedLink == null || isNearExpiry || networkChanged || isExpiring)
+            (preferredCachedLink == null || isNearExpiry || isTokenExpired || networkChanged || isExpiring)
 
         if (shouldRace && smartRaceJob?.isActive != true) {
             smartRaceJob = lifecycleScope.launch {
@@ -3007,6 +3030,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         currentSelectedLink = null
         pendingBackgroundRefresh = false
         attemptedExpiredLinkRefresh = false
+        attemptedEarly401Refresh = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true

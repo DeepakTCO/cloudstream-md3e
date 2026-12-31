@@ -123,6 +123,9 @@ import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.SoftwareDecoding
 import kotlinx.coroutines.delay
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -1029,9 +1032,70 @@ class CS3IPlayer : IPlayer {
             return null
         }
 
+        private class PlaybackSessionCookieJar : CookieJar {
+            private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                if (cookies.isEmpty()) return
+                val host = url.host.lowercase()
+                val bucket = store.getOrPut(host) { mutableListOf() }
+                synchronized(bucket) {
+                    val now = System.currentTimeMillis()
+                    bucket.removeAll { it.expiresAt < now }
+                    for (cookie in cookies) {
+                        bucket.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
+                        if (cookie.expiresAt >= now) {
+                            bucket.add(cookie)
+                        }
+                    }
+                }
+            }
+
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                val now = System.currentTimeMillis()
+                val matched = mutableListOf<Cookie>()
+                for ((_, bucket) in store) {
+                    synchronized(bucket) {
+                        bucket.removeAll { it.expiresAt < now }
+                        for (c in bucket) {
+                            if (c.matches(url)) matched.add(c)
+                        }
+                    }
+                }
+                if (matched.isEmpty()) {
+                    // Fallback to Android WebView cookies (e.g. Cloudflare / session cookies).
+                    val webCookieHeader = runCatching {
+                        android.webkit.CookieManager.getInstance().getCookie(url.toString())
+                    }.getOrNull()
+                    if (!webCookieHeader.isNullOrBlank()) {
+                        for (pair in webCookieHeader.split(';')) {
+                            Cookie.parse(url, pair.trim())?.let { matched.add(it) }
+                        }
+                    }
+                }
+                return matched
+            }
+        }
+
+        private fun registrableDomain(hostOrUrl: String?): String? {
+            if (hostOrUrl.isNullOrBlank()) return null
+            val host = runCatching {
+                if (hostOrUrl.contains("://")) hostOrUrl.toUri().host else hostOrUrl
+            }.getOrNull()?.lowercase()?.trimEnd('.') ?: return null
+            val parts = host.split('.').filter { it.isNotBlank() }
+            if (parts.size < 2) return host.takeIf { it.isNotBlank() }
+            val twoPartTld = parts.size >= 3 && parts[parts.size - 1].length == 2 &&
+                parts[parts.size - 2] in setOf("co", "com", "org", "net", "gov", "edu", "ac")
+            return if (twoPartTld) parts.takeLast(3).joinToString(".")
+            else parts.takeLast(2).joinToString(".")
+        }
+
         private fun buildVideoOkHttpClient(
             interceptor: Interceptor?,
             forceHttp1: Boolean,
+            preservedAuthHeader: String? = null,
+            authBaseDomain: String? = null,
+            enableSessionCookies: Boolean = true,
         ): OkHttpClient {
             return app.baseClient.newBuilder()
                 // Media3 SimpleCache manages video byte caching; disabling OkHttp's HTTP cache
@@ -1046,8 +1110,27 @@ class CS3IPlayer : IPlayer {
                     if (forceHttp1) {
                         protocols(listOf(Protocol.HTTP_1_1))
                     }
+                    if (enableSessionCookies) {
+                        cookieJar(PlaybackSessionCookieJar())
+                    }
                     if (interceptor != null) {
                         addInterceptor(interceptor)
+                    }
+                    // Preserve Authorization across same-registrable-domain HTTPS subdomain redirects
+                    // without leaking credentials to unrelated third-party hosts or plaintext HTTP.
+                    if (!preservedAuthHeader.isNullOrBlank() && !authBaseDomain.isNullOrBlank()) {
+                        addNetworkInterceptor { chain ->
+                            val req = chain.request()
+                            val shouldAttach = req.header("Authorization") == null &&
+                                req.url.isHttps &&
+                                registrableDomain(req.url.host) == authBaseDomain
+                            val finalReq = if (shouldAttach) {
+                                req.newBuilder().header("Authorization", preservedAuthHeader).build()
+                            } else {
+                                req
+                            }
+                            chain.proceed(finalReq)
+                        }
                     }
                 }
                 .build()
@@ -1138,6 +1221,13 @@ class CS3IPlayer : IPlayer {
                 }?.value ?: USER_AGENT
             }
 
+            val origAuthHeader = if (!stripCrossOriginHeaders) {
+                normalizedHeaders.entries.firstOrNull {
+                    it.key.equals("Authorization", ignoreCase = true)
+                }?.value
+            } else null
+            val origAuthBaseDomain = if (origAuthHeader != null) registrableDomain(link.url) else null
+
             val source: HttpDataSource.Factory = when (transportMode) {
                 TransportMode.DEFAULT_HTTP_CLEAN -> {
                     Log.d(TAG, "Using clean DefaultHttpDataSource for ${link.url}")
@@ -1151,21 +1241,37 @@ class CS3IPlayer : IPlayer {
                 TransportMode.OKHTTP_HTTP1_CLEAN -> {
                     Log.d(TAG, "Using clean HTTP/1.1 OkHttpDataSource for ${link.url}")
                     OkHttpDataSource.Factory(
-                        buildVideoOkHttpClient(interceptor = null, forceHttp1 = true)
+                        buildVideoOkHttpClient(
+                            interceptor = null,
+                            forceHttp1 = true,
+                            enableSessionCookies = false,
+                        )
                     ).setUserAgent(userAgent)
                 }
 
                 TransportMode.OKHTTP_HTTP1_HEADERS -> {
                     Log.d(TAG, "Using HTTP/1.1 OkHttpDataSource (headers preserved) for ${link.url}")
                     OkHttpDataSource.Factory(
-                        buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = true)
+                        buildVideoOkHttpClient(
+                            interceptor = interceptor,
+                            forceHttp1 = true,
+                            preservedAuthHeader = origAuthHeader,
+                            authBaseDomain = origAuthBaseDomain,
+                            enableSessionCookies = true,
+                        )
                     ).setUserAgent(userAgent)
                 }
 
                 TransportMode.OKHTTP_DEFAULT -> {
                     Log.d(TAG, "Using OkHttpDataSource (DoH/Conscrypt) for ${link.url}")
                     OkHttpDataSource.Factory(
-                        buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = false)
+                        buildVideoOkHttpClient(
+                            interceptor = interceptor,
+                            forceHttp1 = false,
+                            preservedAuthHeader = origAuthHeader,
+                            authBaseDomain = origAuthBaseDomain,
+                            enableSessionCookies = true,
+                        )
                     ).setUserAgent(userAgent)
                 }
 
@@ -1173,7 +1279,13 @@ class CS3IPlayer : IPlayer {
                     if (interceptor != null || engine == null) {
                         Log.d(TAG, "Using OkHttpDataSource for ${link.url}")
                         OkHttpDataSource.Factory(
-                            buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = false)
+                            buildVideoOkHttpClient(
+                                interceptor = interceptor,
+                                forceHttp1 = false,
+                                preservedAuthHeader = origAuthHeader,
+                                authBaseDomain = origAuthBaseDomain,
+                                enableSessionCookies = true,
+                            )
                         ).setUserAgent(userAgent)
                     } else {
                         Log.d(TAG, "Using CronetDataSource for ${link.url}")
@@ -2250,12 +2362,24 @@ class CS3IPlayer : IPlayer {
                                     return
                                 }
 
-                                val nextMode = listOf(
-                                    TransportMode.OKHTTP_DEFAULT,
-                                    TransportMode.OKHTTP_HTTP1_HEADERS,
-                                    TransportMode.OKHTTP_HTTP1_CLEAN,
-                                    TransportMode.DEFAULT_HTTP_CLEAN,
-                                ).firstOrNull { it !in triedTransportModesForCurrentLink }
+                                val hasAuthCredentials = linkToRetry.headers.keys.any {
+                                    it.equals("Authorization", ignoreCase = true) ||
+                                        it.equals("Cookie", ignoreCase = true)
+                                } || runCatching { linkToRetry.url.toUri().userInfo?.contains(':') == true }.getOrDefault(false)
+                                val candidateModes = if (httpCode == 401 && hasAuthCredentials) {
+                                    listOf(
+                                        TransportMode.OKHTTP_DEFAULT,
+                                        TransportMode.OKHTTP_HTTP1_HEADERS,
+                                    )
+                                } else {
+                                    listOf(
+                                        TransportMode.OKHTTP_DEFAULT,
+                                        TransportMode.OKHTTP_HTTP1_HEADERS,
+                                        TransportMode.OKHTTP_HTTP1_CLEAN,
+                                        TransportMode.DEFAULT_HTTP_CLEAN,
+                                    )
+                                }
+                                val nextMode = candidateModes.firstOrNull { it !in triedTransportModesForCurrentLink }
 
                                 if (nextMode != null) {
                                     if (isReadPositionError) {

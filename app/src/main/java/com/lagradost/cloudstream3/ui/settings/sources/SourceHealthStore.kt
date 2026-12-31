@@ -331,6 +331,7 @@ object SourceHealthStore {
         val penaltyWeight = when {
             httpCode == 429 -> 0.50
             httpCode == 403 || httpCode == 404 || httpCode == 410 || isHtmlError -> 0.45
+            httpCode == 401 -> 0.40
             httpCode != null && httpCode >= 500 -> 0.35
             isTimeout -> 0.25
             else -> 0.25
@@ -340,6 +341,10 @@ object SourceHealthStore {
         val (cooldownMs, reason) = when {
             httpCode == 429 -> COOLDOWN_QUOTA_MS to "HTTP 429 quota"
             isHtmlError -> COOLDOWN_BLOCK_MS to "Cloudflare / HTML block"
+            httpCode == 401 -> {
+                if (!isHostLevel && nextStreak >= 2) COOLDOWN_BLOCK_MS to "HTTP 401 auth"
+                else 0L to null
+            }
             httpCode == 403 || httpCode == 404 || httpCode == 410 -> {
                 if (!isHostLevel || nextStreak >= 2) COOLDOWN_BLOCK_MS to "HTTP $httpCode"
                 else 0L to null
@@ -417,8 +422,8 @@ object SourceHealthStore {
         val srcName = SourceSelectionStore.cleanSourceName(link.source, link.name)
         val sKey = sourceKey(apiName, srcName, cdn, contentBucket, net)
 
-        // Single 404 on a file URL shouldn't quarantine the whole CDN unless it repeats or is 429/HTML.
-        val propagateToHost = httpCode == 429 || isHtmlError || (httpCode != 404 && httpCode != 410)
+        // Single 401/404/410 on a tokenized or file URL shouldn't quarantine the whole CDN.
+        val propagateToHost = httpCode == 429 || isHtmlError || (httpCode != 401 && httpCode != 404 && httpCode != 410)
         val snapshot = synchronized(lock) {
             val nextHost = if (propagateToHost) {
                 pruneMap(state.hostStats + (hKey to applyFailure(state.hostStats[hKey], httpCode, isTimeout, isHtmlError, true, now)))

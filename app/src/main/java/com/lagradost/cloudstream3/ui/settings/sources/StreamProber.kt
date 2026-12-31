@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.ui.settings.sources
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Base64
+import android.webkit.CookieManager
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.ui.player.CS3IPlayer
@@ -14,9 +16,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -114,6 +120,83 @@ object StreamProber {
         return EXPIRING_KEYWORDS.any { lower.contains(it) }
     }
 
+    /**
+     * Decodes a JWT payload's `exp` claim (without verifying signature) and returns true if
+     * the token is already expired or within [leewaySeconds] of expiring.
+     */
+    fun isJwtExpired(token: String?, leewaySeconds: Long = 60L): Boolean {
+        val raw = token?.removePrefix("Bearer ")?.removePrefix("bearer ")?.trim() ?: return false
+        val parts = raw.split('.')
+        if (parts.size < 2) return false
+        return runCatching {
+            val decoded = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val json = JSONObject(String(decoded, Charsets.UTF_8))
+            if (!json.has("exp")) return@runCatching false
+            val expSec = json.optLong("exp", 0L)
+            if (expSec <= 0L) return@runCatching false
+            val nowSec = System.currentTimeMillis() / 1000L
+            expSec <= nowSec + leewaySeconds
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Parses common signed-URL expiration timestamps (`expires`, `exp`, `e`, or S3/R2
+     * `X-Amz-Date` + `X-Amz-Expires`) into epoch milliseconds, or null if none found.
+     */
+    fun parseUrlExpiryMs(url: String?): Long? {
+        if (url.isNullOrBlank()) return null
+        val httpUrl = url.toHttpUrlOrNull() ?: return null
+
+        val directParam = listOf("expires", "exp", "e")
+            .firstNotNullOfOrNull { name -> httpUrl.queryParameter(name)?.trim() }
+        if (!directParam.isNullOrEmpty()) {
+            val num = directParam.toLongOrNull()
+            if (num != null) {
+                return when {
+                    num in 1_000_000_000L..9_999_999_999L -> num * 1000L
+                    num in 1_000_000_000_000L..9_999_999_999_999L -> num
+                    else -> null
+                }
+            }
+        }
+
+        val amzDate = httpUrl.queryParameter("X-Amz-Date") ?: httpUrl.queryParameter("x-amz-date")
+        val amzExpires = (httpUrl.queryParameter("X-Amz-Expires") ?: httpUrl.queryParameter("x-amz-expires"))
+            ?.toLongOrNull()
+        if (!amzDate.isNullOrBlank() && amzExpires != null && amzExpires > 0L) {
+            return runCatching {
+                val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val startMs = fmt.parse(amzDate)?.time ?: return@runCatching null
+                startMs + amzExpires * 1000L
+            }.getOrNull()
+        }
+        return null
+    }
+
+    /** True when either the URL signature timestamp or a Bearer JWT header is expired/imminent. */
+    fun isAuthOrUrlExpired(
+        url: String?,
+        headers: Map<String, String> = emptyMap(),
+        leewayMs: Long = 60_000L,
+    ): Boolean {
+        val nowMs = System.currentTimeMillis()
+        val urlExpMs = parseUrlExpiryMs(url)
+        if (urlExpMs != null && urlExpMs <= nowMs + leewayMs) {
+            return true
+        }
+        val authValue = headers.entries.firstOrNull {
+            it.key.equals("Authorization", ignoreCase = true)
+        }?.value
+        if (!authValue.isNullOrBlank() && authValue.startsWith("Bearer ", ignoreCase = true)) {
+            if (isJwtExpired(authValue, leewaySeconds = leewayMs / 1000L)) {
+                return true
+            }
+        }
+        return false
+    }
+
     /** Returns recommended soft TTL for a cached link without deleting the user's disk cache. */
     fun recommendedCacheTtlMs(url: String?, maxRetentionDays: Int): Long {
         val maxMs = maxRetentionDays.coerceIn(1, 7) * 24L * 60L * 60L * 1000L
@@ -157,11 +240,14 @@ object StreamProber {
         link: ExtractorLink,
         method: String,
         withRangeHeader: Boolean,
+        extraCookie: String? = null,
     ): Request {
         val builder = Request.Builder().url(targetUrl)
         val isPixeldrain = CS3IPlayer.isPixeldrainUrl(targetUrl)
         val headers = link.headers
         var hasUserAgent = false
+        var hasAuthorization = false
+        var hasCookie = false
 
         if (headers.isNotEmpty()) {
             for ((k, v) in headers) {
@@ -169,7 +255,28 @@ object StreamProber {
                 if (lower in STRIPPED_HEADERS || v.isBlank()) continue
                 if (isPixeldrain && (lower == "referer" || lower == "origin" || lower == "cookie")) continue
                 if (lower == "user-agent") hasUserAgent = true
+                if (lower == "authorization") hasAuthorization = true
+                if (lower == "cookie") hasCookie = true
                 builder.header(k.trim(), v)
+            }
+        }
+        // Extract HTTP Basic Auth from URI userInfo (matching CS3IPlayer.createVideoSource).
+        if (!hasAuthorization) {
+            runCatching {
+                val userInfo = URI(targetUrl).rawUserInfo
+                if (!userInfo.isNullOrEmpty() && userInfo.contains(':')) {
+                    val decoded = java.net.URLDecoder.decode(userInfo, Charsets.UTF_8.name())
+                    val encoded = Base64.encodeToString(decoded.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    builder.header("Authorization", "Basic $encoded")
+                }
+            }
+        }
+        if (!isPixeldrain && !hasCookie) {
+            val cookieValue = extraCookie?.takeIf { it.isNotBlank() }
+                ?: runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+            if (cookieValue != null) {
+                builder.header("Cookie", cookieValue)
             }
         }
         if (!isPixeldrain && link.referer.isNotBlank() && headers.keys.none { it.equals("referer", ignoreCase = true) }) {
@@ -231,6 +338,19 @@ object StreamProber {
             )
         }
 
+        if (isAuthOrUrlExpired(targetUrl, link.headers)) {
+            return@withContext ProbeResult(
+                link = link,
+                playable = false,
+                httpCode = 401,
+                ttfbMs = 1L,
+                finalUrl = targetUrl,
+                contentType = null,
+                supportsRanges = null,
+                failureReason = "Token/URL expired",
+            )
+        }
+
         val now = System.currentTimeMillis()
         verdictCache[targetUrl]?.let { cached ->
             val ttl = if (cached.result.playable) HEALTHY_CACHE_TTL_MS else FAILED_CACHE_TTL_MS
@@ -259,8 +379,8 @@ object StreamProber {
                 val headResult = executeProbe(targetUrl, link, method = "HEAD", withRange = false, isM3u8 = false)
                 when {
                     headResult.playable -> headResult
-                    headResult.httpCode in setOf(400, 403, 405, 501) -> {
-                        // Many CDNs reject HEAD while happily serving ranged GETs.
+                    headResult.httpCode in setOf(400, 401, 403, 405, 501) -> {
+                        // Many CDNs reject HEAD (including signed GET-only URLs returning 401) while serving ranged GETs.
                         executeProbe(targetUrl, link, method = "GET", withRange = true, isM3u8 = false)
                     }
                     else -> headResult
@@ -319,6 +439,15 @@ object StreamProber {
                 }
 
                 if (code !in 200..299 && code != 206) {
+                    val reason = if (code == 401) {
+                        val scheme = resp.header("WWW-Authenticate")
+                            ?.substringBefore(' ')
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                        if (scheme != null) "HTTP 401 ($scheme)" else "HTTP 401"
+                    } else {
+                        "HTTP $code"
+                    }
                     return ProbeResult(
                         link = link,
                         playable = false,
@@ -327,7 +456,7 @@ object StreamProber {
                         finalUrl = finalUrl,
                         contentType = contentType,
                         supportsRanges = supportsRanges,
-                        failureReason = "HTTP $code",
+                        failureReason = reason,
                     )
                 }
 
@@ -383,6 +512,11 @@ object StreamProber {
 
                 // Return the parsed HLS target to probe after `resp.use` closes this connection.
                 if (hlsFirstUrl != null) {
+                    val setCookies = resp.headers("Set-Cookie")
+                        .mapNotNull { it.substringBefore(';').trim().takeIf { p -> p.contains('=') } }
+                        .joinToString("; ")
+                        .takeIf { it.isNotBlank() }
+                    val cookieSuffix = setCookies?.let { "\nCOOKIE:$it" }.orEmpty()
                     return@use ProbeResult(
                         link = link,
                         playable = true,
@@ -391,7 +525,7 @@ object StreamProber {
                         finalUrl = finalUrl,
                         contentType = contentType,
                         supportsRanges = supportsRanges,
-                        failureReason = if (hlsIsMaster) "HLS_MASTER:$hlsFirstUrl" else "HLS_SEG:$hlsFirstUrl",
+                        failureReason = (if (hlsIsMaster) "HLS_MASTER:$hlsFirstUrl" else "HLS_SEG:$hlsFirstUrl") + cookieSuffix,
                     )
                 }
 
@@ -412,13 +546,16 @@ object StreamProber {
                     return@let baseResult
                 }
                 val isMaster = marker.startsWith("HLS_MASTER:")
-                val target = marker.substringAfter(':')
+                val mainPart = marker.substringBefore("\nCOOKIE:")
+                val forwardedCookie = if (marker.contains("\nCOOKIE:")) marker.substringAfter("\nCOOKIE:") else null
+                val target = mainPart.substringAfter(':')
                 val cleanBase = baseResult.copy(failureReason = null)
                 probeHlsFirstSegment(
                     initialUrl = target,
                     isMaster = isMaster,
                     link = link,
                     baseResult = cleanBase,
+                    forwardedCookie = forwardedCookie,
                 )
             }
         } catch (t: SocketTimeoutException) {
@@ -505,15 +642,24 @@ object StreamProber {
         isMaster: Boolean,
         link: ExtractorLink,
         baseResult: ProbeResult,
+        forwardedCookie: String? = null,
     ): ProbeResult {
         var segmentUrl: String? = if (isMaster) null else initialUrl
+        var activeCookie: String? = forwardedCookie
 
         if (isMaster) {
             val variantResult = runCatching {
-                val req = buildRequest(initialUrl, link, method = "GET", withRangeHeader = false)
+                val req = buildRequest(initialUrl, link, method = "GET", withRangeHeader = false, extraCookie = activeCookie)
                 probeClient.newCall(req).execute().use { resp ->
                     val code = resp.code
                     val finalUrl = resp.request.url.toString()
+                    val newCookies = resp.headers("Set-Cookie")
+                        .mapNotNull { it.substringBefore(';').trim().takeIf { p -> p.contains('=') } }
+                        .joinToString("; ")
+                        .takeIf { it.isNotBlank() }
+                    if (newCookies != null) {
+                        activeCookie = if (activeCookie.isNullOrBlank()) newCookies else "$activeCookie; $newCookies"
+                    }
                     if (code !in 200..299 && code != 206) {
                         return@use code to null
                     }
@@ -546,14 +692,23 @@ object StreamProber {
 
         val targetSeg = segmentUrl ?: return baseResult
         return runCatching {
-            val segReq = buildRequest(targetSeg, link, method = "GET", withRangeHeader = true)
+            val segReq = buildRequest(targetSeg, link, method = "GET", withRangeHeader = true, extraCookie = activeCookie)
             probeClient.newCall(segReq).execute().use { resp ->
                 val segCode = resp.code
                 if (segCode !in 200..299 && segCode != 206) {
+                    val reason = if (segCode == 401) {
+                        val scheme = resp.header("WWW-Authenticate")
+                            ?.substringBefore(' ')
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                        if (scheme != null) "HLS segment HTTP 401 ($scheme)" else "HLS segment HTTP 401"
+                    } else {
+                        "HLS segment HTTP $segCode"
+                    }
                     baseResult.copy(
                         playable = false,
                         httpCode = segCode,
-                        failureReason = "HLS segment HTTP $segCode",
+                        failureReason = reason,
                     )
                 } else {
                     baseResult
