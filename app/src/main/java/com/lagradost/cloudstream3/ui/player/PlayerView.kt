@@ -664,7 +664,7 @@ class PlayerView @JvmOverloads constructor(
     fun playerError(exception: Throwable) {
         fun showErrorToast(message: String) {
             if (callbacks?.hasNextMirror() == true) {
-                showToast(message, Toast.LENGTH_SHORT)
+                // Backup mirrors remain: switch silently without flashing scary HTTP 403/2004 toasts.
                 callbacks?.nextMirror()
             } else {
                 showToast(

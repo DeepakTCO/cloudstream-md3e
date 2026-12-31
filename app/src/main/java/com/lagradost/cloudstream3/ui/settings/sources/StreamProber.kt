@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.InterruptedIOException
@@ -345,16 +346,19 @@ object StreamProber {
                     )
                 }
 
-                // For HLS playlists, peek the opening bytes to ensure it's a real #EXTM3U playlist.
+                // For HLS playlists, peek up to 16KB to verify #EXTM3U and capture the first
+                // variant/segment URL so we can catch playlist-200 / segment-403 traps before playback.
+                var hlsFirstUrl: String? = null
+                var hlsIsMaster = false
                 if (method == "GET" && (isM3u8 || contentType?.contains("mpegurl", ignoreCase = true) == true)) {
                     val body = resp.body
-                    val prefix = if (body != null) {
+                    val manifestText = if (body != null) {
                         val src = body.source()
-                        src.request(512)
-                        val bytes = src.buffer.snapshot(minOf(src.buffer.size, 512L).toInt()).utf8()
-                        bytes
+                        runCatching { src.request(16_384L) }
+                        val size = minOf(src.buffer.size, 16_384L).toInt()
+                        if (size > 0) src.buffer.snapshot(size).utf8() else ""
                     } else ""
-                    val trimmed = prefix.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+                    val trimmed = manifestText.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
                     if (trimmed.isNotEmpty() && !trimmed.startsWith("#EXTM3U")) {
                         val looksHtml = trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
                             trimmed.startsWith("<html", ignoreCase = true)
@@ -370,6 +374,25 @@ object StreamProber {
                             failureReason = if (looksHtml) "HTML returned for m3u8" else "Not an m3u8 playlist",
                         )
                     }
+                    if (trimmed.startsWith("#EXTM3U")) {
+                        val parsed = extractFirstHlsUrl(trimmed, finalUrl)
+                        hlsIsMaster = parsed.first
+                        hlsFirstUrl = parsed.second
+                    }
+                }
+
+                // Return the parsed HLS target to probe after `resp.use` closes this connection.
+                if (hlsFirstUrl != null) {
+                    return@use ProbeResult(
+                        link = link,
+                        playable = true,
+                        httpCode = code,
+                        ttfbMs = ttfb,
+                        finalUrl = finalUrl,
+                        contentType = contentType,
+                        supportsRanges = supportsRanges,
+                        failureReason = if (hlsIsMaster) "HLS_MASTER:$hlsFirstUrl" else "HLS_SEG:$hlsFirstUrl",
+                    )
                 }
 
                 ProbeResult(
@@ -380,6 +403,22 @@ object StreamProber {
                     finalUrl = finalUrl,
                     contentType = contentType,
                     supportsRanges = supportsRanges,
+                )
+            }.let { baseResult ->
+                val marker = baseResult.failureReason
+                if (!baseResult.playable || marker == null ||
+                    (!marker.startsWith("HLS_MASTER:") && !marker.startsWith("HLS_SEG:"))
+                ) {
+                    return@let baseResult
+                }
+                val isMaster = marker.startsWith("HLS_MASTER:")
+                val target = marker.substringAfter(':')
+                val cleanBase = baseResult.copy(failureReason = null)
+                probeHlsFirstSegment(
+                    initialUrl = target,
+                    isMaster = isMaster,
+                    link = link,
+                    baseResult = cleanBase,
                 )
             }
         } catch (t: SocketTimeoutException) {
@@ -421,5 +460,105 @@ object StreamProber {
                 failureReason = t.message ?: t::class.java.simpleName,
             )
         }
+    }
+
+    private fun extractFirstHlsUrl(manifest: String, baseUrl: String): Pair<Boolean, String?> {
+        val baseHttpUrl = baseUrl.toHttpUrlOrNull() ?: return false to null
+        val isMaster = manifest.contains("#EXT-X-STREAM-INF", ignoreCase = true)
+        var afterStreamInf = false
+
+        for (rawLine in manifest.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+
+            if (!isMaster && line.startsWith("#EXT-X-MAP:", ignoreCase = true)) {
+                val uriMatch = Regex("""URI\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(line)
+                val mapUri = uriMatch?.groupValues?.getOrNull(1)?.trim()
+                if (!mapUri.isNullOrEmpty()) {
+                    val resolved = baseHttpUrl.resolve(mapUri)?.toString()
+                    if (resolved != null && (resolved.startsWith("http://") || resolved.startsWith("https://"))) {
+                        return false to resolved
+                    }
+                }
+                continue
+            }
+
+            if (line.startsWith("#")) {
+                if (isMaster && line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
+                    afterStreamInf = true
+                }
+                continue
+            }
+
+            if (isMaster && !afterStreamInf) continue
+
+            val resolved = baseHttpUrl.resolve(line)?.toString()
+            if (resolved != null && (resolved.startsWith("http://") || resolved.startsWith("https://"))) {
+                return isMaster to resolved
+            }
+        }
+        return isMaster to null
+    }
+
+    private fun probeHlsFirstSegment(
+        initialUrl: String,
+        isMaster: Boolean,
+        link: ExtractorLink,
+        baseResult: ProbeResult,
+    ): ProbeResult {
+        var segmentUrl: String? = if (isMaster) null else initialUrl
+
+        if (isMaster) {
+            val variantResult = runCatching {
+                val req = buildRequest(initialUrl, link, method = "GET", withRangeHeader = false)
+                probeClient.newCall(req).execute().use { resp ->
+                    val code = resp.code
+                    val finalUrl = resp.request.url.toString()
+                    if (code !in 200..299 && code != 206) {
+                        return@use code to null
+                    }
+                    val body = resp.body
+                    val text = if (body != null) {
+                        val src = body.source()
+                        runCatching { src.request(16_384L) }
+                        val size = minOf(src.buffer.size, 16_384L).toInt()
+                        if (size > 0) src.buffer.snapshot(size).utf8() else ""
+                    } else ""
+                    val trimmed = text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+                    if (trimmed.startsWith("#EXTM3U")) {
+                        code to extractFirstHlsUrl(trimmed, finalUrl).second
+                    } else {
+                        code to null
+                    }
+                }
+            }.getOrNull() ?: return baseResult
+
+            val (varCode, firstSeg) = variantResult
+            if (varCode !in 200..299 && varCode != 206) {
+                return baseResult.copy(
+                    playable = false,
+                    httpCode = varCode,
+                    failureReason = "HLS variant HTTP $varCode",
+                )
+            }
+            segmentUrl = firstSeg
+        }
+
+        val targetSeg = segmentUrl ?: return baseResult
+        return runCatching {
+            val segReq = buildRequest(targetSeg, link, method = "GET", withRangeHeader = true)
+            probeClient.newCall(segReq).execute().use { resp ->
+                val segCode = resp.code
+                if (segCode !in 200..299 && segCode != 206) {
+                    baseResult.copy(
+                        playable = false,
+                        httpCode = segCode,
+                        failureReason = "HLS segment HTTP $segCode",
+                    )
+                } else {
+                    baseResult
+                }
+            }
+        }.getOrDefault(baseResult)
     }
 }

@@ -2058,12 +2058,16 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         // If we are in an auto mode and have multiple un-errored candidates without a fresh
-        // cached last-played link, race the top distinct CDN hosts in parallel first.
+        // cached last-played link (or after switching networks / on expiring hosts), race first.
+        val isNearExpiry = ctx != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)
+        val networkChanged = ctx != null && VideoLinksDiskCache.isNetworkChanged(ctx, cachedEntry)
+        val isExpiring = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isExpiringUrl(lastPlayedUrl)
+        val shouldRefreshCached = ctx != null && preferredCachedLink != null && (isNearExpiry || networkChanged)
         val usableCandidates = viewModel.state.links.filter { it !in viewModel.state.erroredLinks }
         val shouldRace = ctx != null &&
             mode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL &&
             usableCandidates.size > 1 &&
-            (preferredCachedLink == null || VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl))
+            (preferredCachedLink == null || isNearExpiry || networkChanged || isExpiring)
 
         if (shouldRace && smartRaceJob?.isActive != true) {
             smartRaceJob = lifecycleScope.launch {
@@ -2075,7 +2079,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 viewModel.releasePriorityGate()
                 loadLink(chosen, false)
                 showPlayerMetadata()
-                if (preferredCachedLink != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)) {
+                if (shouldRefreshCached) {
                     viewModel.refreshLinksInBackground()
                 }
             }
@@ -2091,7 +2095,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         viewModel.releasePriorityGate()
         loadLink(firstAvailableLink, false)
         showPlayerMetadata()
-        if (ctx != null && preferredCachedLink != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)) {
+        if (shouldRefreshCached) {
             viewModel.refreshLinksInBackground()
         }
     }

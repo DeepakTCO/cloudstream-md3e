@@ -967,6 +967,7 @@ class CS3IPlayer : IPlayer {
         enum class TransportMode {
             CRONET,
             OKHTTP_DEFAULT,
+            OKHTTP_HTTP1_HEADERS,
             OKHTTP_HTTP1_CLEAN,
             DEFAULT_HTTP_CLEAN,
         }
@@ -1151,6 +1152,13 @@ class CS3IPlayer : IPlayer {
                     Log.d(TAG, "Using clean HTTP/1.1 OkHttpDataSource for ${link.url}")
                     OkHttpDataSource.Factory(
                         buildVideoOkHttpClient(interceptor = null, forceHttp1 = true)
+                    ).setUserAgent(userAgent)
+                }
+
+                TransportMode.OKHTTP_HTTP1_HEADERS -> {
+                    Log.d(TAG, "Using HTTP/1.1 OkHttpDataSource (headers preserved) for ${link.url}")
+                    OkHttpDataSource.Factory(
+                        buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = true)
                     ).setUserAgent(userAgent)
                 }
 
@@ -2244,6 +2252,7 @@ class CS3IPlayer : IPlayer {
 
                                 val nextMode = listOf(
                                     TransportMode.OKHTTP_DEFAULT,
+                                    TransportMode.OKHTTP_HTTP1_HEADERS,
                                     TransportMode.OKHTTP_HTTP1_CLEAN,
                                     TransportMode.DEFAULT_HTTP_CLEAN,
                                 ).firstOrNull { it !in triedTransportModesForCurrentLink }
