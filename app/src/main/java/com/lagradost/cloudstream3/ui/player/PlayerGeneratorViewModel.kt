@@ -501,11 +501,16 @@ class PlayerGeneratorViewModel : ViewModel() {
      * Re-fetches fresh links (`clearCache = true`) without emitting [Resource.Loading],
      * so an active player never snaps back to the full-screen Skip Loading overlay.
      */
-    fun refreshLinksInBackground(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
+    fun refreshLinksInBackground(
+        sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP,
+        onFinished: ((foundNewLink: Boolean) -> Unit)? = null,
+    ) {
         Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
         val index = episodeIndex
         val activeInstance = state.instance
+        val existingCount = state.links.size
+        var addedNew = false
         currentJob = viewModelScope.launchSafe {
             safeApiCall {
                 generator?.generateLinks(
@@ -514,7 +519,15 @@ class PlayerGeneratorViewModel : ViewModel() {
                     callback = { link ->
                         if (isActive) {
                             modifyState {
-                                if (instance != activeInstance) this else add(link)
+                                if (instance != activeInstance) {
+                                    this
+                                } else {
+                                    val updated = add(link)
+                                    if (updated.links.size > existingCount || link !in erroredLinks) {
+                                        addedNew = true
+                                    }
+                                    updated
+                                }
                             }
                         }
                     },
@@ -529,6 +542,9 @@ class PlayerGeneratorViewModel : ViewModel() {
                     },
                 )
                 Unit
+            }
+            if (isActive && state.instance == activeInstance) {
+                onFinished?.invoke(addedNew)
             }
         }
     }

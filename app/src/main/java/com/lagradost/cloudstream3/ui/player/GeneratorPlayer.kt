@@ -1698,13 +1698,17 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
 
         val playbackCode = (exception as? androidx.media3.common.PlaybackException)?.errorCode
+        val httpCode = CS3IPlayer.findInvalidResponseCode(exception)
         val isHttpError =
             playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        val isReadPositionError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                httpCode == 416
         val isContainerError =
             playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
 
-        // Evict dead HTTP responses or mislabeled/HTML error pages from persistent media cache
-        if ((isHttpError || isContainerError) && currentUrl != "unknown") {
+        // Evict dead HTTP responses, out-of-range byte cache entries, or mislabeled/HTML error pages.
+        if ((isHttpError || isReadPositionError || isContainerError) && currentUrl != "unknown") {
             CS3IPlayer.evictCacheForUrl(currentUrl)
         }
 
@@ -1723,7 +1727,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
-        // If cached links are exhausted or stale and failed with HTTP 403/404/410 (2004),
+        // If cached links are exhausted or stale and failed with HTTP 401/403/404/410/416 (2004),
         // refresh fresh links in the background while staying inside the player UI (never
         // wiping back to the full-screen Skip Loading overlay).
         if (::viewModel.isInitialized &&
@@ -1734,7 +1738,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             val hasDiskCachedEp = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
                 context?.let { ctx -> VideoLinksDiskCache.load(ctx, ep.apiName, ep.id) != null }
             } == true
-            val shouldRefreshNow = viewModel.restoredFromDiskCache || hasDiskCachedEp || isHttpError
+            val shouldRefreshNow = viewModel.restoredFromDiskCache || hasDiskCachedEp || isHttpError || isReadPositionError
             if (shouldRefreshNow) {
                 attemptedExpiredLinkRefresh = true
                 pendingBackgroundRefresh = true
@@ -1742,7 +1746,15 @@ class GeneratorPlayer : FullScreenPlayer() {
                     (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
                         ?: viewModel.savedPositionMs.takeIf { it > 0L }
                 viewModel.forceClearCache = true
-                viewModel.refreshLinksInBackground()
+                viewModel.refreshLinksInBackground { foundNew ->
+                    activity?.runOnUiThread {
+                        if (pendingBackgroundRefresh && !foundNew && isAdded) {
+                            pendingBackgroundRefresh = false
+                            pendingExpiredReloadPositionMs = null
+                            super.playerError(exception)
+                        }
+                    }
+                }
                 return
             }
         }
@@ -1950,6 +1962,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun minimizeToMiniPlayer() {
         val host = activity as? MainActivity ?: return
+        if (!isLayout(PHONE or com.lagradost.cloudstream3.ui.settings.Globals.TV or com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR)) {
+            com.lagradost.cloudstream3.ui.settings.Globals.run { host.updateTv() }
+        }
         if (!isLayout(PHONE) || !::viewModel.isInitialized) return
         val pipEnabled = PreferenceManager.getDefaultSharedPreferences(host)
             .getBoolean(host.getString(R.string.pip_enabled_key), true)
@@ -1975,21 +1990,35 @@ class GeneratorPlayer : FullScreenPlayer() {
             selectedSubtitle = currentSelectedSubtitles ?: viewModel.activeSelectedSubtitle,
         )
         val reopen: (MiniPlayer.Session) -> Unit = { saved ->
-            host.navigate(
-                R.id.global_to_navigation_player,
-                newInstance(saved.generator, saved.index, saved.syncData)
-            )
+            if (!host.isFinishing && !host.isDestroyed) {
+                host.navigate(
+                    R.id.global_to_navigation_player,
+                    newInstance(saved.generator, saved.index, saved.syncData)
+                )
+            }
         }
         // Without a live player (being swapped or reloaded) the window loads the video itself.
         if (loading || running.currentExoPlayer == null) {
-            MiniPlayer.showLoading(host, session, reopen)
+            if (!MiniPlayer.showLoading(host, session, reopen)) {
+                handedToMiniPlayer = false
+            }
             return
         }
         // Hand the running player over, so closing this screen releases an empty one instead.
         playerView?.player = null
         player = CS3IPlayer()
         isPlayerActive.set(false)
-        MiniPlayer.show(host, running, session, buffering, reopen)
+        if (!MiniPlayer.show(host, running, session, buffering, reopen)) {
+            player = running
+            playerView?.player = running.currentExoPlayer
+            isPlayerActive.set(true)
+            handedToMiniPlayer = false
+        }
+    }
+
+    override fun onResume() {
+        handedToMiniPlayer = false
+        super.onResume()
     }
 
     override fun onUserExitPlayer() {

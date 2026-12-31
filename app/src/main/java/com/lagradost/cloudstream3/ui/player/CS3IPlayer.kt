@@ -124,10 +124,14 @@ import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.SoftwareDecoding
 import kotlinx.coroutines.delay
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import org.chromium.net.CronetEngine
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.uuid.toJavaUuid
 
 const val TAG = "CS3ExoPlayer"
@@ -160,6 +164,8 @@ class CS3IPlayer : IPlayer {
     /** Set once the current load has played, so a later pause is not undone. */
     private var hasStartedPlaying = false
     private var resumeOnReturn = false
+    private var userExplicitlyPaused = false
+    private var isPausedForBackground = false
     private var exoPlayer: ExoPlayer? = null
         set(value) {
             // If the old value is not null then the player has not been properly released.
@@ -177,8 +183,11 @@ class CS3IPlayer : IPlayer {
     var videoBufferMs = 0L
     private var bypassCacheForCurrentLoad: Boolean = false
     private var forceAutoMimeForCurrentLoad: Boolean = false
-    private var forceDefaultHttpForCurrentLoad: Boolean = false
-    private var usedHttpFallbackForCurrentLink: Boolean = false
+    private var currentTransportMode: TransportMode? = null
+    private var pendingTransportMode: TransportMode? = null
+    private val triedTransportModesForCurrentLink = mutableSetOf<TransportMode>()
+    private var currentLinkUrlForFallback: String? = null
+    private val cacheBypassUrls = ConcurrentHashMap.newKeySet<String>()
 
     val imageGenerator = IPreviewGenerator.new()
 
@@ -346,6 +355,8 @@ class CS3IPlayer : IPlayer {
 
         // Every new load starts playing, unless the caller or "start videos paused" says no.
         isPlaying = autoPlay ?: true
+        userExplicitlyPaused = autoPlay == false
+        isPausedForBackground = false
         hasStartedPlaying = false
         resumeOnReturn = false
 
@@ -790,14 +801,18 @@ class CS3IPlayer : IPlayer {
 
     /** Pauses because the app or screen went away. A video still loading starts on return. */
     fun pauseForBackground() {
-        if (!hasStartedPlaying && isPlaying) resumeOnReturn = true
+        isPausedForBackground = true
+        if (!hasStartedPlaying && !userExplicitlyPaused) resumeOnReturn = true
         handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
     }
 
     fun resumeFromBackground() {
+        isPausedForBackground = false
         if (!resumeOnReturn) return
         resumeOnReturn = false
-        handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
+        if (!userExplicitlyPaused) {
+            handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
+        }
     }
 
     /** For a video loaded while the app is away. */
@@ -914,7 +929,97 @@ class CS3IPlayer : IPlayer {
             return source
         }
 
-        fun tryCreateEngine(context: Context, diskCacheSize: Long): CronetEngine? {
+        private val cronetExecutor by lazy { Executors.newSingleThreadExecutor() }
+
+        enum class TransportMode {
+            CRONET,
+            OKHTTP_DEFAULT,
+            OKHTTP_HTTP1_CLEAN,
+            DEFAULT_HTTP_CLEAN,
+        }
+
+        private val STRIPPED_REQUEST_HEADERS = setOf(
+            "host",
+            "range",
+            "content-length",
+            "connection",
+            "keep-alive",
+            "accept-encoding",
+            "transfer-encoding",
+        )
+
+        private val OKHTTP_DIRECT_KEYWORDS = listOf(
+            "fsl",
+            "hubcloud",
+            "hub-cloud",
+            "hubdrive",
+            "pixeldrain",
+            "r2.cloudflarestorage",
+            "r2.dev",
+            "workers.dev",
+            "gigabytes.icu",
+        )
+
+        private val PIXELDRAIN_SHARE_REGEX = Regex(
+            """^(https?://(?:[^/]+\.)?pixeldrain\.(?:com|dev|net))/u/([A-Za-z0-9_-]+)(?:[?#].*)?$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun isPixeldrainUrl(url: String): Boolean =
+            url.contains("pixeldrain.", ignoreCase = true)
+
+        private fun prefersOkHttpDirect(link: ExtractorLink): Boolean {
+            val haystack = "${link.url} ${link.name} ${link.source}".lowercase()
+            return OKHTTP_DIRECT_KEYWORDS.any { haystack.contains(it) }
+        }
+
+        private fun normalizePlaybackUrl(rawUrl: String): String {
+            val match = PIXELDRAIN_SHARE_REGEX.matchEntire(rawUrl.trim())
+            return if (match != null) {
+                "${match.groupValues[1]}/api/file/${match.groupValues[2]}"
+            } else {
+                rawUrl
+            }
+        }
+
+        fun findInvalidResponseCode(error: Throwable?): Int? {
+            var current: Throwable? = error
+            var depth = 0
+            while (current != null && depth < 10) {
+                if (current is HttpDataSource.InvalidResponseCodeException) {
+                    return current.responseCode
+                }
+                current = current.cause
+                depth++
+            }
+            return null
+        }
+
+        private fun buildVideoOkHttpClient(
+            interceptor: Interceptor?,
+            forceHttp1: Boolean,
+        ): OkHttpClient {
+            return app.baseClient.newBuilder()
+                // Media3 SimpleCache manages video byte caching; disabling OkHttp's HTTP cache
+                // prevents stale 206/403 responses or Content-Length mismatches.
+                .cache(null)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(true)
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .apply {
+                    if (forceHttp1) {
+                        protocols(listOf(Protocol.HTTP_1_1))
+                    }
+                    if (interceptor != null) {
+                        addInterceptor(interceptor)
+                    }
+                }
+                .build()
+        }
+
+        fun tryCreateEngine(context: Context, @Suppress("UNUSED_PARAMETER") diskCacheSize: Long): CronetEngine? {
             // Fast case, no need to recreate it
             cronetEngine?.let {
                 return it
@@ -922,23 +1027,17 @@ class CS3IPlayer : IPlayer {
 
             // https://gist.github.com/ShivamKumarJha/3c8398b47053ae05112d2a8f8b5de531
             return try {
-                val cacheDirectory = File(context.cacheDir, "CronetEngine")
-                cacheDirectory.deleteRecursively()
-                if (!cacheDirectory.exists()) {
-                    cacheDirectory.mkdirs()
-                }
                 CronetEngine.Builder(context)
-                    .enableBrotli(true)
+                    .enableBrotli(false)
                     .enableHttp2(true)
-                    .enableQuic(true)
-                    .setStoragePath(cacheDirectory.absolutePath)
+                    // QUIC/HTTP3 causes intermittent 400/403/2004 failures on many streaming CDNs.
+                    .enableQuic(false)
                     .setLibraryLoader(null)
-                    .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
+                    // SimpleCache already caches video bytes; disabling Cronet's HTTP cache prevents
+                    // stale 403/416/Content-Length entries from poisoning retries.
+                    .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISABLED, 0L)
                     .build().also { buildEngine ->
-                        Log.d(
-                            TAG,
-                            "Created CronetEngine with cache at ${cacheDirectory.absolutePath}"
-                        )
+                        Log.d(TAG, "Created CronetEngine (HTTP/2, no QUIC/HTTP cache)")
                         cronetEngine = buildEngine
                     }
             } catch (t: Throwable) {
@@ -952,20 +1051,34 @@ class CS3IPlayer : IPlayer {
             link: ExtractorLink,
             engine: CronetEngine?,
             interceptor: Interceptor?,
-            forceDefaultHttp: Boolean = false,
+            transportMode: TransportMode,
         ): HttpDataSource.Factory {
-            // Case-insensitive header merge so providers don't cause duplicate Referer/User-Agent headers (HTTP 400/401/403).
+            val stripCrossOriginHeaders =
+                transportMode == TransportMode.OKHTTP_HTTP1_CLEAN ||
+                    transportMode == TransportMode.DEFAULT_HTTP_CLEAN
+            val isPixeldrain = isPixeldrainUrl(link.url)
+
+            // Case-insensitive header merge so providers don't cause duplicate Referer/User-Agent headers (HTTP 400/401/403),
+            // and strip hop-by-hop / range / encoding headers that break byte-range streaming (HTTP 416 / error 2008).
             val normalizedHeaders = LinkedHashMap<String, String>()
             val seenKeys = HashSet<String>()
             for ((k, v) in link.headers) {
-                val lower = k.lowercase()
+                val lower = k.trim().lowercase()
+                if (lower in STRIPPED_REQUEST_HEADERS) continue
+                if ((stripCrossOriginHeaders || (isPixeldrain && !v.contains("pixeldrain.", ignoreCase = true))) &&
+                    (lower == "referer" || lower == "origin" || lower == "cookie")
+                ) {
+                    continue
+                }
                 if (seenKeys.add(lower)) {
-                    normalizedHeaders[k] = v
+                    normalizedHeaders[k.trim()] = v
                 }
             }
-            if (link.referer.isNotBlank() && "referer" !in seenKeys) {
-                normalizedHeaders["Referer"] = link.referer
-                seenKeys.add("referer")
+            if (link.referer.isNotBlank() && "referer" !in seenKeys && !stripCrossOriginHeaders) {
+                if (!isPixeldrain || link.referer.contains("pixeldrain.", ignoreCase = true)) {
+                    normalizedHeaders["Referer"] = link.referer
+                    seenKeys.add("referer")
+                }
             }
             // Extract HTTP Basic Auth from URI userInfo (same behavior as Just Player).
             if ("authorization" !in seenKeys) {
@@ -979,37 +1092,58 @@ class CS3IPlayer : IPlayer {
                     }
                 }
             }
+            // Force uncompressed byte streams so Content-Length and byte-range offsets always match (prevents 416 / 2008).
+            normalizedHeaders["Accept-Encoding"] = "identity"
 
-            val userAgent = normalizedHeaders.entries.find {
-                it.key.equals("User-Agent", ignoreCase = true)
-            }?.value ?: USER_AGENT
-
-            val source = if (forceDefaultHttp) {
-                Log.d(TAG, "Using clean DefaultHttpDataSource fallback for $link")
-                DefaultHttpDataSource.Factory()
-                    .setUserAgent(userAgent)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(CRONET_TIMEOUT_MS)
-                    .setReadTimeoutMs(CRONET_TIMEOUT_MS)
-            } else if (interceptor == null) {
-                if (engine == null) {
-                    Log.d(TAG, "Using OkHttpDataSource fallback for $link")
-                    OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
-                } else {
-                    Log.d(TAG, "Using CronetDataSource for $link")
-                    CronetDataSource.Factory(engine, Executors.newSingleThreadExecutor())
-                        .setUserAgent(userAgent)
-                        .setConnectionTimeoutMs(CRONET_TIMEOUT_MS)
-                        .setReadTimeoutMs(CRONET_TIMEOUT_MS)
-                        .setResetTimeoutOnRedirects(true)
-                        .setHandleSetCookieRequests(true)
-                }
+            val userAgent = if (stripCrossOriginHeaders) {
+                normalizedHeaders.keys.removeAll { it.equals("User-Agent", ignoreCase = true) }
+                USER_AGENT
             } else {
-                Log.d(TAG, "Using OkHttpDataSource for $link")
-                val client = app.baseClient.newBuilder()
-                    .addInterceptor(interceptor)
-                    .build()
-                OkHttpDataSource.Factory(client).setUserAgent(userAgent)
+                normalizedHeaders.entries.find {
+                    it.key.equals("User-Agent", ignoreCase = true)
+                }?.value ?: USER_AGENT
+            }
+
+            val source: HttpDataSource.Factory = when (transportMode) {
+                TransportMode.DEFAULT_HTTP_CLEAN -> {
+                    Log.d(TAG, "Using clean DefaultHttpDataSource for ${link.url}")
+                    DefaultHttpDataSource.Factory()
+                        .setUserAgent(userAgent)
+                        .setAllowCrossProtocolRedirects(true)
+                        .setConnectTimeoutMs(CRONET_TIMEOUT_MS)
+                        .setReadTimeoutMs(30_000)
+                }
+
+                TransportMode.OKHTTP_HTTP1_CLEAN -> {
+                    Log.d(TAG, "Using clean HTTP/1.1 OkHttpDataSource for ${link.url}")
+                    OkHttpDataSource.Factory(
+                        buildVideoOkHttpClient(interceptor = null, forceHttp1 = true)
+                    ).setUserAgent(userAgent)
+                }
+
+                TransportMode.OKHTTP_DEFAULT -> {
+                    Log.d(TAG, "Using OkHttpDataSource (DoH/Conscrypt) for ${link.url}")
+                    OkHttpDataSource.Factory(
+                        buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = false)
+                    ).setUserAgent(userAgent)
+                }
+
+                TransportMode.CRONET -> {
+                    if (interceptor != null || engine == null) {
+                        Log.d(TAG, "Using OkHttpDataSource for ${link.url}")
+                        OkHttpDataSource.Factory(
+                            buildVideoOkHttpClient(interceptor = interceptor, forceHttp1 = false)
+                        ).setUserAgent(userAgent)
+                    } else {
+                        Log.d(TAG, "Using CronetDataSource for ${link.url}")
+                        CronetDataSource.Factory(engine, cronetExecutor)
+                            .setUserAgent(userAgent)
+                            .setConnectionTimeoutMs(CRONET_TIMEOUT_MS)
+                            .setReadTimeoutMs(30_000)
+                            .setResetTimeoutOnRedirects(true)
+                            .setHandleSetCookieRequests(true)
+                    }
+                }
             }
 
             return source.apply {
@@ -1238,6 +1372,8 @@ class CS3IPlayer : IPlayer {
             exoPlayer?.apply {
                 when (event) {
                     CSPlayerEvent.Play -> {
+                        userExplicitlyPaused = false
+                        isPlaying = true
                         event(PlayEvent(source))
                         // If the player was stopped (e.g. notification dismissed) it lands in
                         // STATE_IDLE. A bare play() call is a no-op in that state, re-prepare and
@@ -1259,6 +1395,10 @@ class CS3IPlayer : IPlayer {
                     }
 
                     CSPlayerEvent.Pause -> {
+                        if (source == PlayerEventSource.UI) {
+                            userExplicitlyPaused = true
+                        }
+                        isPlaying = false
                         event(PauseEvent(source))
                         pause()
                     }
@@ -1605,9 +1745,12 @@ class CS3IPlayer : IPlayer {
             .also { it.assSupport = libass }
 
         // Create an online connection with cache for all online sources
+        val currentUrl = currentLink?.url
+        val skipCacheForUrl = bypassCacheForCurrentLoad ||
+            (currentUrl != null && currentUrl in cacheBypassUrls)
         val dataSourceFactory = if (onlineSource == null) {
             null
-        } else if (bypassCacheForCurrentLoad) {
+        } else if (skipCacheForUrl) {
             bypassCacheForCurrentLoad = false
             onlineSource
         } else {
@@ -1771,8 +1914,10 @@ class CS3IPlayer : IPlayer {
 
             val playWhenReady = if (settings.player.startPaused.get()) {
                 false
+            } else if (hasStartedPlaying) {
+                isPlaying
             } else {
-                isPlaying // this keep the current state of the player
+                !userExplicitlyPaused
             }
             isPlaying = playWhenReady
 
@@ -1891,6 +2036,18 @@ class CS3IPlayer : IPlayer {
 
                     when (playbackState) {
                         Player.STATE_READY -> {
+                            exoPlayer?.let { exo ->
+                                if (!hasStartedPlaying &&
+                                    !isPausedForBackground &&
+                                    !userExplicitlyPaused &&
+                                    !exo.playWhenReady &&
+                                    isPlayerActive &&
+                                    !settings.player.startPaused.get()
+                                ) {
+                                    exo.playWhenReady = true
+                                    isPlaying = true
+                                }
+                            }
                             onRenderFirst()
                         }
 
@@ -1957,29 +2114,81 @@ class CS3IPlayer : IPlayer {
                         }
 
 
-                        (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                        else -> {
+                            val httpCode = findInvalidResponseCode(error)
+                            val isReadPositionError =
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                                    httpCode == 416
+                            val isRecoverableIoError = isReadPositionError ||
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
                                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-                                && currentLink != null
-                                && !usedHttpFallbackForCurrentLink -> {
-                            val linkToRetry = currentLink!!
-                            val resumePos = (exoPlayer?.currentPosition ?: playbackPosition).coerceAtLeast(0L)
-                            Log.w(TAG, "Stream failed (${error.errorCodeName}); retrying once with clean DefaultHttpDataSource")
-                            usedHttpFallbackForCurrentLink = true
-                            forceDefaultHttpForCurrentLoad = true
-                            bypassCacheForCurrentLoad = true
-                            evictCacheForUrl(linkToRetry.url)
-                            playbackPosition = resumePos
-                            Handler(Looper.getMainLooper()).post {
-                                if (currentLink?.url == linkToRetry.url && isPlayerActive) {
-                                    reloadPlayer(context)
+                                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+
+                            val linkToRetry = currentLink
+                            if (isRecoverableIoError && linkToRetry != null) {
+                                val resumePos = (exoPlayer?.currentPosition ?: playbackPosition).coerceAtLeast(0L)
+                                val url = linkToRetry.url
+                                val wasUsingCache = url !in cacheBypassUrls && !bypassCacheForCurrentLoad
+
+                                // On 2008 (READ_POSITION_OUT_OF_RANGE) or HTTP 416, mark this URL to bypass
+                                // SimpleCache and retry once on the same transport before changing transports.
+                                if (isReadPositionError && wasUsingCache) {
+                                    cacheBypassUrls.add(url)
+                                    evictCacheForUrl(url)
+                                    bypassCacheForCurrentLoad = true
+                                    pendingTransportMode = currentTransportMode
+                                    playbackPosition = resumePos
+                                    Log.w(
+                                        TAG,
+                                        "Stream hit ${error.errorCodeName} (HTTP ${httpCode ?: "?"}); " +
+                                            "evicting & bypassing cache for $url at ${resumePos}ms"
+                                    )
+                                    Handler(Looper.getMainLooper()).post {
+                                        if (currentLink?.url == url && isPlayerActive) {
+                                            reloadPlayer(context)
+                                        }
+                                    }
+                                    return
+                                }
+
+                                val nextMode = listOf(
+                                    TransportMode.OKHTTP_DEFAULT,
+                                    TransportMode.OKHTTP_HTTP1_CLEAN,
+                                    TransportMode.DEFAULT_HTTP_CLEAN,
+                                ).firstOrNull { it !in triedTransportModesForCurrentLink }
+
+                                if (nextMode != null) {
+                                    if (isReadPositionError) {
+                                        cacheBypassUrls.add(url)
+                                    }
+                                    evictCacheForUrl(url)
+                                    bypassCacheForCurrentLoad = true
+                                    pendingTransportMode = nextMode
+                                    playbackPosition = resumePos
+                                    val delayMs = when (httpCode) {
+                                        429, 500, 502, 503, 504 -> 600L
+                                        else -> 0L
+                                    }
+                                    Log.w(
+                                        TAG,
+                                        "Stream failed (${error.errorCodeName}, HTTP ${httpCode ?: "?"}); " +
+                                            "retrying with $nextMode (bypassCache=true, delay=${delayMs}ms)"
+                                    )
+                                    val retryTask = Runnable {
+                                        if (currentLink?.url == url && isPlayerActive) {
+                                            reloadPlayer(context)
+                                        }
+                                    }
+                                    val mainHandler = Handler(Looper.getMainLooper())
+                                    if (delayMs > 0L) {
+                                        mainHandler.postDelayed(retryTask, delayMs)
+                                    } else {
+                                        mainHandler.post(retryTask)
+                                    }
+                                    return
                                 }
                             }
-                            return
-                        }
-
-                        else -> {
                             event(ErrorEvent(error))
                         }
                     }
@@ -2312,11 +2521,28 @@ class CS3IPlayer : IPlayer {
             }
             }
 
-            currentLink = link
+            val normalizedUrl = normalizePlaybackUrl(link.url)
+            val resolvedLink = if (normalizedUrl != link.url && link::class == ExtractorLink::class) {
+                @Suppress("DEPRECATION")
+                ExtractorLink(
+                    source = link.source,
+                    name = link.name,
+                    url = normalizedUrl,
+                    referer = link.referer,
+                    quality = link.quality,
+                    headers = link.headers,
+                    extractorData = link.extractorData,
+                    type = link.type,
+                    audioTracks = link.audioTracks,
+                )
+            } else {
+                link
+            }
+            currentLink = resolvedLink
 
 
-            val mediaItems = when (link) {
-                is ExtractorLinkPlayList -> link.playlist.map {
+            val mediaItems = when (resolvedLink) {
+                is ExtractorLinkPlayList -> resolvedLink.playlist.map {
                     MediaItemSlice(getMediaItem(mime, it.url), it.durationUs)
                 }
 
@@ -2324,14 +2550,14 @@ class CS3IPlayer : IPlayer {
                     listOf(
                         // Single sliced list with unset length
                         MediaItemSlice(
-                            getMediaItem(mime, link.url), Long.MIN_VALUE,
+                            getMediaItem(mime, resolvedLink.url), Long.MIN_VALUE,
                             drm = DrmMetadata(
-                                kid = link.kid,
-                                key = link.key,
-                                uuid = link.uuid.toJavaUuid(),
-                                kty = link.kty,
-                                licenseUrl = link.licenseUrl,
-                                keyRequestParameters = link.keyRequestParameters,
+                                kid = resolvedLink.kid,
+                                key = resolvedLink.key,
+                                uuid = resolvedLink.uuid.toJavaUuid(),
+                                kty = resolvedLink.kty,
+                                licenseUrl = resolvedLink.licenseUrl,
+                                keyRequestParameters = resolvedLink.keyRequestParameters,
                             )
                         )
                     )
@@ -2339,32 +2565,42 @@ class CS3IPlayer : IPlayer {
 
                 else -> listOf(
                     // Single sliced list with unset length
-                    MediaItemSlice(getMediaItem(mime, link.url), Long.MIN_VALUE)
+                    MediaItemSlice(getMediaItem(mime, resolvedLink.url), Long.MIN_VALUE)
                 )
             }
 
             // For DASH or HLS single streams (non-playlist), prefer the player's default
             // live position instead of starting at 0. Use TIME_UNSET to let ExoPlayer pick
             // the live/default position when no explicit start position was provided.
-            if (playbackPosition == 0L && (link.type == ExtractorLinkType.M3U8 || link.type == ExtractorLinkType.DASH)) {
+            if (playbackPosition == 0L && (resolvedLink.type == ExtractorLinkType.M3U8 || resolvedLink.type == ExtractorLinkType.DASH)) {
                 playbackPosition = TIME_UNSET
             }
 
-            val provider = getApiFromNameNull(link.source)
-            val interceptor: Interceptor? = provider?.getVideoInterceptor(link)
+            val provider = getApiFromNameNull(resolvedLink.source)
+            val interceptor: Interceptor? = provider?.getVideoInterceptor(resolvedLink)
 
-            val useDefaultHttp = forceDefaultHttpForCurrentLoad
-            forceDefaultHttpForCurrentLoad = false
-            if (!useDefaultHttp) {
-                usedHttpFallbackForCurrentLink = false
+            val selectedMode = pendingTransportMode
+            pendingTransportMode = null
+            if (selectedMode == null || currentLinkUrlForFallback != resolvedLink.url) {
+                currentLinkUrlForFallback = resolvedLink.url
+                triedTransportModesForCurrentLink.clear()
             }
+            val transportMode = selectedMode ?: if (prefersOkHttpDirect(resolvedLink) || interceptor != null) {
+                TransportMode.OKHTTP_DEFAULT
+            } else if (tryCreateEngine(context, simpleCacheSize) != null) {
+                TransportMode.CRONET
+            } else {
+                TransportMode.OKHTTP_DEFAULT
+            }
+            currentTransportMode = transportMode
+            triedTransportModesForCurrentLink.add(transportMode)
 
             val onlineSourceFactory =
                 createVideoSource(
-                    link = link,
-                    engine = if (useDefaultHttp) null else tryCreateEngine(context, simpleCacheSize),
+                    link = resolvedLink,
+                    engine = if (transportMode == TransportMode.CRONET) tryCreateEngine(context, simpleCacheSize) else null,
                     interceptor = interceptor,
-                    forceDefaultHttp = useDefaultHttp,
+                    transportMode = transportMode,
                 )
 
             val offlineSourceFactory = context.createOfflineSource()

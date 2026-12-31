@@ -85,16 +85,46 @@ fun modeToTheme(
 }
 
 private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
+    // Every container and accent role must be set so Material 3's baseline purple/lavender
+    // never leaks onto cards, icon circles, search bars, or dialogs.
+    fun tone(amount: Float) = lerp(background, onBackground, amount)
+    val lowest = background
+    val low = lerp(background, surfaceVariant, 0.36f)
+    val mid = lerp(background, surfaceVariant, 0.58f)
+    val high = surfaceVariant
+    val highest = lerp(surfaceVariant, onBackground, 0.08f)
+    val accentContainer = lerp(background, primary, 0.16f)
+    val onAccentContainer = lerp(primary, onBackground, 0.62f)
     lightColorScheme(
         primary = primary,
-        background = background,
-        surface = surface,
-        surfaceVariant = surfaceVariant,
-        surfaceContainer = surfaceContainer,
-        onBackground = onBackground,
-        onSurface = onBackground,
-        onSurfaceVariant = onSurfaceVariant,
         onPrimary = onPrimary,
+        primaryContainer = accentContainer,
+        onPrimaryContainer = onAccentContainer,
+        inversePrimary = lerp(primary, background, 0.55f),
+        secondary = lerp(primary, onBackground, 0.28f),
+        onSecondary = onPrimary,
+        secondaryContainer = lerp(background, primary, 0.14f),
+        onSecondaryContainer = onAccentContainer,
+        tertiary = primary,
+        onTertiary = onPrimary,
+        tertiaryContainer = accentContainer,
+        onTertiaryContainer = onAccentContainer,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onBackground,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = primary,
+        inverseSurface = onBackground,
+        inverseOnSurface = background,
+        surfaceContainerLowest = lowest,
+        surfaceContainerLow = low,
+        surfaceContainer = mid,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
+        outline = tone(0.42f),
+        outlineVariant = tone(0.18f),
     )
 } else {
     // Every container role must be set, otherwise Material's baseline purple-grey leaks through
@@ -108,22 +138,29 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
     val accentContainer = lerp(background, primary, 0.28f)
     darkColorScheme(
         primary = primary,
-        background = background,
-        surface = surface,
-        surfaceVariant = surfaceVariant,
-        surfaceContainer = mid,
-        onBackground = onBackground,
-        onSurface = onBackground,
-        onSurfaceVariant = onSurfaceVariant,
         onPrimary = onPrimary,
-        surfaceContainerLowest = background,
-        surfaceContainerLow = low,
-        surfaceContainerHigh = high,
-        surfaceContainerHighest = highest,
         primaryContainer = accentContainer,
         onPrimaryContainer = onBackground,
+        secondary = lerp(primary, onBackground, 0.25f),
+        onSecondary = onPrimary,
         secondaryContainer = accentContainer,
         onSecondaryContainer = onBackground,
+        tertiary = primary,
+        onTertiary = onPrimary,
+        tertiaryContainer = accentContainer,
+        onTertiaryContainer = onBackground,
+        background = background,
+        onBackground = onBackground,
+        surface = surface,
+        onSurface = onBackground,
+        surfaceVariant = surfaceVariant,
+        onSurfaceVariant = onSurfaceVariant,
+        surfaceTint = primary,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = low,
+        surfaceContainer = mid,
+        surfaceContainerHigh = high,
+        surfaceContainerHighest = highest,
         outline = tone(0.45f),
         outlineVariant = tone(0.22f),
     )

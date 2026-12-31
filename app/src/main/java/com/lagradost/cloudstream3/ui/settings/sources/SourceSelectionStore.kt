@@ -644,6 +644,49 @@ object SourceSelectionStore {
         persistAsync(ctx, snapshot)
     }
 
+    fun setPinnedExtensionsOrder(context: Context, orderedApiNames: List<String>) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val existing = current.pinnedExtensions
+            if (existing.isEmpty()) return
+            val existingByLower = existing.associateBy { it.trim().lowercase() }
+            val reordered = mutableListOf<String>()
+            val used = mutableSetOf<String>()
+            for (name in orderedApiNames) {
+                val key = name.trim().lowercase()
+                val match = existingByLower[key]
+                if (match != null && used.add(key)) {
+                    reordered.add(match)
+                }
+            }
+            // Keep any extension pinned concurrently while dragging so nothing is dropped.
+            for (name in existing) {
+                val key = name.trim().lowercase()
+                if (used.add(key)) {
+                    reordered.add(name)
+                }
+            }
+            if (reordered == existing) return
+            current.copy(pinnedExtensions = reordered).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun movePinnedExtension(context: Context, fromIndex: Int, toIndex: Int) {
+        val ctx = resolveContext(context) ?: return
+        val current = ensureLoaded(ctx).pinnedExtensions
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val mutable = current.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        setPinnedExtensionsOrder(ctx, mutable)
+    }
+
     fun getTopSources(context: Context?, apiName: String?, limit: Int = 3): List<SourceEntry> {
         val cleanApi = apiName?.trim().orEmpty()
         if (cleanApi.isBlank()) return emptyList()

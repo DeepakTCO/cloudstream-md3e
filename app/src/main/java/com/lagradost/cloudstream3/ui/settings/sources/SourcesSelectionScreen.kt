@@ -233,6 +233,9 @@ object SourcesSelectionScreen : Screen {
                                 )
                                 SourceSelectionStore.togglePinnedExtension(context, apiName)
                             },
+                            onCommitPinnedOrder = { orderedPinned ->
+                                SourceSelectionStore.setPinnedExtensionsOrder(context, orderedPinned)
+                            },
                             onSelectExtension = { apiName ->
                                 haptics.perform(HapticEvent.PRESS)
                                 sourceQuery = ""
@@ -375,21 +378,137 @@ object SourcesSelectionScreen : Screen {
         extensions: List<ExtensionItem>,
         onOpenQuality: () -> Unit,
         onTogglePin: (apiName: String, wasPinned: Boolean) -> Unit,
+        onCommitPinnedOrder: (List<String>) -> Unit,
         onSelectExtension: (String) -> Unit,
     ) {
+        val haptics = rememberAppHaptics()
+        val density = LocalDensity.current
+        val listState = rememberLazyListState()
+        val currentExtensions by rememberUpdatedState(extensions)
+        val currentOnCommitPinned by rememberUpdatedState(onCommitPinnedOrder)
+
         val trimmedQuery = searchQuery.trim()
-        val filteredExtensions = remember(extensions, trimmedQuery) {
+        val isFiltering = trimmedQuery.isNotEmpty()
+
+        val topClearPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+        val bottomClearPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+        val currentTopClearPx by rememberUpdatedState(topClearPx)
+        val currentBottomClearPx by rememberUpdatedState(bottomClearPx)
+        val edgeZonePx = with(density) { 88.dp.toPx() }
+        val minSpeedPx = with(density) { 4.dp.toPx() }
+        val maxSpeedPx = with(density) { 18.dp.toPx() }
+        val fallbackItemHeightPx = with(density) { 72.dp.toPx() }
+
+        var localExtensions by remember { mutableStateOf(extensions) }
+        var draggingKey by remember { mutableStateOf<String?>(null) }
+        var desiredItemTop by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(extensions, draggingKey) {
+            if (draggingKey == null) {
+                localExtensions = extensions
+            }
+        }
+
+        val filteredExtensions = remember(localExtensions, trimmedQuery) {
             if (trimmedQuery.isEmpty()) {
-                extensions
+                localExtensions
             } else {
-                extensions.filter { item ->
+                localExtensions.filter { item ->
                     item.apiName.contains(trimmedQuery, ignoreCase = true) ||
                         item.sources.any { it.name.contains(trimmedQuery, ignoreCase = true) }
                 }
             }
         }
 
+        val pinnedCount = remember(localExtensions) {
+            localExtensions.count { it.isPinned }
+        }
+
+        fun trySwapDraggedExtension(key: String) {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val fullKey = "ext_$key"
+            val currentVisiblePos = visible.indexOfFirst { it.key == fullKey }
+            if (currentVisiblePos == -1) return
+            val currentItem = visible[currentVisiblePos]
+            val currentIdx = localExtensions.indexOfFirst { it.apiName.equals(key, ignoreCase = true) }
+            if (currentIdx == -1 || !localExtensions[currentIdx].isPinned) return
+
+            val itemCenter = desiredItemTop + currentItem.size * 0.5f
+            val prevItem = visible.getOrNull(currentVisiblePos - 1)?.takeIf {
+                (it.key as? String)?.startsWith("ext_") == true
+            }
+            val nextItem = visible.getOrNull(currentVisiblePos + 1)?.takeIf {
+                (it.key as? String)?.startsWith("ext_") == true
+            }
+
+            val targetIdx = when {
+                currentIdx > 0 &&
+                    localExtensions.getOrNull(currentIdx - 1)?.isPinned == true &&
+                    prevItem != null &&
+                    itemCenter < prevItem.offset + prevItem.size * 0.5f -> currentIdx - 1
+                currentIdx < localExtensions.lastIndex &&
+                    localExtensions.getOrNull(currentIdx + 1)?.isPinned == true &&
+                    nextItem != null &&
+                    itemCenter > nextItem.offset + nextItem.size * 0.5f -> currentIdx + 1
+                else -> return
+            }
+
+            val firstIdx = listState.firstVisibleItemIndex
+            val firstOffset = listState.firstVisibleItemScrollOffset
+            val mutable = localExtensions.toMutableList()
+            val moved = mutable.removeAt(currentIdx)
+            mutable.add(targetIdx, moved)
+            localExtensions = mutable
+            // Preserve slot anchor when swapping across the top visible item so LazyColumn does not
+            // scroll away chasing the displaced key.
+            if (targetIdx + 2 <= firstIdx || currentIdx + 2 <= firstIdx) {
+                listState.requestScrollToItem(firstIdx, firstOffset)
+            }
+            haptics.perform(HapticEvent.SEGMENT_TICK)
+        }
+
+        LaunchedEffect(draggingKey) {
+            val activeKey = draggingKey ?: return@LaunchedEffect
+            var lastFrameNanos = 0L
+            while (draggingKey == activeKey) {
+                val frameNanos = withFrameNanos { it }
+                val dtScale = if (lastFrameNanos == 0L) 1f else {
+                    ((frameNanos - lastFrameNanos) / 16_666_667f).coerceIn(0.5f, 2.5f)
+                }
+                lastFrameNanos = frameNanos
+
+                val layoutInfo = listState.layoutInfo
+                val currentItem = layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.key == "ext_$activeKey" }
+                val itemHeight = currentItem?.size?.toFloat() ?: fallbackItemHeightPx
+                val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
+                val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
+                    .coerceAtLeast(topBound + edgeZonePx * 2f)
+
+                val itemTop = desiredItemTop
+                val itemBottom = desiredItemTop + itemHeight
+
+                val scrollDelta = when {
+                    itemTop < topBound + edgeZonePx && listState.canScrollBackward -> {
+                        val depth = ((topBound + edgeZonePx - itemTop) / edgeZonePx).coerceIn(0f, 1.35f)
+                        -(minSpeedPx + (maxSpeedPx - minSpeedPx) * depth) * dtScale
+                    }
+                    itemBottom > bottomBound - edgeZonePx && listState.canScrollForward -> {
+                        val depth = ((itemBottom - (bottomBound - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1.35f)
+                        (minSpeedPx + (maxSpeedPx - minSpeedPx) * depth) * dtScale
+                    }
+                    else -> 0f
+                }
+
+                if (scrollDelta != 0f) {
+                    listState.scrollBy(scrollDelta)
+                    trySwapDraggedExtension(activeKey)
+                }
+            }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 8.dp,
@@ -460,7 +579,7 @@ object SourcesSelectionScreen : Screen {
                 }
             }
 
-            if (extensions.isEmpty()) {
+            if (localExtensions.isEmpty()) {
                 item(key = "empty_extensions") {
                     InfoCard(
                         text = stringResource(R.string.sources_selection_empty_extensions),
@@ -479,6 +598,15 @@ object SourcesSelectionScreen : Screen {
                     items = filteredExtensions,
                     key = { _, item -> "ext_${item.apiName}" },
                 ) { _, item ->
+                    val itemKey = item.apiName
+                    val fullItemKey = "ext_$itemKey"
+                    val isDragging = draggingKey == itemKey
+                    val canDrag = item.isPinned && !isFiltering && pinnedCount > 1
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.03f else 1f,
+                        label = "extension_drag_scale",
+                    )
+
                     val pinnedPrefix = if (item.isPinned) {
                         stringResource(R.string.sources_selection_pinned_badge) + " • "
                     } else {
@@ -500,8 +628,21 @@ object SourcesSelectionScreen : Screen {
 
                     Row(
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (isDragging) Modifier else Modifier.animateItem())
                             .fillMaxWidth()
+                            .zIndex(if (isDragging) 2f else 0f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationY = if (isDragging) {
+                                    val layoutOffset = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == fullItemKey }?.offset
+                                    if (layoutOffset != null) desiredItemTop - layoutOffset else 0f
+                                } else {
+                                    0f
+                                }
+                                shadowElevation = if (isDragging) 12f else 0f
+                            }
                             .clip(RoundedCornerShape(24.dp))
                             .background(
                                 if (item.isPinned) {
@@ -512,7 +653,12 @@ object SourcesSelectionScreen : Screen {
                             )
                             .clickable { onSelectExtension(item.apiName) }
                             .focusOutline()
-                            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+                            .padding(
+                                start = 16.dp,
+                                end = if (canDrag) 4.dp else 8.dp,
+                                top = 14.dp,
+                                bottom = 14.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -573,13 +719,68 @@ object SourcesSelectionScreen : Screen {
                                 modifier = Modifier.size(19.dp),
                             )
                         }
-                        Spacer(Modifier.width(2.dp))
-                        Icon(
-                            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        if (canDrag) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 40.dp, height = 40.dp)
+                                    .pointerInput(itemKey) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                val startOffset = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == fullItemKey }?.offset?.toFloat()
+                                                    ?: return@detectVerticalDragGestures
+                                                draggingKey = itemKey
+                                                desiredItemTop = startOffset
+                                                haptics.perform(HapticEvent.DRAG_START)
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (draggingKey != itemKey) return@detectVerticalDragGestures
+                                                val layoutInfo = listState.layoutInfo
+                                                val itemHeight = layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == fullItemKey }?.size?.toFloat()
+                                                    ?: fallbackItemHeightPx
+                                                val topBound = layoutInfo.viewportStartOffset + currentTopClearPx
+                                                val bottomBound = (layoutInfo.viewportEndOffset - currentBottomClearPx)
+                                                    .coerceAtLeast(topBound + itemHeight)
+                                                desiredItemTop = (desiredItemTop + dragAmount).coerceIn(
+                                                    topBound - itemHeight * 0.2f,
+                                                    bottomBound - itemHeight * 0.8f,
+                                                )
+                                                trySwapDraggedExtension(itemKey)
+                                            },
+                                            onDragEnd = {
+                                                val finalPinnedOrder = localExtensions
+                                                    .filter { it.isPinned }
+                                                    .map { it.apiName }
+                                                draggingKey = null
+                                                currentOnCommitPinned(finalPinnedOrder)
+                                                haptics.perform(HapticEvent.CONFIRM)
+                                            },
+                                            onDragCancel = {
+                                                draggingKey = null
+                                                localExtensions = currentExtensions
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_drag_handle_24),
+                                    contentDescription = "Drag to reorder",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }
