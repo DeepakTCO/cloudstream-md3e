@@ -83,8 +83,27 @@ object SourceRacer {
         }
         if (langFiltered.isEmpty()) return emptyList()
 
+        // Minimum 1080p floor in smart modes: drop known <1080p whenever any >=1080p or untagged link exists.
+        val qualityFiltered = if (mode != SmartSourceMode.MANUAL) {
+            val atLeast1080 = langFiltered.filter { item ->
+                val q = item.first?.quality ?: 0
+                q <= 0 || q >= Qualities.P1080.value
+            }
+            if (atLeast1080.isNotEmpty()) {
+                if (skippedReasons != null && atLeast1080.size < langFiltered.size) {
+                    val dropped = langFiltered.size - atLeast1080.size
+                    skippedReasons.add("$dropped link(s) < 1080p skipped")
+                }
+                atLeast1080
+            } else {
+                langFiltered
+            }
+        } else {
+            langFiltered
+        }
+
         if (mode == SmartSourceMode.MANUAL) {
-            return langFiltered.sortedWith(
+            return qualityFiltered.sortedWith(
                 compareBy<VideoLink>(
                     { if (preferredUrl != null && it.first?.url == preferredUrl) -1 else 0 },
                     {
@@ -96,7 +115,7 @@ object SourceRacer {
             )
         }
 
-        return langFiltered.sortedWith(
+        return qualityFiltered.sortedWith(
             compareByDescending<VideoLink> { item ->
                 val link = item.first
                 if (link == null) return@compareByDescending 50.0
@@ -114,7 +133,8 @@ object SourceRacer {
                 )
                 if (preferredUrl != null && link.url == preferredUrl &&
                     !SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket) &&
-                    !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link))
+                    !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) &&
+                    (link.quality <= 0 || link.quality >= Qualities.P1080.value)
                 ) {
                     score += 30.0
                 }
@@ -263,13 +283,13 @@ object SourceRacer {
                     }
                     val qRank = SourceSelectionStore.getQualityRank(next.link.quality)
                     val isTopQ = qRank == 0
-                    val isDecentForInstant = next.link.quality >= Qualities.P720.value || next.link.quality <= 0
+                    val isAtLeast1080 = next.link.quality >= Qualities.P1080.value || next.link.quality <= 0
                     val isGoodLang = resolvedLangMode == AudioLanguageMode.ANY ||
                         !SourceLanguage.isExplicitNonEnglish(next.link)
                     val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
 
                     val stopEarly = when (mode) {
-                        SmartSourceMode.INSTANT -> isGoodLang && isDecentForInstant
+                        SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
                         SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
                         SmartSourceMode.BEST_QUALITY -> isGoodLang && isTopQ && mRank == 0
                         SmartSourceMode.MANUAL -> true
@@ -370,6 +390,11 @@ object SourceRacer {
                 if (StreamProber.canonicalDedupeKey(link) == currentCdnKey) return@filter false
                 if (SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket)) return@filter false
                 if (resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) {
+                    return@filter false
+                }
+                if (SourceSelectionStore.getSmartMode(context) != SmartSourceMode.MANUAL &&
+                    link.quality in 1 until Qualities.P1080.value
+                ) {
                     return@filter false
                 }
                 val qRank = SourceSelectionStore.getQualityRank(link.quality)

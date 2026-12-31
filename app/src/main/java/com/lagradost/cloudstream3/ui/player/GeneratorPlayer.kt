@@ -404,10 +404,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 .setInterpolator(android.view.animation.OvershootInterpolator(1.3f))
                 .start()
         }
+        // Stays visible permanently until the user manually clicks the cross button (or switches quality).
         hideUpgradePillRunnable?.let { autoStartHandler.removeCallbacks(it) }
-        val autoHide = Runnable { hideQualityUpgradePill(animate = true) }
-        hideUpgradePillRunnable = autoHide
-        autoStartHandler.postDelayed(autoHide, 9_000L)
+        hideUpgradePillRunnable = null
     }
 
     private fun checkAndOfferQualityUpgrade() {
@@ -3373,9 +3372,24 @@ class GeneratorPlayer : FullScreenPlayer() {
                     val smartMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
                     val topSources = SourceSelectionStore.getTopSources(ctx, apiName, 3)
                     if (smartMode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL && usableLinks > 0) {
+                        val atLeast1080Count = viewModel.state.links.count { item ->
+                            val ext = item.first ?: return@count false
+                            (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
+                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
+                                    ctx, apiName, ext, viewModel.currentContentBucket()
+                                ) &&
+                                !(com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx) !=
+                                    com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY &&
+                                    com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext))
+                        }
+                        // Never auto-start early on <1080p while scrapers are still running.
+                        if (atLeast1080Count == 0 && viewModel.state.loading is Resource.Loading) {
+                            return@safe
+                        }
                         val hasHealthyTopQ = viewModel.state.links.any { item ->
                             val ext = item.first ?: return@any false
                             SourceSelectionStore.isTopQuality(ctx, ext.quality) &&
+                                (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
                                 !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
                                     ctx, apiName, ext, viewModel.currentContentBucket()
                                 )
@@ -3383,20 +3397,20 @@ class GeneratorPlayer : FullScreenPlayer() {
                         when (smartMode) {
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT -> {
                                 when {
-                                    usableLinks >= 2 || hasHealthyTopQ -> scheduleAutoStart(tier = 0, delayMs = 200L)
+                                    atLeast1080Count >= 2 || hasHealthyTopQ -> scheduleAutoStart(tier = 0, delayMs = 200L)
                                     else -> scheduleAutoStart(tier = 1, delayMs = 450L)
                                 }
                             }
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BALANCED -> {
                                 when {
-                                    hasHealthyTopQ && usableLinks >= 2 -> scheduleAutoStart(tier = 0, delayMs = 250L)
-                                    usableLinks >= 3 -> scheduleAutoStart(tier = 1, delayMs = 500L)
+                                    hasHealthyTopQ && atLeast1080Count >= 2 -> scheduleAutoStart(tier = 0, delayMs = 250L)
+                                    atLeast1080Count >= 3 -> scheduleAutoStart(tier = 1, delayMs = 500L)
                                     else -> scheduleAutoStart(tier = 2, delayMs = 1_100L)
                                 }
                             }
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY -> {
                                 when {
-                                    hasHealthyTopQ && usableLinks >= 2 -> scheduleAutoStart(tier = 0, delayMs = 400L)
+                                    hasHealthyTopQ && atLeast1080Count >= 2 -> scheduleAutoStart(tier = 0, delayMs = 400L)
                                     else -> scheduleAutoStart(tier = 2, delayMs = 2_400L)
                                 }
                             }

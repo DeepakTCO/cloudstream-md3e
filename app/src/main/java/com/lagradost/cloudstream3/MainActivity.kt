@@ -215,6 +215,7 @@ import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
     private val navigationSelectedDestination = mutableIntStateOf(R.id.navigation_home)
+    private var lastSearchLongPressMs: Long = 0L
     private val navigationBarVisible = mutableStateOf(false)
     private val navigationPresentation = mutableStateOf<CloudStreamNavigationPreferences?>(null)
     companion object {
@@ -645,6 +646,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 true
             }
             R.id.navigation_search -> {
+                lastSearchLongPressMs = android.os.SystemClock.elapsedRealtime()
                 val navController =
                     (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment)
                         .navController
@@ -659,6 +661,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         null,
                         NavigationMotion.withAnimations(this, options),
                     )
+                    navigationSelectedDestination.intValue = R.id.navigation_search
                 }
                 true
             }
@@ -2027,16 +2030,33 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         selectedDestination = navigationSelectedDestination.intValue,
                         preferences = preferences,
                         onDestinationSelected = { destinationId ->
+                            if (destinationId == R.id.navigation_search &&
+                                android.os.SystemClock.elapsedRealtime() - lastSearchLongPressMs < 450L
+                            ) {
+                                return@MaterialStreamNavigationOverlay
+                            }
                             navigationSelectedDestination.intValue = destinationId
                             binding?.navigationComposeView?.post {
                                 if (isDestroyed) return@post
                                 if (destinationId == R.id.navigation_search) {
-                                    if (navController.currentDestination?.id != R.id.navigation_source_search) {
-                                        navController.navigate(
-                                            R.id.navigation_source_search,
-                                            null,
-                                            NavigationMotion.topLevelOptions(this@MainActivity, navController),
-                                        )
+                                    val navHost = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                    val activeFragment = navHost?.childFragmentManager?.primaryNavigationFragment
+                                    when (navController.currentDestination?.id) {
+                                        R.id.navigation_source_search -> {
+                                            (activeFragment as? com.lagradost.cloudstream3.ui.search.SourceSearchFragment)
+                                                ?.focusSearchInput()
+                                        }
+                                        R.id.navigation_search -> {
+                                            (activeFragment as? com.lagradost.cloudstream3.ui.search.SearchFragment)
+                                                ?.focusSearchInput()
+                                        }
+                                        else -> {
+                                            navController.navigate(
+                                                R.id.navigation_source_search,
+                                                null,
+                                                NavigationMotion.topLevelOptions(this@MainActivity, navController),
+                                            )
+                                        }
                                     }
                                 } else {
                                     binding?.navView?.menu?.findItem(destinationId)?.let { item ->

@@ -623,13 +623,19 @@ object SourceHealthStore {
 
         // Quality score: 0..35 points based on user's quality priority order
         var qualityScore = ((9 - qualityRank.coerceIn(0, 9)) / 9.0) * 35.0
+        val resolvedSmartMode = SourceSelectionStore.getSmartMode(ctx)
+        // Minimum 1080p floor when smart selection is enabled: strongly push known <1080p below
+        // every >=1080p or untagged stream so smart modes never pick 720p/480p if 1080p+ exists.
+        if (resolvedSmartMode != SmartSourceMode.MANUAL && link.quality in 1 until 1080) {
+            qualityScore -= 95.0
+        }
         // Bandwidth-aware shaping: on slow connections (<6.5 Mbps) or cellular under 12 Mbps,
         // nudge 1080p gently above heavy 4K remuxes to avoid buffering loops.
         val isSlowLink = (snap.estimatedBitrateBps in 100_000L..6_500_000L) ||
             (net == NetworkKind.CELLULAR && snap.estimatedBitrateBps in 0L..12_000_000L)
         if (isSlowLink) {
             if (link.quality >= 2160) qualityScore -= 16.0
-            else if (link.quality in 720..1080) qualityScore += 6.0
+            else if (link.quality == 1080) qualityScore += 8.0
         }
 
         // Language score: English Priority / English Only / Any

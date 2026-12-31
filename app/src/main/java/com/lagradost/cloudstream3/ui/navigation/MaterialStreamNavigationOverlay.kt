@@ -215,41 +215,54 @@ private fun NavigationItems(
 private const val SELECTED_ITEM_WEIGHT = 2.1f
 private val NAVIGATION_BAR_SIDE_INSET = 11.dp
 
+@Composable
 private fun Modifier.navigationLongPress(
     destinationIds: List<Int>,
     selectedIndex: Int,
     selectedWeight: Float,
     onDestinationLongPress: (Int) -> Boolean,
-): Modifier = pointerInput(destinationIds, selectedIndex, selectedWeight, onDestinationLongPress) {
-    awaitEachGesture {
-        // Initial pass: see the events before the bar's own items do.
-        val down = awaitFirstDown(
-            requireUnconsumed = false,
-            pass = PointerEventPass.Initial,
-        )
-        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial)
-                    .changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
-            }
-            true
-        }
-        if (endedEarly == null) {
-            val index = itemIndexAt(
-                x = down.position.x - NAVIGATION_BAR_SIDE_INSET.toPx(),
-                width = size.width - 2 * NAVIGATION_BAR_SIDE_INSET.toPx(),
-                count = destinationIds.size,
-                selectedIndex = selectedIndex,
-                selectedWeight = selectedWeight,
+): Modifier {
+    val currentIds = androidx.compose.runtime.rememberUpdatedState(destinationIds)
+    val currentSelectedIndex = androidx.compose.runtime.rememberUpdatedState(selectedIndex)
+    val currentSelectedWeight = androidx.compose.runtime.rememberUpdatedState(selectedWeight)
+    val currentOnLongPress = androidx.compose.runtime.rememberUpdatedState(onDestinationLongPress)
+
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            // Initial pass: see the events before the bar's own items do.
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial,
             )
-            destinationIds.getOrNull(index)?.let { onDestinationLongPress(it) }
-            // Swallow the rest of the touch so lifting the finger is not also a tap.
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                event.changes.forEach { it.consume() }
-            } while (event.changes.any { it.pressed })
+            val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                }
+                true
+            }
+            if (endedEarly == null) {
+                val ids = currentIds.value
+                val index = itemIndexAt(
+                    x = down.position.x - NAVIGATION_BAR_SIDE_INSET.toPx(),
+                    width = size.width - 2 * NAVIGATION_BAR_SIDE_INSET.toPx(),
+                    count = ids.size,
+                    selectedIndex = currentSelectedIndex.value,
+                    selectedWeight = currentSelectedWeight.value,
+                )
+                val targetId = ids.getOrNull(index)
+                if (targetId != null) {
+                    currentOnLongPress.value(targetId)
+                }
+                // Swallow ALL remaining events until every finger lifts — because pointerInput(Unit)
+                // never cancels on selectedIndex change, the lift NEVER leaks as a tap.
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
         }
     }
 }

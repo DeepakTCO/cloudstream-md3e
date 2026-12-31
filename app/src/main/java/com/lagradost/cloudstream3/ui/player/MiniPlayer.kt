@@ -193,6 +193,17 @@ object MiniPlayer {
             if (player == null) {
                 val startedNow = safe {
                     val apiName = model.currentApiName()
+                    val smartMode = SourceSelectionStore.getSmartMode(host)
+                    if (smartMode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) {
+                        val hasAtLeast1080 = model.state.links.any { item ->
+                            val ext = item.first ?: return@any false
+                            (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
+                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(host, apiName, ext)
+                        }
+                        if (!hasAtLeast1080) {
+                            return@safe false
+                        }
+                    }
                     val topSources = SourceSelectionStore.getTopSources(host, apiName, 3)
                     if (topSources.isNotEmpty()) {
                         var hasRank0 = false

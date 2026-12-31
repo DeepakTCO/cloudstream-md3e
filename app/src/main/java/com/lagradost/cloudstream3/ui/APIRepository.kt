@@ -56,15 +56,26 @@ class APIRepository(val api: MainAPI) {
         )
 
         private val cache = atomicListOf<SavedLoadResponse>()
+        private data class SavedHomePage(
+            val unixTime: Long,
+            val pages: List<HomePageResponse?>,
+        )
+        private val homePageCache = java.util.concurrent.ConcurrentHashMap<String, SavedHomePage>()
 
         init {
             afterPluginsLoadedEvent += { forceReload ->
-                if (forceReload) cache.clear()
+                if (forceReload) {
+                    cache.clear()
+                    homePageCache.clear()
+                }
             }
         }
 
         private var cacheIndex: Int = 0
-        const val CACHE_SIZE = 20
+        const val CACHE_SIZE = 100
+        private const val LOAD_CACHE_TTL_SEC = 60L * 30L // 30 minutes
+        private const val HOME_CACHE_TTL_SEC = 60L * 15L // 15 minutes
+        private const val PER_HOME_ROW_TIMEOUT_MS = 12_000L
 
         fun getTimeout(desired: Long?): Long {
             return (desired ?: DEFAULT_TIMEOUT).coerceIn(MIN_TIMEOUT, MAX_TIMEOUT)
@@ -89,8 +100,7 @@ class APIRepository(val api: MainAPI) {
                 val cached = cache.withLock {
                     var found: LoadResponse? = null
                     for (item in cache) {
-                        // 10 min save
-                        if (item.hash == lookingForHash && (unixTime - item.unixTime) < 60 * 10) {
+                        if (item.hash == lookingForHash && (unixTime - item.unixTime) < LOAD_CACHE_TTL_SEC) {
                             found = item.response
                             break
                         }
@@ -105,8 +115,11 @@ class APIRepository(val api: MainAPI) {
                     val add = SavedLoadResponse(unixTime, response, lookingForHash)
 
                     cache.withLock {
-                        if (cache.size > CACHE_SIZE) {
-                            cache[cacheIndex] = add // rolling cache
+                        val existingIdx = cache.indexOfFirst { it.hash == lookingForHash }
+                        if (existingIdx >= 0) {
+                            cache[existingIdx] = add
+                        } else if (cache.size >= CACHE_SIZE) {
+                            cache[cacheIndex % CACHE_SIZE] = add // rolling cache
                             cacheIndex = (cacheIndex + 1) % CACHE_SIZE
                         } else {
                             cache.add(add)
@@ -151,11 +164,19 @@ class APIRepository(val api: MainAPI) {
     }
 
     suspend fun getMainPage(page: Int, nameIndex: Int? = null): Resource<List<HomePageResponse?>> {
+        val homeKey = "${api.name}#$page#${nameIndex ?: -1}"
+        if (page == 1 && nameIndex == null) {
+            homePageCache[homeKey]?.let { saved ->
+                if ((unixTime - saved.unixTime) < HOME_CACHE_TTL_SEC && saved.pages.any { it != null }) {
+                    return Resource.Success(saved.pages)
+                }
+            }
+        }
         return safeApiCall {
             withTimeout(getTimeout(api.getMainPageTimeoutMs)) {
                 api.lastHomepageRequest = unixTimeMS
 
-                nameIndex?.let { api.mainPage.getOrNull(it) }?.let { data ->
+                val result = nameIndex?.let { api.mainPage.getOrNull(it) }?.let { data ->
                     listOf(
                         api.getMainPage(
                             page,
@@ -179,15 +200,24 @@ class APIRepository(val api: MainAPI) {
                         with(CoroutineScope(coroutineContext)) {
                             api.mainPage.map { data ->
                                 async {
-                                    api.getMainPage(
-                                        page,
-                                        MainPageRequest(data.name, data.data, data.horizontalImages)
-                                    )
+                                    // Isolate slow/failing rows so one stalled catalog never blocks the Home screen.
+                                    kotlinx.coroutines.withTimeoutOrNull(PER_HOME_ROW_TIMEOUT_MS) {
+                                        runCatching {
+                                            api.getMainPage(
+                                                page,
+                                                MainPageRequest(data.name, data.data, data.horizontalImages)
+                                            )
+                                        }.getOrNull()
+                                    }
                                 }
                             }.map { it.await() }
                         }
                     }
                 }
+                if (page == 1 && nameIndex == null && result.any { it != null }) {
+                    homePageCache[homeKey] = SavedHomePage(unixTime, result)
+                }
+                result
             }
         }
     }
