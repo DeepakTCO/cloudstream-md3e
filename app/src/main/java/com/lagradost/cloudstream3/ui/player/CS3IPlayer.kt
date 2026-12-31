@@ -1373,7 +1373,7 @@ class CS3IPlayer : IPlayer {
                 when (event) {
                     CSPlayerEvent.Play -> {
                         userExplicitlyPaused = false
-                        isPlaying = true
+                        this@CS3IPlayer.isPlaying = true
                         event(PlayEvent(source))
                         // If the player was stopped (e.g. notification dismissed) it lands in
                         // STATE_IDLE. A bare play() call is a no-op in that state, re-prepare and
@@ -1398,7 +1398,7 @@ class CS3IPlayer : IPlayer {
                         if (source == PlayerEventSource.UI) {
                             userExplicitlyPaused = true
                         }
-                        isPlaying = false
+                        this@CS3IPlayer.isPlaying = false
                         event(PauseEvent(source))
                         pause()
                     }
