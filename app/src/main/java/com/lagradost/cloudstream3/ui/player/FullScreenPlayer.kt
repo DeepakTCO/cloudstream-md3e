@@ -238,6 +238,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     /** Moves a playing video into the in-app mini window before the player closes. */
     open fun minimizeToMiniPlayer() = Unit
 
+    /** Per screen, so a player that is closing cannot keep or remove the next one's handler. */
+    protected val backCallbackId = "FullScreenPlayer@${System.identityHashCode(this)}"
+
     open fun showMirrorsDialogue() {
         onPlayerInteraction()
         throw NotImplementedError()
@@ -474,7 +477,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
         activity?.let { act ->
             com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.run {
-                act.attachBackPressedCallback(id = "FullScreenPlayer") {
+                act.attachBackPressedCallback(id = backCallbackId) {
                     if (isShowingEpisodeOverlay) {
                         // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
                         if (isLayout(TV or EMULATOR)) {
@@ -488,7 +491,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     } else {
                         minimizeToMiniPlayer()
                         onUserExitPlayer()
-                        activity?.popCurrentPage("FullScreenPlayer")
+                        activity?.popCurrentPage(backCallbackId)
                     }
                 }
             }
@@ -498,7 +501,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onStop() {
-        activity?.detachBackPressedCallback("FullScreenPlayer")
+        activity?.detachBackPressedCallback(backCallbackId)
         super.onStop()
     }
 
@@ -1611,7 +1614,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 onPlayerInteraction()
                 minimizeToMiniPlayer()
                 onUserExitPlayer()
-                activity?.popCurrentPage("FullScreenPlayer")
+                activity?.popCurrentPage(backCallbackId)
             }
 
             playerSourcesBtt.setOnClickListener {

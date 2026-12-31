@@ -151,7 +151,15 @@ class CS3IPlayer : IPlayer {
     private var assSupport: LibassSubtitleSupport? = null
     private var currentSubtitleDecoder: CustomSubtitleDecoderFactory? = null
     private var currentTextRenderer: TextRenderer? = null
+    /** Whether the video is meant to be playing, which stays true while it loads or buffers. */
     private var isPlaying = false
+
+    /** Whether it was really playing at the last state change, for the button animation. */
+    private var wasActuallyPlaying = false
+
+    /** Set once the current load has played, so a later pause is not undone. */
+    private var hasStartedPlaying = false
+    private var resumeOnReturn = false
     private var exoPlayer: ExoPlayer? = null
         set(value) {
             // If the old value is not null then the player has not been properly released.
@@ -333,12 +341,13 @@ class CS3IPlayer : IPlayer {
             playbackPosition = it
         }
 
-        // Default to autoplay for fresh videos / stopped players; keep existing state only
-        // when reloading the same live ExoPlayer (e.g. changing subtitles while paused).
-        isPlaying = autoPlay ?: if (!sameEpisode || exoPlayer == null) true else isPlaying
-
         // release the current exoplayer and cache
         releasePlayer()
+
+        // Every new load starts playing, unless the caller or "start videos paused" says no.
+        isPlaying = autoPlay ?: true
+        hasStartedPlaying = false
+        resumeOnReturn = false
 
         pendingPreview = null
         if (link != null) {
@@ -710,7 +719,7 @@ class CS3IPlayer : IPlayer {
         exoPlayer?.let { exo ->
             playbackPosition = exo.currentPosition
             currentWindow = exo.currentMediaItemIndex
-            isPlaying = exo.isPlaying
+            isPlaying = exo.playWhenReady
         }
     }
 
@@ -724,6 +733,11 @@ class CS3IPlayer : IPlayer {
         currentSubtitleDecoder = null
 
         exoPlayer?.apply {
+            // Removed first, so tearing down is not recorded as the video being paused.
+            playerListener?.let {
+                removeListener(it)
+                playerListener = null
+            }
             playWhenReady = false
 
             // This may look weird, however on some TV devices the audio does not stop playing
@@ -733,10 +747,6 @@ class CS3IPlayer : IPlayer {
             } catch (t: Throwable) {
                 // No documented exception, but just to be extra safe
                 logError(t)
-            }
-            playerListener?.let {
-                removeListener(it)
-                playerListener = null
             }
             // LiveHelper's map holds the player through its listener, so it is never freed otherwise
             LiveHelper.unregisterPlayer(this)
@@ -757,7 +767,7 @@ class CS3IPlayer : IPlayer {
 
         saveData()
         if (!isAudioOnlyBackground) {
-            handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
+            pauseForBackground()
         }
         //releasePlayer()
     }
@@ -766,7 +776,7 @@ class CS3IPlayer : IPlayer {
         Log.i(TAG, "onPause")
         saveData()
         if (!isAudioOnlyBackground) {
-            handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
+            pauseForBackground()
         }
         //releasePlayer()
     }
@@ -775,6 +785,24 @@ class CS3IPlayer : IPlayer {
         isAudioOnlyBackground = false
         if (exoPlayer == null)
             reloadPlayer(context)
+        resumeFromBackground()
+    }
+
+    /** Pauses because the app or screen went away. A video still loading starts on return. */
+    fun pauseForBackground() {
+        if (!hasStartedPlaying && isPlaying) resumeOnReturn = true
+        handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
+    }
+
+    fun resumeFromBackground() {
+        if (!resumeOnReturn) return
+        resumeOnReturn = false
+        handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
+    }
+
+    /** For a video loaded while the app is away. */
+    fun playOnReturn() {
+        resumeOnReturn = true
     }
 
     override fun release() {
@@ -1789,7 +1817,7 @@ class CS3IPlayer : IPlayer {
 
             exoPlayer?.let { exo ->
                 event(StatusEvent(CSPlayerLoading.IsBuffering, CSPlayerLoading.IsBuffering))
-                isPlaying = exo.isPlaying
+                isPlaying = exo.playWhenReady
             }
 
             // we want to avoid an empty exoplayer from sending events
@@ -1847,7 +1875,7 @@ class CS3IPlayer : IPlayer {
                     exoPlayer?.let { exo ->
                         event(
                             StatusEvent(
-                                wasPlaying = if (isPlaying) CSPlayerLoading.IsPlaying else CSPlayerLoading.IsPaused,
+                                wasPlaying = if (wasActuallyPlaying) CSPlayerLoading.IsPlaying else CSPlayerLoading.IsPaused,
                                 isPlaying =
                                     when (playbackState) {
                                         Player.STATE_ENDED -> CSPlayerLoading.IsEnded
@@ -1856,7 +1884,9 @@ class CS3IPlayer : IPlayer {
                                     }
                             )
                         )
-                        isPlaying = exo.isPlaying
+                        isPlaying = exo.playWhenReady
+                        wasActuallyPlaying = exo.isPlaying
+                        if (exo.isPlaying) hasStartedPlaying = true
                     }
 
                     when (playbackState) {

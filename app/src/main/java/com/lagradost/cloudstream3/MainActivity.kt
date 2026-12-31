@@ -977,6 +977,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         MiniPlayer.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
     }
 
+    override fun onStart() {
+        super.onStart()
+        MiniPlayer.onHostStarted(this)
+    }
+
     override fun onStop() {
         MiniPlayer.onHostStopped(this)
         super.onStop()

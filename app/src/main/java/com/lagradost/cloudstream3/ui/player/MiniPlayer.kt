@@ -388,6 +388,7 @@ object MiniPlayer {
         player = newPlayer
         buffering = true
         newPlayer.initCallbacks(eventHandler = ::onPlayerEvent, requestedListeningPercentages = null)
+        val visible = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         newPlayer.loadPlayer(
             host,
             false,
@@ -396,9 +397,10 @@ object MiniPlayer {
             startPosition = resumeAt,
             model.state.subtitles,
             null,
-            autoPlay = host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+            autoPlay = visible,
             preview = false,
         )
+        if (!visible) newPlayer.playOnReturn()
         video?.player = newPlayer.currentExoPlayer
         refresh()
     }
@@ -528,7 +530,13 @@ object MiniPlayer {
             return
         }
         saveProgress()
-        player?.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
+        player?.pauseForBackground()
+        refresh()
+    }
+
+    fun onHostStarted(host: Activity) {
+        if (activity !== host) return
+        player?.resumeFromBackground()
         refresh()
     }
 
@@ -608,7 +616,15 @@ object MiniPlayer {
                     player = null
                     start()
                 } else {
-                    close()
+                    // The running player cannot recover by itself: fetch the links again here.
+                    val current = session
+                    val host = activity
+                    val reopen = expandAction
+                    if (current != null && host != null && reopen != null) {
+                        showLoading(host, current, reopen)
+                    } else {
+                        close()
+                    }
                 }
             }
             else -> Unit

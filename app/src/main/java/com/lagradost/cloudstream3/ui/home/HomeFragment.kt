@@ -11,8 +11,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.AbsListView
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.ListView
@@ -465,6 +467,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val isSelected = providerApi.name == currentApiName
 
                         pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
+                        view.findViewById<ImageView>(R.id.drag_handle_icon).visibility =
+                            if (isPinned && position > 1 && !isLayout(TV)) View.VISIBLE else View.GONE
                         checkIcon?.visibility = if (isSelected) View.VISIBLE else View.GONE
 
                         val pluginInstance = providerApi.sourcePlugin?.let { PluginManager.plugins[it] } as? Plugin
@@ -544,6 +548,60 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     arrayAdapter.addAll(names)
                     arrayAdapter.notifyDataSetChanged()
                 }
+                // Drag a pinned source by its handle to reorder the pinned ones.
+                var draggedName: String? = null
+                fun rowAt(y: Float): Int = listView?.pointToPosition(
+                    listView.width / 2, y.toInt()
+                ) ?: AdapterView.INVALID_POSITION
+                fun onHandle(x: Float, y: Float): Boolean {
+                    val list = listView ?: return false
+                    val row = list.getChildAt(rowAt(y) - list.firstVisiblePosition) ?: return false
+                    val handle = row.findViewById<View>(R.id.drag_handle_icon) ?: return false
+                    if (handle.visibility != View.VISIBLE) return false
+                    val listPos = IntArray(2).also { list.getLocationOnScreen(it) }
+                    val handlePos = IntArray(2).also { handle.getLocationOnScreen(it) }
+                    val screenX = x + listPos[0]
+                    return screenX >= handlePos[0] && screenX <= handlePos[0] + handle.width
+                }
+                listView?.setOnTouchListener { list, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            draggedName = if (onHandle(event.x, event.y)) {
+                                currentValidApis.getOrNull(rowAt(event.y))?.name
+                            } else null
+                            if (draggedName != null) {
+                                list.parent.requestDisallowInterceptTouchEvent(true)
+                            }
+                        }
+
+                        MotionEvent.ACTION_MOVE -> draggedName?.let { name ->
+                            val from = currentValidApis.indexOfFirst { it.name == name }
+                            val to = rowAt(event.y)
+                            val target = currentValidApis.getOrNull(to)?.name
+                            val pinned = DataStoreHelper.pinnedProviders.toMutableList()
+                            val a = pinned.indexOf(name)
+                            val b = pinned.indexOf(target)
+                            // The first two rows are fixed and only pinned rows can trade places.
+                            if (from > 1 && to > 1 && from != to && a >= 0 && b >= 0) {
+                                // One step at a time, so the others keep their order.
+                                val next = currentValidApis[if (to > from) from + 1 else from - 1].name
+                                val c = pinned.indexOf(next)
+                                if (c >= 0) {
+                                    pinned[a] = next
+                                    pinned[c] = name
+                                    DataStoreHelper.pinnedProviders = pinned.toTypedArray()
+                                    updateList()
+                                }
+                            }
+                        }
+                    }
+                    val dragging = draggedName != null
+                    if (event.actionMasked == MotionEvent.ACTION_UP ||
+                        event.actionMasked == MotionEvent.ACTION_CANCEL
+                    ) draggedName = null
+                    dragging
+                }
+
                 // pin provider on hold
                 listView?.setOnItemLongClickListener { _, _, i, _ ->
                     if (currentValidApis.isNotEmpty() && i > 1) {

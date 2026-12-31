@@ -1772,7 +1772,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
-        activity?.popCurrentPage()
+        activity?.popCurrentPage(backCallbackId)
     }
 
     private fun startPlayer() {
@@ -1945,20 +1945,22 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    /** The back button, gesture and loading screen can all ask; only the first may act. */
+    private var handedToMiniPlayer = false
+
     override fun minimizeToMiniPlayer() {
         val host = activity as? MainActivity ?: return
         if (!isLayout(PHONE) || !::viewModel.isInitialized) return
         val pipEnabled = PreferenceManager.getDefaultSharedPreferences(host)
             .getBoolean(host.getString(R.string.pip_enabled_key), true)
-        if (!pipEnabled) return
+        if (!pipEnabled || handedToMiniPlayer) return
         val generator = viewModel.generator ?: return
         val loading = !isPlayerActive.get()
         val running = player as? CS3IPlayer ?: return
         val buffering = currentPlayerStatus == CSPlayerLoading.IsBuffering
-        // A video paused on purpose is left behind.
-        if (!loading && (running.currentExoPlayer == null ||
-                    (!running.getIsPlaying() && !buffering))
-        ) return
+        // A video that failed has nothing to show.
+        if (!loading && running.currentExoPlayer?.playerError != null) return
+        handedToMiniPlayer = true
 
         val session = MiniPlayer.Session(
             generator = generator,
@@ -1978,7 +1980,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 newInstance(saved.generator, saved.index, saved.syncData)
             )
         }
-        if (loading) {
+        // Without a live player (being swapped or reloaded) the window loads the video itself.
+        if (loading || running.currentExoPlayer == null) {
             MiniPlayer.showLoading(host, session, reopen)
             return
         }
@@ -2687,7 +2690,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         clearSessionCache()
         playerHostView?.exitFullscreen()
         player.release()
-        activity?.popCurrentPage()
+        // Skips this screen's own back handler, which would open the mini player again.
+        activity?.popCurrentPage(backCallbackId)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -2714,6 +2718,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onBindingCreated(binding: FragmentPlayerBinding, savedInstanceState: Bundle?) {
+        handedToMiniPlayer = false
         val handedOff = MiniPlayer.takePendingExpand()
         if (handedOff != null) {
             player = handedOff.player
@@ -2731,7 +2736,6 @@ class GeneratorPlayer : FullScreenPlayer() {
             arguments?.getInt("index")
         }
         val savedPos = savedInstanceState?.getLong("saved_position", 0L) ?: 0L
-        val savedWasPlaying = savedInstanceState?.getBoolean("was_playing", false) ?: false
 
         var generator = uuid?.let { generators[it] } ?: viewModel.generator
         var index = argIndex
@@ -2910,17 +2914,13 @@ class GeneratorPlayer : FullScreenPlayer() {
             viewModel.loadLinks()
         } else {
             // Restored from ViewModel or PlayerSessionCache: resume right on the cached
-            // frame and link without re-fetching links or unexpectedly auto-playing audio.
+            // frame and link without re-fetching links.
             val resumePos = (viewModel.savedPositionMs.takeIf { it > 0L } ?: savedPos)
                 .takeIf { it > 0L }
-            val autoPlay = if (snapshotToRestore != null) false else {
-                if (savedInstanceState != null) savedWasPlaying else null
-            }
             loadLink(
                 link = selectedLink,
                 sameEpisode = true,
                 explicitStartPosition = resumePos,
-                explicitAutoPlay = autoPlay,
             )
             showPlayerMetadata()
         }
