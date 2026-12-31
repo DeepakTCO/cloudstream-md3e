@@ -651,6 +651,12 @@ object MiniPlayer {
                         playbackAttemptStartMs = 0L
                         val apiName = (session?.meta as? ResultEpisode)?.apiName
                         SourceSelectionStore.recordPlaybackSuccess(ctx, apiName, activeLink.first, elapsedMs)
+                        com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackSuccess(
+                            context = ctx,
+                            apiName = apiName,
+                            link = activeLink.first,
+                            startMs = elapsedMs,
+                        )
                     }
                 }
                 refresh()
@@ -668,7 +674,20 @@ object MiniPlayer {
                 val ctx = activity
                 if (failed != null && ctx != null) {
                     val apiName = (session?.meta as? ResultEpisode)?.apiName
+                    val playbackCode = (event.error as? androidx.media3.common.PlaybackException)?.errorCode
+                    val httpCode = CS3IPlayer.findInvalidResponseCode(event.error)
+                    val isRangeErr = playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE || httpCode == 416
+                    val isTimeout = playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                     SourceSelectionStore.recordPlaybackFailure(ctx, apiName, failed.first)
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
+                        context = ctx,
+                        apiName = apiName,
+                        link = failed.first,
+                        httpCode = httpCode,
+                        isTimeout = isTimeout,
+                        isByteRangeError = isRangeErr,
+                    )
+                    com.lagradost.cloudstream3.ui.settings.sources.StreamProber.invalidateUrl(failed.first?.url)
                 }
                 playbackAttemptStartMs = 0L
                 if (loader != null && failed != null) {

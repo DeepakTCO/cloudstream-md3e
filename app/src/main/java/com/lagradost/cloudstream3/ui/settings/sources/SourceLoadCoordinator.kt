@@ -91,8 +91,17 @@ class SourceLoadCoordinator(
         val normExtractor = if (cleanExtractor.isNotEmpty()) normalizeFast(cleanExtractor) else ""
         val inputHost = SourceSelectionStore.extractHost(inputUrl)
         val mainHost = SourceSelectionStore.extractHost(mainUrl)
+        val isAutoMode = SourceSelectionStore.getSmartMode(context) != SmartSourceMode.MANUAL
 
         preparedTop.forEachIndexed { index, prepared ->
+            // In auto modes, skip gating on sources whose matched host is actively cooling down.
+            if (isAutoMode && !inputHost.isNullOrBlank()) {
+                val cdn = SourceHealthStore.normalizeCdnGroup(inputUrl)
+                val snap = SourceHealthStore.ensureLoaded(context)
+                val net = SourceHealthStore.detectNetworkKind(context)
+                val until = snap.hostStats["$cdn|${net.id}"]?.cooldownUntilMs ?: 0L
+                if (until > System.currentTimeMillis()) return@forEachIndexed
+            }
             if (cleanExtractor.isNotEmpty() && cleanExtractor in prepared.lowerExtractors) {
                 return index
             }

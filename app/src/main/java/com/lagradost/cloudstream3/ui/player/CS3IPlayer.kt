@@ -166,6 +166,30 @@ class CS3IPlayer : IPlayer {
     private var resumeOnReturn = false
     private var userExplicitlyPaused = false
     private var isPausedForBackground = false
+
+    /** Optional hook fired if buffering stalls continuously for >8.5s after playback started. */
+    var onSustainedStall: (() -> Unit)? = null
+    private val stallHandler = Handler(Looper.getMainLooper())
+    private var stallFiredForCurrentLoad = false
+    private val stallRunnable = Runnable {
+        if (!stallFiredForCurrentLoad && hasStartedPlaying && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+            stallFiredForCurrentLoad = true
+            onSustainedStall?.invoke()
+        }
+    }
+
+    private fun cancelStallTimer() {
+        stallHandler.removeCallbacks(stallRunnable)
+    }
+
+    private fun armStallTimer() {
+        cancelStallTimer()
+        if (stallFiredForCurrentLoad || !hasStartedPlaying || !isPlaying || userExplicitlyPaused || isPausedForBackground) return
+        val link = currentLink ?: return
+        if (link.type == ExtractorLinkType.MAGNET || link.type == ExtractorLinkType.TORRENT) return
+        stallHandler.postDelayed(stallRunnable, 8_500L)
+    }
+
     private var exoPlayer: ExoPlayer? = null
         set(value) {
             // If the old value is not null then the player has not been properly released.
@@ -736,6 +760,8 @@ class CS3IPlayer : IPlayer {
 
     private fun releasePlayer(saveTime: Boolean = true) {
         Log.i(TAG, "releasePlayer")
+        cancelStallTimer()
+        stallFiredForCurrentLoad = false
         eventLooperIndex += 1
         if (saveTime)
             updatedTime()
@@ -965,7 +991,7 @@ class CS3IPlayer : IPlayer {
             RegexOption.IGNORE_CASE,
         )
 
-        private fun isPixeldrainUrl(url: String): Boolean =
+        internal fun isPixeldrainUrl(url: String): Boolean =
             url.contains("pixeldrain.", ignoreCase = true)
 
         private fun prefersOkHttpDirect(link: ExtractorLink): Boolean {
@@ -973,7 +999,7 @@ class CS3IPlayer : IPlayer {
             return OKHTTP_DIRECT_KEYWORDS.any { haystack.contains(it) }
         }
 
-        private fun normalizePlaybackUrl(rawUrl: String): String {
+        internal fun normalizePlaybackUrl(rawUrl: String): String {
             val match = PIXELDRAIN_SHARE_REGEX.matchEntire(rawUrl.trim())
             return if (match != null) {
                 "${match.groupValues[1]}/api/file/${match.groupValues[2]}"
@@ -2212,10 +2238,11 @@ class CS3IPlayer : IPlayer {
                     super.onPlaybackStateChanged(playbackState)
                     when (playbackState) {
                         Player.STATE_READY -> {
-
+                            cancelStallTimer()
                         }
 
                         Player.STATE_ENDED -> {
+                            cancelStallTimer()
                             // Only play next episode if autoplay is on (default)
                             if (PreferenceManager.getDefaultSharedPreferences(context)
                                     ?.getBoolean(
@@ -2232,10 +2259,11 @@ class CS3IPlayer : IPlayer {
 
                         Player.STATE_BUFFERING -> {
                             updatedTime(source = PlayerEventSource.Player)
+                            armStallTimer()
                         }
 
                         Player.STATE_IDLE -> {
-                            // IDLE
+                            cancelStallTimer()
                         }
 
                         else -> Unit

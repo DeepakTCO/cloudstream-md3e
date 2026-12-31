@@ -421,6 +421,46 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun currentApiName(): String? =
         (state.generatorState?.meta as? ResultEpisode)?.apiName
 
+    fun currentContentBucket(): com.lagradost.cloudstream3.ui.settings.sources.ContentBucket {
+        val resp = state.generatorState?.response
+        val ep = state.generatorState?.meta as? ResultEpisode
+        return com.lagradost.cloudstream3.ui.settings.sources.ContentBucket.infer(
+            apiName = ep?.apiName ?: resp?.apiName,
+            tvType = ep?.tvType ?: resp?.type,
+            tags = resp?.tags,
+        )
+    }
+
+    suspend fun raceAndPickLink(
+        context: android.content.Context?,
+        preferredUrl: String? = null,
+    ): com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.RaceResult {
+        val mode = SourceSelectionStore.getSmartMode(context)
+        return com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+            context = context,
+            apiName = currentApiName(),
+            candidates = state.links,
+            erroredLinks = state.erroredLinks,
+            mode = mode,
+            contentBucket = currentContentBucket(),
+            preferredUrl = preferredUrl,
+        )
+    }
+
+    fun findQualityUpgrade(
+        context: android.content.Context?,
+        activeLink: VideoLink?,
+    ): VideoLink? {
+        return com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.findBetterQualityUpgrade(
+            context = context,
+            apiName = currentApiName(),
+            activeLink = activeLink,
+            candidates = state.links,
+            erroredLinks = state.erroredLinks,
+            contentBucket = currentContentBucket(),
+        )
+    }
+
     fun releasePriorityGate() {
         SourceLoadCoordinatorRegistry.release(currentApiName(), state.generatorState?.id)
     }

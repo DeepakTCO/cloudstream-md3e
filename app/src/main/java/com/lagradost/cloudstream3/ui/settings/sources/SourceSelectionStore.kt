@@ -47,7 +47,7 @@ object SourceSelectionStore {
     private val _configFlow = MutableStateFlow(SourceSelectionConfig())
     val configFlow: StateFlow<SourceSelectionConfig> = _configFlow.asStateFlow()
 
-    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CURRENT_SCHEMA_VERSION = 3
 
     data class SourcePerfStat(
         val successCount: Int = 0,
@@ -78,6 +78,7 @@ object SourceSelectionStore {
         val globalSourcePreference: List<String> = emptyList(),
         val sourceStats: Map<String, SourcePerfStat> = emptyMap(),
         val pinnedExtensions: List<String> = emptyList(),
+        val smartMode: String = SmartSourceMode.BALANCED.id,
     )
 
     private val sourceNormRegex = Regex("[^a-z0-9]")
@@ -758,16 +759,53 @@ object SourceSelectionStore {
         return getQualityRank(quality, order) == 0
     }
 
+    fun getSmartMode(context: Context?): SmartSourceMode =
+        SmartSourceMode.fromId(ensureLoaded(context).smartMode)
+
+    fun setSmartMode(context: Context?, mode: SmartSourceMode) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.smartMode == mode.id) return
+            current.copy(smartMode = mode.id).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
     /**
      * Higher integer = higher priority.
-     * Ranked extension sources strictly precede unranked sources; ties break by quality priority.
+     * In [SmartSourceMode.MANUAL], ranked extension sources strictly precede unranked sources.
+     * In automatic modes (`Instant` / `Balanced` / `Best`), blends adaptive health, TTFB,
+     * cooldown circuit-breakers, quality, and gentle manual boost.
      */
-    fun getLinkPriority(context: Context?, apiName: String?, link: ExtractorLink?): Int {
+    fun getLinkPriority(
+        context: Context?,
+        apiName: String?,
+        link: ExtractorLink?,
+        contentBucket: ContentBucket = ContentBucket.OTHER,
+    ): Int {
         val config = ensureLoaded(context)
         val sourceRank = getSourceRank(context, apiName, link)
-        val qualityScore = 50 - getQualityRank(link?.quality, config.qualityOrder)
-        val sourceScore = if (sourceRank < 10_000) (10_000 - sourceRank) * 100 else 0
-        return sourceScore + qualityScore
+        val qualityRank = getQualityRank(link?.quality, config.qualityOrder)
+        val mode = SmartSourceMode.fromId(config.smartMode)
+        if (mode == SmartSourceMode.MANUAL || link == null) {
+            val qualityScore = 50 - qualityRank
+            val sourceScore = if (sourceRank < 10_000) (10_000 - sourceRank) * 100 else 0
+            return sourceScore + qualityScore
+        }
+        val composite = SourceHealthStore.computeCompositeScore(
+            context = context,
+            apiName = apiName,
+            link = link,
+            qualityRank = qualityRank,
+            manualRank = sourceRank,
+            contentBucket = contentBucket,
+        )
+        return (composite * 100.0).toInt()
     }
 
     fun sortLinks(
@@ -776,11 +814,16 @@ object SourceSelectionStore {
         links: Collection<ExtractorLink>,
     ): List<ExtractorLink> {
         val config = ensureLoaded(context)
-        return links.sortedWith(
-            compareBy<ExtractorLink>(
-                { link -> getSourceRank(context, apiName, link) },
-                { link -> getQualityRank(link.quality, config.qualityOrder) },
+        val mode = SmartSourceMode.fromId(config.smartMode)
+        return if (mode == SmartSourceMode.MANUAL) {
+            links.sortedWith(
+                compareBy<ExtractorLink>(
+                    { link -> getSourceRank(context, apiName, link) },
+                    { link -> getQualityRank(link.quality, config.qualityOrder) },
+                )
             )
-        )
+        } else {
+            links.sortedByDescending { link -> getLinkPriority(context, apiName, link) }
+        }
     }
 }

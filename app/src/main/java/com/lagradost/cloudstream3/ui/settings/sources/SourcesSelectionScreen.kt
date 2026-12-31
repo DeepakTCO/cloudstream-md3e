@@ -105,9 +105,17 @@ object SourcesSelectionScreen : Screen {
 
         LaunchedEffect(context) {
             SourceSelectionStore.ensureLoaded(context)
+            SourceHealthStore.ensureLoaded(context)
         }
 
         val config by SourceSelectionStore.configFlow.collectAsState()
+        val healthVersion by SourceHealthStore.versionFlow.collectAsState()
+        val smartMode = remember(config.smartMode) {
+            SmartSourceMode.fromId(config.smartMode)
+        }
+        val healthSummary = remember(healthVersion) {
+            SourceHealthStore.getHealthSummary(context)
+        }
         var selectedApiName by remember { mutableStateOf<String?>(null) }
         var showQualitySheet by remember { mutableStateOf(false) }
         var extensionQuery by remember { mutableStateOf("") }
@@ -220,6 +228,18 @@ object SourcesSelectionScreen : Screen {
                             contentPadding = contentPadding,
                             bottomClearance = 16.dp,
                             qualitySummary = qualitySummary,
+                            smartMode = smartMode,
+                            onSmartModeChange = { newMode ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setSmartMode(context, newMode)
+                            },
+                            healthSummary = healthSummary,
+                            onResetCooldowns = {
+                                haptics.perform(HapticEvent.CONFIRM)
+                                SourceHealthStore.resetAllCooldowns(context)
+                                StreamProber.clearCache()
+                            },
+                            hasCineStream = extensionItems.any { it.apiName.contains("cinestream", ignoreCase = true) },
                             searchQuery = extensionQuery,
                             onSearchQueryChange = { extensionQuery = it },
                             extensions = extensionItems,
@@ -248,6 +268,7 @@ object SourcesSelectionScreen : Screen {
                             contentPadding = contentPadding,
                             bottomClearance = 16.dp,
                             apiName = activeApi,
+                            healthVersion = healthVersion,
                             searchQuery = sourceQuery,
                             onSearchQueryChange = { sourceQuery = it },
                             sources = extSources,
@@ -373,6 +394,11 @@ object SourcesSelectionScreen : Screen {
         contentPadding: PaddingValues,
         bottomClearance: androidx.compose.ui.unit.Dp,
         qualitySummary: String,
+        smartMode: SmartSourceMode,
+        onSmartModeChange: (SmartSourceMode) -> Unit,
+        healthSummary: SourceHealthStore.HealthSummary,
+        onResetCooldowns: () -> Unit,
+        hasCineStream: Boolean,
         searchQuery: String,
         onSearchQueryChange: (String) -> Unit,
         extensions: List<ExtensionItem>,
@@ -575,6 +601,168 @@ object SourcesSelectionScreen : Screen {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
+                    }
+                }
+
+                item(key = "smart_mode_card") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Smart Auto-Select",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = smartMode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            SmartSourceMode.entries.forEach { mode ->
+                                val selected = mode == smartMode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            else androidx.compose.ui.graphics.Color.Transparent
+                                        )
+                                        .clickable { onSmartModeChange(mode) }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (healthSummary.healthyHosts > 0 || healthSummary.coolingDownHosts > 0) {
+                    item(key = "health_summary_card") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Server Health",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                val ttfbLabel = if (healthSummary.avgTtfbMs > 0L) " • avg ${healthSummary.avgTtfbMs}ms" else ""
+                                Text(
+                                    text = "${healthSummary.healthyHosts} healthy • ${healthSummary.coolingDownHosts} cooling down$ttfbLabel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (healthSummary.coolingDownHosts > 0) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (healthSummary.coolingDownHosts > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                        .clickable(onClick = onResetCooldowns)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (hasCineStream) {
+                    item(key = "cinestream_tune_card") {
+                        var cineTuned by remember {
+                            val currentConc = com.lagradost.cloudstream3.CloudStreamApp.getKey<Int>("ScrapeConcurrency")
+                            val torrentOff = com.lagradost.cloudstream3.CloudStreamApp.getKey<Boolean>("p_torrentio") == false
+                            mutableStateOf(currentConc == 8 && torrentOff)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "CineStream Quick-Tune",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (cineTuned) "Concurrency 8 • torrents disabled for faster HTTP start"
+                                    else "Cap concurrency to 8 and turn off torrent scrapers",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (cineTuned) MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.primary
+                                    )
+                                    .clickable {
+                                        com.lagradost.cloudstream3.CloudStreamApp.setKey("ScrapeConcurrency", 8)
+                                        com.lagradost.cloudstream3.CloudStreamApp.setKey("p_torrentio", false)
+                                        com.lagradost.cloudstream3.CloudStreamApp.setKey("p_torrentsdb", false)
+                                        com.lagradost.cloudstream3.CloudStreamApp.setKey("p_animetosho", false)
+                                        cineTuned = true
+                                        haptics.perform(HapticEvent.CONFIRM)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = if (cineTuned) "Tuned" else "Optimize",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (cineTuned) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -792,6 +980,7 @@ object SourcesSelectionScreen : Screen {
         contentPadding: PaddingValues,
         bottomClearance: androidx.compose.ui.unit.Dp,
         apiName: String,
+        healthVersion: Long,
         searchQuery: String,
         onSearchQueryChange: (String) -> Unit,
         sources: List<SourceSelectionStore.SourceEntry>,
@@ -1030,12 +1219,46 @@ object SourcesSelectionScreen : Screen {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (isTop3) {
-                                Text(
-                                    text = stringResource(R.string.sources_selection_top_badge, realIndex + 1) + " • Targeted first",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                            val rowBadge = remember(healthVersion, apiName, entry.name, entry.hosts) {
+                                SourceHealthStore.getBestRowBadge(null, apiName, entry.name, entry.hosts)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (isTop3) {
+                                    Text(
+                                        text = stringResource(R.string.sources_selection_top_badge, realIndex + 1) + " • Targeted first",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (rowBadge != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    rowBadge.isCooldown -> MaterialTheme.colorScheme.errorContainer
+                                                    rowBadge.isHealthy -> MaterialTheme.colorScheme.secondaryContainer
+                                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
+                                            )
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = rowBadge.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = when {
+                                                rowBadge.isCooldown -> MaterialTheme.colorScheme.onErrorContainer
+                                                rowBadge.isHealthy -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
                         IconButton(

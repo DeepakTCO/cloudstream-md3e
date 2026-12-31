@@ -132,6 +132,20 @@ object VideoLinksDiskCache {
         return LastPlayedRef(url, entry.lastPlayedSource, entry.lastPlayedName)
     }
 
+    /**
+     * Soft TTL check for proactive background refresh without deleting cached links.
+     * Expiring/signed hosts (FSL, HubCloud, Pixeldrain, R2) trigger background refresh much sooner
+     * than stable direct/HLS links.
+     */
+    fun isNearExpiry(context: Context, entry: DiskLinkEntry?, targetUrl: String?): Boolean {
+        if (entry == null) return false
+        val maxDays = CS3IPlayer.getCacheRetentionDays(context)
+        val softTtlMs = com.lagradost.cloudstream3.ui.settings.sources.StreamProber
+            .recommendedCacheTtlMs(targetUrl ?: entry.lastPlayedUrl, maxDays)
+        val ageMs = (System.currentTimeMillis() - entry.updatedAtMs).coerceAtLeast(0L)
+        return ageMs >= softTtlMs
+    }
+
     fun remove(context: Context, apiName: String, episodeId: Int) {
         val appContext = context.applicationContext
         writerExecutor.execute {

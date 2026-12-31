@@ -266,6 +266,152 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private var playbackAttemptStartMs: Long = 0L
     private var recordedAttemptForLink: VideoLink? = null
+    private var smartRaceJob: Job? = null
+    private var qualityUpgradeJob: Job? = null
+    private var qualityUpgradeCandidate: VideoLink? = null
+    private val dismissedUpgradeUrls = mutableSetOf<String>()
+    private val attemptedStallFailoverUrls = mutableSetOf<String>()
+    private var hideUpgradePillRunnable: Runnable? = null
+
+    private fun hideQualityUpgradePill(animate: Boolean = true) {
+        hideUpgradePillRunnable?.let { autoStartHandler.removeCallbacks(it) }
+        hideUpgradePillRunnable = null
+        val pill = binding?.qualityUpgradePill ?: return
+        if (!pill.isVisible && pill.alpha == 0f) return
+        if (!animate) {
+            pill.animate().cancel()
+            pill.alpha = 0f
+            pill.isVisible = false
+            return
+        }
+        pill.animate()
+            .alpha(0f)
+            .translationY(-18f)
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(180L)
+            .withEndAction {
+                pill.isVisible = false
+                pill.translationY = 0f
+                pill.scaleX = 1f
+                pill.scaleY = 1f
+            }
+            .start()
+    }
+
+    private fun showQualityUpgradePill(candidate: VideoLink) {
+        val ctx = context ?: return
+        val ext = candidate.first ?: return
+        val pill = binding?.qualityUpgradePill ?: return
+        val textView = binding?.qualityUpgradePillText ?: return
+        val dismissBtn = binding?.qualityUpgradePillDismiss
+        val label = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.formatQualityLabel(ext.quality)
+        qualityUpgradeCandidate = candidate
+        textView.text = "Switch to $label"
+
+        pill.setOnClickListener {
+            val target = qualityUpgradeCandidate ?: return@setOnClickListener
+            val haptic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.HapticFeedbackConstants.CONFIRM
+            } else {
+                android.view.HapticFeedbackConstants.VIRTUAL_KEY
+            }
+            it.performHapticFeedback(haptic)
+            hideQualityUpgradePill(animate = true)
+            val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { p -> p > 0L }
+            loadLink(target, sameEpisode = true, explicitStartPosition = resumePos)
+        }
+        dismissBtn?.setOnClickListener {
+            qualityUpgradeCandidate?.first?.url?.let { u -> dismissedUpgradeUrls.add(u) }
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            hideQualityUpgradePill(animate = true)
+        }
+
+        if (!pill.isVisible) {
+            pill.animate().cancel()
+            pill.alpha = 0f
+            pill.translationY = -20f
+            pill.scaleX = 0.88f
+            pill.scaleY = 0.88f
+            pill.isVisible = true
+            pill.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.3f))
+                .start()
+        }
+        hideUpgradePillRunnable?.let { autoStartHandler.removeCallbacks(it) }
+        val autoHide = Runnable { hideQualityUpgradePill(animate = true) }
+        hideUpgradePillRunnable = autoHide
+        autoStartHandler.postDelayed(autoHide, 9_000L)
+    }
+
+    private fun checkAndOfferQualityUpgrade() {
+        val ctx = context ?: return
+        if (!isPlayerActive.get() || !::viewModel.isInitialized) return
+        val active = currentSelectedLink ?: return
+        val candidate = viewModel.findQualityUpgrade(ctx, active) ?: return
+        val url = candidate.first?.url ?: return
+        if (url in dismissedUpgradeUrls || qualityUpgradeCandidate?.first?.url == url) return
+        if (qualityUpgradeJob?.isActive == true) return
+        val apiName = viewModel.currentApiName()
+        val bucket = viewModel.currentContentBucket()
+        qualityUpgradeJob = lifecycleScope.launch {
+            val probe = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.probe(
+                context = ctx,
+                apiName = apiName,
+                link = candidate.first ?: return@launch,
+                contentBucket = bucket,
+            )
+            if (probe.playable && isAdded && isPlayerActive.get() && currentSelectedLink == active && url !in dismissedUpgradeUrls) {
+                showQualityUpgradePill(candidate)
+            }
+        }
+    }
+
+    private fun handleSustainedStall() {
+        val ctx = context ?: return
+        val active = currentSelectedLink ?: return
+        val activeUrl = active.first?.url ?: return
+        if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return
+        if (!attemptedStallFailoverUrls.add(activeUrl)) return
+        val apiName = viewModel.currentApiName()
+        val bucket = viewModel.currentContentBucket()
+        val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
+        if (mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
+
+        smartRaceJob?.cancel()
+        smartRaceJob = lifecycleScope.launch {
+            val candidates = viewModel.state.links.filter { it != active && it !in viewModel.state.erroredLinks }
+            if (candidates.isEmpty()) return@launch
+            val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+                context = ctx,
+                apiName = apiName,
+                candidates = candidates,
+                erroredLinks = viewModel.state.erroredLinks + active,
+                mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
+                contentBucket = bucket,
+            )
+            val winner = race.winner
+            if (winner != null && race.winnerProbe?.playable == true && isAdded && isPlayerActive.get() && currentSelectedLink == active) {
+                com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
+                    context = ctx,
+                    apiName = apiName,
+                    link = active.first,
+                    httpCode = null,
+                    isTimeout = true,
+                    isByteRangeError = false,
+                    contentBucket = bucket,
+                )
+                val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                showToast("Stream stalled — switching server", Toast.LENGTH_SHORT)
+                loadLink(winner, sameEpisode = true, explicitStartPosition = resumePos)
+            }
+        }
+    }
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
@@ -290,6 +436,13 @@ class GeneratorPlayer : FullScreenPlayer() {
                         apiName,
                         activeLink.first,
                         elapsedMs,
+                    )
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackSuccess(
+                        context = ctx,
+                        apiName = apiName,
+                        link = activeLink.first,
+                        startMs = elapsedMs,
+                        contentBucket = viewModel.currentContentBucket(),
                     )
                 }
             }
@@ -595,6 +748,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (::viewModel.isInitialized) {
             viewModel.activeSelectedLink = link
         }
+        hideQualityUpgradePill(animate = false)
+        qualityUpgradeCandidate = null
+        (player as? CS3IPlayer)?.onSustainedStall = { handleSustainedStall() }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
@@ -1704,8 +1860,25 @@ class GeneratorPlayer : FullScreenPlayer() {
         val isReadPositionError =
             playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
                 httpCode == 416
+        val isTimeoutError =
+            playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
         val isContainerError =
             playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+
+        currentSelectedLink?.let { link ->
+            context?.let { ctx ->
+                com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
+                    context = ctx,
+                    apiName = viewModel.currentApiName(),
+                    link = link.first,
+                    httpCode = httpCode,
+                    isTimeout = isTimeoutError,
+                    isByteRangeError = isReadPositionError,
+                    contentBucket = viewModel.currentContentBucket(),
+                )
+                com.lagradost.cloudstream3.ui.settings.sources.StreamProber.invalidateUrl(link.first?.url)
+            }
+        }
 
         // Evict dead HTTP responses, out-of-range byte cache entries, or mislabeled/HTML error pages.
         if ((isHttpError || isReadPositionError || isContainerError) && currentUrl != "unknown") {
@@ -1798,20 +1971,51 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
 
-        val links = viewModel.state.sortLinks(viewModel.currentApiName())
+        val ctx = context
+        val apiName = viewModel.currentApiName()
+        val ep = viewModel.state.generatorState?.meta as? ResultEpisode
+        val cachedEntry = if (ctx != null && ep != null) {
+            VideoLinksDiskCache.load(ctx, ep.apiName, ep.id)
+        } else null
+        val lastPlayedUrl = cachedEntry?.lastPlayedUrl
 
-        val lastPlayedUrl = (viewModel.state.generatorState?.meta as? ResultEpisode)?.let { ep ->
-            context?.let { ctx -> VideoLinksDiskCache.getLastPlayed(ctx, ep.apiName, ep.id)?.url }
-        }
+        val links = viewModel.state.sortLinks(apiName)
         val preferredCachedLink = lastPlayedUrl?.let { targetUrl ->
             links.firstOrNull { it.link.first?.url == targetUrl && it.shouldUseLink }?.link
                 ?: links.firstOrNull { it.link.first?.url == targetUrl }?.link
         }
+        val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
         val firstAvailableLink = preferredCachedLink ?: links.firstOrNull { it.shouldUseLink }?.link
         if (firstAvailableLink == null) {
             noLinksFound()
             return
         }
+
+        // If we are in an auto mode and have multiple un-errored candidates without a fresh
+        // cached last-played link, race the top distinct CDN hosts in parallel first.
+        val usableCandidates = viewModel.state.links.filter { it !in viewModel.state.erroredLinks }
+        val shouldRace = ctx != null &&
+            mode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL &&
+            usableCandidates.size > 1 &&
+            (preferredCachedLink == null || VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl))
+
+        if (shouldRace && smartRaceJob?.isActive != true) {
+            smartRaceJob = lifecycleScope.launch {
+                val race = viewModel.raceAndPickLink(ctx, preferredUrl = lastPlayedUrl)
+                val chosen = race.winner ?: firstAvailableLink
+                if (!isAdded || isPlayerActive.get()) return@launch
+                if (!isPlayerActive.compareAndSet(false, true)) return@launch
+                binding?.overlayLoadingSkipButton?.isVisible = false
+                viewModel.releasePriorityGate()
+                loadLink(chosen, false)
+                showPlayerMetadata()
+                if (preferredCachedLink != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)) {
+                    viewModel.refreshLinksInBackground()
+                }
+            }
+            return
+        }
+
         // Atomic operation to prevent double loading
         if (!isPlayerActive.compareAndSet(false, true)) {
             return
@@ -1821,6 +2025,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         viewModel.releasePriorityGate()
         loadLink(firstAvailableLink, false)
         showPlayerMetadata()
+        if (ctx != null && preferredCachedLink != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)) {
+            viewModel.refreshLinksInBackground()
+        }
     }
 
     private fun showPlayerMetadata() {
@@ -2144,6 +2351,15 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         }
 
+        if (percentage >= NextEpisodePreloader.PRELOAD_TRIGGER_PERCENT) {
+            NextEpisodePreloader.preloadIfNeeded(
+                context = context,
+                generator = viewModel.generator,
+                currentEpisodeIndex = viewModel.episodeIndex,
+                percentage = percentage,
+                contentBucket = viewModel.currentContentBucket(),
+            )
+        }
         if (percentage >= PRELOAD_NEXT_EPISODE_PERCENTAGE) {
             viewModel.preLoadNextLinks()
         }
@@ -2705,6 +2921,14 @@ class GeneratorPlayer : FullScreenPlayer() {
     @MainThread
     fun releasePlayer() {
         cancelAutoStart()
+        smartRaceJob?.cancel()
+        smartRaceJob = null
+        qualityUpgradeJob?.cancel()
+        qualityUpgradeJob = null
+        qualityUpgradeCandidate = null
+        attemptedStallFailoverUrls.clear()
+        dismissedUpgradeUrls.clear()
+        hideQualityUpgradePill(animate = false)
         player.release()
         resetSkipButton()
         lastRecordedPosition = 0L
@@ -3078,8 +3302,39 @@ class GeneratorPlayer : FullScreenPlayer() {
             safe {
                 val ctx = context
                 if (!isPlayerActive.get() && ctx != null) {
+                    val smartMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
                     val topSources = SourceSelectionStore.getTopSources(ctx, apiName, 3)
-                    if (topSources.isNotEmpty()) {
+                    if (smartMode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL && usableLinks > 0) {
+                        val hasHealthyTopQ = viewModel.state.links.any { item ->
+                            val ext = item.first ?: return@any false
+                            SourceSelectionStore.isTopQuality(ctx, ext.quality) &&
+                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
+                                    ctx, apiName, ext, viewModel.currentContentBucket()
+                                )
+                        }
+                        when (smartMode) {
+                            com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT -> {
+                                when {
+                                    usableLinks >= 2 || hasHealthyTopQ -> scheduleAutoStart(tier = 0, delayMs = 200L)
+                                    else -> scheduleAutoStart(tier = 1, delayMs = 450L)
+                                }
+                            }
+                            com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BALANCED -> {
+                                when {
+                                    hasHealthyTopQ && usableLinks >= 2 -> scheduleAutoStart(tier = 0, delayMs = 250L)
+                                    usableLinks >= 3 -> scheduleAutoStart(tier = 1, delayMs = 500L)
+                                    else -> scheduleAutoStart(tier = 2, delayMs = 1_100L)
+                                }
+                            }
+                            com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY -> {
+                                when {
+                                    hasHealthyTopQ && usableLinks >= 2 -> scheduleAutoStart(tier = 0, delayMs = 400L)
+                                    else -> scheduleAutoStart(tier = 2, delayMs = 2_400L)
+                                }
+                            }
+                            com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL -> Unit
+                        }
+                    } else if (topSources.isNotEmpty()) {
                         var hasRank0 = false
                         var hasRank0TopQuality = false
                         var hasRank1 = false
@@ -3165,6 +3420,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                     persistSession(sync = false)
                 }
+                checkAndOfferQualityUpgrade()
             }
         }
     }
