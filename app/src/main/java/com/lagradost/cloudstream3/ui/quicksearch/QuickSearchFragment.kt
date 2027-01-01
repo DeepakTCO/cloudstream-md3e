@@ -42,6 +42,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilm
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -253,6 +254,15 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
 
         val searchExitIcon =
             binding.quickSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
+        val searchMagIcon =
+            binding.quickSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_mag_icon)
+        context?.let { ctx ->
+            val iconTint = android.content.res.ColorStateList.valueOf(
+                ctx.colorFromAttribute(R.attr.textColor)
+            )
+            searchExitIcon?.let { androidx.core.widget.ImageViewCompat.setImageTintList(it, iconTint) }
+            searchMagIcon?.let { androidx.core.widget.ImageViewCompat.setImageTintList(it, iconTint) }
+        }
 
         binding.quickSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String): Boolean {

@@ -754,7 +754,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private fun showCompressorDialog() {
         onPlayerInteraction()
         val act = activity ?: return
-        val compressor = (player as? CS3IPlayer)?.compressor ?: return
+        val cs3 = player as? CS3IPlayer
+        if (cs3 == null) {
+            showToast(R.string.compressor)
+            return
+        }
+        val compressor = cs3.compressor ?: run {
+            // If playback was created before DRC was toggled on, create it and reload the audio sink.
+            val created = DynamicRangeCompressor().also { cs3.compressor = it }
+            showToast("Dynamic Range Compressor enabled — applying on reload", android.widget.Toast.LENGTH_SHORT)
+            created
+        }
 
         // Always restore — CS3IPlayer is recreated between videos
         restoreCompressorSettings()

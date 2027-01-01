@@ -356,13 +356,14 @@
                                 android:singleLine="true"
                                 android:tag="@string/tv_no_focus_tag"
                                 android:textAllCaps="false"
-                                android:textColor="?attr/textColor"
+                                android:textColor="?attr/colorOnSecondaryContainer"
                                 android:textSize="12sp"
                                 android:textStyle="bold"
-                                app:backgroundTint="?attr/primaryGrayBackground"
+                                app:backgroundTint="?attr/colorSecondaryContainer"
                                 app:cornerRadius="999dp"
-                                app:rippleColor="?attr/colorPrimary"
-                                app:strokeWidth="0dp"
+                                app:rippleColor="?attr/colorOnSecondaryContainer"
+                                app:strokeColor="?attr/colorOutlineVariant"
+                                app:strokeWidth="0.5dp"
                                 tools:text="CineStream" />
                         </LinearLayout>
 

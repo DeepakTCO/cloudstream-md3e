@@ -109,7 +109,7 @@ class OpenSubtitlesApi : SubtitleAPI() {
         throwIfCantDoRequest()
         val langOpenSubTag = fromCodeToOpenSubtitlesTag(query.lang) ?: query.lang ?: ""
 
-        val imdbId = query.imdbId?.replace("tt", "")?.toInt() ?: 0
+        val imdbId = query.imdbId?.replace("tt", "")?.trim()?.toIntOrNull() ?: 0
         val queryText = query.query
         val epNum = query.epNumber ?: 0
         val seasonNum = query.seasonNumber ?: 0
@@ -189,34 +189,40 @@ class OpenSubtitlesApi : SubtitleAPI() {
         auth : AuthData?,
         subtitle: AbstractSubtitleEntities.SubtitleEntity
     ): String? {
-        if (auth == null) return null
+        if (auth == null) throw ErrorLoadingException("Please sign in to OpenSubtitles again")
         throwIfCantDoRequest()
 
+        val accessToken = auth.token.accessToken
+            ?: throw ErrorLoadingException("No access token active in current session")
+        val fileIdValue: Any = subtitle.data.trim().toIntOrNull() ?: subtitle.data.trim()
+
+        // OpenSubtitles API v1 /download requires a JSON body (not form-encoded data).
         val req = app.post(
             url = "$HOST/download",
             headers = mapOf(
-                Pair(
-                    "Authorization",
-                    "Bearer ${auth.token.accessToken ?: throw ErrorLoadingException("No access token active in current session")}"
-                ),
+                Pair("Authorization", "Bearer $accessToken"),
                 Pair("Content-Type", "application/json"),
-                Pair("Accept", "*/*")
+                Pair("Accept", "application/json")
             ) + headers,
-            data = mapOf(
-                Pair("file_id", subtitle.data)
+            json = mapOf(
+                Pair("file_id", fileIdValue)
             )
         )
         Log.i(TAG, "Request result  => (${req.code}) ${req.text}")
-        //Log.i(TAG, "Request headers => ${req.headers}")
         if (req.isSuccessful) {
             AppUtils.tryParseJson<ResultDownloadLink>(req.text)?.let {
-                val link = it.link ?: ""
-                Log.i(TAG, "Request load link => $link")
-                return link
+                val link = it.link?.trim()
+                if (!link.isNullOrEmpty()) {
+                    Log.i(TAG, "Request load link => $link")
+                    return link
+                }
             }
         } else {
-            if (req.code == 429)
-                throwGotTooManyRequests()
+            when (req.code) {
+                429 -> throwGotTooManyRequests()
+                401, 403 -> throw ErrorLoadingException("OpenSubtitles auth error (${req.code}) — please re-login")
+                406 -> throw ErrorLoadingException("OpenSubtitles daily download limit reached")
+            }
         }
         return null
     }

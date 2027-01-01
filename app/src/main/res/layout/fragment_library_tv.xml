@@ -144,7 +144,7 @@
             app:tabIndicatorGravity="center"
             app:tabIndicatorHeight="30dp"
             app:tabMode="scrollable"
-            app:tabRippleColor="?attr/textColor"
+            app:tabRippleColor="@android:color/transparent"
             app:tabSelectedTextColor="?attr/colorOnPrimary"
             app:tabTextAppearance="@style/TabNoCaps"
             app:tabTextColor="?attr/textColor" />

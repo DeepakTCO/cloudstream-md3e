@@ -587,6 +587,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
 
         recordStalledLink(active.first)
+        viewModel.resumeBackgroundLinkLoading()
         com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
             context = ctx,
             apiName = apiName,
@@ -1037,6 +1038,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             cancelHedgedSwapTimer()
             playTapElapsedMs = 0L
             com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
+            if (::viewModel.isInitialized) {
+                viewModel.pauseBackgroundLinkLoading()
+            }
         }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
@@ -2495,6 +2499,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun nextMirror() {
+        viewModel.resumeBackgroundLinkLoading()
         val runnerUp = popVerifiedRunnerUp(context, viewModel.currentApiName(), exclude = currentSelectedLink)
         if (runnerUp != null) {
             loadLink(runnerUp, true, explicitAutoPlay = true)

@@ -661,7 +661,7 @@ object SourcesSelectionScreen : Screen {
                                         .weight(1f)
                                         .clip(CircleShape)
                                         .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            if (selected) MaterialTheme.colorScheme.primary
                                             else androidx.compose.ui.graphics.Color.Transparent
                                         )
                                         .clickable { onSmartModeChange(mode) }
@@ -672,7 +672,7 @@ object SourcesSelectionScreen : Screen {
                                         text = mode.label,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
@@ -719,7 +719,7 @@ object SourcesSelectionScreen : Screen {
                                         .weight(1f)
                                         .clip(CircleShape)
                                         .background(
-                                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            if (selected) MaterialTheme.colorScheme.primary
                                             else androidx.compose.ui.graphics.Color.Transparent
                                         )
                                         .clickable { onAudioLanguageModeChange(mode) }
@@ -730,7 +730,7 @@ object SourcesSelectionScreen : Screen {
                                         text = mode.label,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )

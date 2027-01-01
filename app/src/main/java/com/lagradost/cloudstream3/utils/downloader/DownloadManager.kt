@@ -1849,7 +1849,15 @@ object VideoDownloadManager {
                     if (connectionResult.success) { // SUCCESS
                         isCompleted = true
                         break
-                    } else if (!connectionResult.tryNext || index >= item.links.lastIndex) {
+                    }
+                    val networkAvailable = com.lagradost.cloudstream3.utils.AppContextUtils.run {
+                        context.isNetworkAvailable()
+                    }
+                    val shouldFailoverToNextServer = !isCancelled &&
+                        networkAvailable &&
+                        index < item.links.lastIndex &&
+                        (connectionResult.tryNext || connectionResult is DownloadStatus.Failed)
+                    if (!shouldFailoverToNextServer) {
                         // Show failure toast on the last tried connection to prevent spam on repeated failures
                         when (connectionResult) {
                             is DownloadStatus.InvalidInput -> {
@@ -1880,6 +1888,8 @@ object VideoDownloadManager {
                         }
                         isFailed = true
                         break
+                    } else {
+                        Log.w(TAG, "Download server failed on ${link.source} (${link.url}); switching to next mirror (${index + 1}/${item.links.lastIndex})")
                     }
                 }
             } catch (e: Exception) {
@@ -2125,23 +2135,46 @@ object VideoDownloadManager {
                 }
                 isFailed = true
                 return
-            } else {
+            }
+
+            val raceResult = com.lagradost.cloudstream3.ui.settings.sources.DownloadSourceSelectionStore
+                .resolveAndRankDownloadLinks(
+                    context = context,
+                    apiName = downloadItem.episode.apiName,
+                    links = currentLinks,
+                )
+
+            if (raceResult.missing4k) {
                 main {
                     showToast(
-                        R.string.download_started,
+                        "No 4K stream found for download — change Download Source Selection mode",
+                        Toast.LENGTH_LONG
+                    )
+                }
+                isFailed = true
+                return
+            }
+
+            if (raceResult.rankedLinks.isEmpty()) {
+                main {
+                    showToast(
+                        R.string.no_links_found_toast,
                         Toast.LENGTH_SHORT
                     )
                 }
+                isFailed = true
+                return
             }
 
-            val sortedLinks = SourceSelectionStore.sortLinks(
-                context = context,
-                apiName = downloadItem.episode.apiName,
-                links = currentLinks,
-            )
+            main {
+                showToast(
+                    R.string.download_started,
+                    Toast.LENGTH_SHORT
+                )
+            }
 
             downloadEpisodeWithLinks(
-                sortedLinks,
+                raceResult.rankedLinks,
                 sortSubs(currentSubs),
             )
         }

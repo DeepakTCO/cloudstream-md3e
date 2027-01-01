@@ -517,10 +517,51 @@ class PlayerGeneratorViewModel : ViewModel() {
         SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
             ?.isTopRankSettled(rank) == true
 
+    @Volatile
+    private var pausedForHealthyPlayback: Boolean = false
+
+    @Volatile
+    private var linksFinishedNaturally: Boolean = false
+
+    /**
+     * Stops loading extra stream links as soon as playback renders its first healthy frame.
+     * Prevents extensions like StreamPlay from flooding 400+ links and lagging the player
+     * (including on Continue Watching). Never affects smart auto-selection before playback starts.
+     */
+    fun pauseBackgroundLinkLoading() {
+        val job = currentJob
+        if (job != null && job.isActive) {
+            Log.i(TAG, "Playback healthy — stopping background link loading (${state.links.size} links collected)")
+            pausedForHealthyPlayback = true
+            job.cancel()
+            currentJob = null
+            modifyState {
+                when (loading) {
+                    is Resource.Loading -> copy(loading = Resource.Success(Unit))
+                    else -> this
+                }
+            }
+        }
+    }
+
+    /**
+     * Lifts the healthy-playback pause if the active stream stalls or fails, resuming link
+     * extraction in the background without resetting the player or clearing errored links.
+     */
+    fun resumeBackgroundLinkLoading() {
+        if (!pausedForHealthyPlayback || linksFinishedNaturally) return
+        if (currentJob?.isActive == true) return
+        pausedForHealthyPlayback = false
+        Log.i(TAG, "Stream failed/stalled — resuming background link loading")
+        refreshLinksInBackground(clearCache = false)
+    }
+
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
         streamedProbeCount.set(0)
+        pausedForHealthyPlayback = false
+        linksFinishedNaturally = false
         val index = episodeIndex
 
         // Clear old data and reset the state
@@ -548,7 +589,7 @@ class PlayerGeneratorViewModel : ViewModel() {
                     sourceTypes = sourceTypes,
                     clearCache = forceClearCache,
                     callback = { link ->
-                        if (isActive) {
+                        if (isActive && !pausedForHealthyPlayback) {
                             modifyState {
                                 add(link)
                             }
@@ -558,7 +599,7 @@ class PlayerGeneratorViewModel : ViewModel() {
                     isCasting = false,
                     offset = index,
                     subtitleCallback = { link ->
-                        if (isActive && isValidSubtitle(link))
+                        if (isActive && !pausedForHealthyPlayback && isValidSubtitle(link))
                             modifyState {
                                 add(link)
                             }
@@ -569,6 +610,8 @@ class PlayerGeneratorViewModel : ViewModel() {
             if (!isActive) {
                 return@launchSafe
             }
+
+            linksFinishedNaturally = true
 
             /** Only mark as success if we have not skipped loading */
             modifyState {
@@ -585,15 +628,17 @@ class PlayerGeneratorViewModel : ViewModel() {
     }
 
     /**
-     * Re-fetches fresh links (`clearCache = true`) without emitting [Resource.Loading],
-     * so an active player never snaps back to the full-screen Skip Loading overlay.
+     * Re-fetches links without emitting [Resource.Loading], so an active player never snaps back
+     * to the full-screen Skip Loading overlay.
      */
     fun refreshLinksInBackground(
         sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP,
+        clearCache: Boolean = true,
         onFinished: ((foundNewLink: Boolean) -> Unit)? = null,
     ) {
-        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex")
+        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex (clearCache=$clearCache)")
         currentJob?.cancel()
+        pausedForHealthyPlayback = false
         val index = episodeIndex
         val activeInstance = state.instance
         val existingCount = state.links.size
@@ -602,9 +647,9 @@ class PlayerGeneratorViewModel : ViewModel() {
             safeApiCall {
                 generator?.generateLinks(
                     sourceTypes = sourceTypes,
-                    clearCache = true,
+                    clearCache = clearCache,
                     callback = { link ->
-                        if (isActive) {
+                        if (isActive && !pausedForHealthyPlayback) {
                             modifyState {
                                 if (instance != activeInstance) {
                                     this
@@ -621,7 +666,7 @@ class PlayerGeneratorViewModel : ViewModel() {
                     isCasting = false,
                     offset = index,
                     subtitleCallback = { sub ->
-                        if (isActive && isValidSubtitle(sub)) {
+                        if (isActive && !pausedForHealthyPlayback && isValidSubtitle(sub)) {
                             modifyState {
                                 if (instance != activeInstance) this else add(sub)
                             }
@@ -631,6 +676,7 @@ class PlayerGeneratorViewModel : ViewModel() {
                 Unit
             }
             if (isActive && state.instance == activeInstance) {
+                linksFinishedNaturally = true
                 onFinished?.invoke(addedNew)
             }
         }

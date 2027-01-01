@@ -1725,7 +1725,11 @@ class CS3IPlayer : IPlayer {
                     // Only create the compressor when the setting is actually enabled.
                     // When it's off, `compressor` stays null and nothing about the audio
                     // pipeline is touched — same behavior as before this feature existed.
-                    val isCompressorEnabled = settings.player.compressorEnabled.get()
+                    val prefsCompressorEnabled = runCatching {
+                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                            .getBoolean(context.getString(R.string.compressor_enabled_key), false)
+                    }.getOrDefault(false)
+                    val isCompressorEnabled = settings.player.compressorEnabled.get() || prefsCompressorEnabled
                     compressor = if (isCompressorEnabled) {
                         DynamicRangeCompressor().apply { restoreSavedSettings() }
                     } else {

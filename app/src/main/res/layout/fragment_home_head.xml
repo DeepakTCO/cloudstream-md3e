@@ -120,17 +120,19 @@
         android:layout_height="50dp"
         android:gravity="end"
         android:orientation="horizontal"
-        android:paddingHorizontal="0dp">
+        android:paddingHorizontal="0dp"
+        android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/alternate_home_head_profile_padding"
             android:layout_width="50dp"
             android:layout_height="50dp"
-            android:clickable="true"
-            android:focusable="true"
+            android:clickable="false"
+            android:focusable="false"
             android:foreground="@drawable/rounded_select_ripple"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:visibility="gone">
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/alternate_home_head_profile_card"

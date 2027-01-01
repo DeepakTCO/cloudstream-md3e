@@ -10,12 +10,14 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +39,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.LocalHaptics
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
@@ -604,6 +611,68 @@ object ExtensionsScreen : Screen {
             onAction(Search(textState.text.toString()))
         }
 
+        val repoCtx = LocalContext.current
+        val haptics = LocalHaptics.current
+        LaunchedEffect(repoCtx) { RepositoryOrderStore.ensureLoaded(repoCtx) }
+        val pinnedUrls by RepositoryOrderStore.pinnedUrlsFlow.collectAsState()
+        val orderedRepos = remember(state.repositories.sorted, state.repositories, pinnedUrls) {
+            val byUrl = state.repositories.sorted.mapNotNull { uuid ->
+                state.repositories[uuid]?.let { uuid to it }
+            }
+            val pinnedMap = byUrl.associateBy { it.second.info.url.trim() }
+            val pinnedList = pinnedUrls.mapNotNull { pinnedMap[it.trim()] }
+            val pinnedUuidSetLocal = pinnedList.map { it.first }.toSet()
+            val unpinnedList = byUrl.filter { it.first !in pinnedUuidSetLocal }
+            pinnedList.map { it.first } + unpinnedList.map { it.first }
+        }
+        var localRepoUuids by remember(orderedRepos) { mutableStateOf(orderedRepos) }
+        var draggingRepoUuid by remember { mutableStateOf<Uuid?>(null) }
+        var desiredRepoTop by remember { mutableStateOf(0f) }
+        val pinnedUuidSet = remember(pinnedUrls, state.repositories) {
+            val set = pinnedUrls.map { it.trim() }.toSet()
+            state.repositories.sorted.filter { uuid ->
+                state.repositories[uuid]?.info?.url?.trim() in set
+            }.toSet()
+        }
+        val pinnedCount = pinnedUuidSet.size
+        val isFilteringRepos = textState.text.isNotBlank()
+        val density = LocalDensity.current
+        val fallbackRepoHeightPx = remember(density) { with(density) { 88.dp.toPx() } }
+        val topClearPx = remember(density, contentPadding) {
+            with(density) { contentPadding.calculateTopPadding().toPx() }
+        }
+        val bottomClearPx = remember(density, contentPadding) {
+            with(density) { contentPadding.calculateBottomPadding().toPx() }
+        }
+
+        fun trySwapDraggedRepo(activeUuid: Uuid) {
+            val currentIdx = localRepoUuids.indexOf(activeUuid)
+            if (currentIdx < 0) return
+            val visible = lazyRepoState.layoutInfo.visibleItemsInfo
+            val draggedInfo = visible.firstOrNull { it.key == activeUuid } ?: return
+            val draggedCenter = desiredRepoTop + draggedInfo.size / 2f
+            var targetIdx = currentIdx
+            for (i in 0 until pinnedCount) {
+                if (i == currentIdx) continue
+                val candUuid = localRepoUuids.getOrNull(i) ?: continue
+                val candInfo = visible.firstOrNull { it.key == candUuid } ?: continue
+                val candCenter = candInfo.offset + candInfo.size / 2f
+                if (i < currentIdx && draggedCenter < candCenter) {
+                    targetIdx = i
+                    break
+                } else if (i > currentIdx && draggedCenter > candCenter) {
+                    targetIdx = i
+                }
+            }
+            if (targetIdx != currentIdx) {
+                val updated = localRepoUuids.toMutableList()
+                val moved = updated.removeAt(currentIdx)
+                updated.add(targetIdx, moved)
+                localRepoUuids = updated
+                haptics.perform(HapticEvent.SEGMENT_TICK)
+            }
+        }
+
         LazyColumn(
             state = lazyState,
             contentPadding = PaddingValues(
@@ -765,10 +834,17 @@ object ExtensionsScreen : Screen {
                     }
                 }
 
-                items(items = state.repositories.sorted, key = { uuid -> uuid }) { uuid ->
-                    val repository = state.repositories[uuid]!!
+                items(items = localRepoUuids, key = { uuid -> uuid }) { uuid ->
+                    val repository = state.repositories[uuid] ?: return@items
                     val isHighlighted = uuid == highLight
                     val derivedState = state.plugins.state.repositories[uuid]
+                    val isPinned = uuid in pinnedUuidSet
+                    val isDragging = draggingRepoUuid == uuid
+                    val canDrag = isPinned && !isFilteringRepos && pinnedCount > 1
+                    val dragScale by animateFloatAsState(
+                        targetValue = if (isDragging) 1.03f else 1f,
+                        label = "repo_drag_scale",
+                    )
 
                     CompositionLocalProvider(
                         LocalPreferenceHighlighted provides isHighlighted,
@@ -777,9 +853,85 @@ object ExtensionsScreen : Screen {
                             repository = repository,
                             onAction = onAction,
                             derivedState = derivedState,
+                            isPinned = isPinned,
+                            onTogglePin = {
+                                haptics.perform(HapticEvent.PRESS)
+                                RepositoryOrderStore.togglePin(repository.info.url)
+                            },
+                            dragHandle = if (canDrag) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .pointerInput(uuid) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        val startOffset = lazyRepoState.layoutInfo.visibleItemsInfo
+                                                            .firstOrNull { it.key == uuid }?.offset?.toFloat()
+                                                            ?: return@detectVerticalDragGestures
+                                                        draggingRepoUuid = uuid
+                                                        desiredRepoTop = startOffset
+                                                        haptics.perform(HapticEvent.DRAG_START)
+                                                    },
+                                                    onVerticalDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        if (draggingRepoUuid != uuid) return@detectVerticalDragGestures
+                                                        val layoutInfo = lazyRepoState.layoutInfo
+                                                        val itemHeight = layoutInfo.visibleItemsInfo
+                                                            .firstOrNull { it.key == uuid }?.size?.toFloat()
+                                                            ?: fallbackRepoHeightPx
+                                                        val topBound = layoutInfo.viewportStartOffset + topClearPx
+                                                        val bottomBound = (layoutInfo.viewportEndOffset - bottomClearPx)
+                                                            .coerceAtLeast(topBound + itemHeight)
+                                                        desiredRepoTop = (desiredRepoTop + dragAmount).coerceIn(
+                                                            topBound - itemHeight * 0.2f,
+                                                            bottomBound - itemHeight * 0.8f,
+                                                        )
+                                                        trySwapDraggedRepo(uuid)
+                                                    },
+                                                    onDragEnd = {
+                                                        val finalOrder = localRepoUuids
+                                                            .filter { it in pinnedUuidSet }
+                                                            .mapNotNull { state.repositories[it]?.info?.url }
+                                                        draggingRepoUuid = null
+                                                        RepositoryOrderStore.setPinnedOrder(finalOrder)
+                                                        haptics.perform(HapticEvent.CONFIRM)
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingRepoUuid = null
+                                                        localRepoUuids = orderedRepos
+                                                    },
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_drag_handle_24),
+                                            contentDescription = "Drag to reorder",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier
-                                .animateItem()
-                                .graphicsLayer { alpha = itemAlpha.value }
+                                .then(if (isDragging) Modifier else Modifier.animateItem())
+                                .zIndex(if (isDragging) 2f else 0f)
+                                .graphicsLayer {
+                                    alpha = itemAlpha.value
+                                    scaleX = dragScale
+                                    scaleY = dragScale
+                                    translationY = if (isDragging) {
+                                        val layoutOffset = lazyRepoState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key == uuid }?.offset
+                                        if (layoutOffset != null) desiredRepoTop - layoutOffset else 0f
+                                    } else {
+                                        0f
+                                    }
+                                    shadowElevation = if (isDragging) 12f else 0f
+                                }
                         )
                     }
                 }
@@ -1701,7 +1853,10 @@ object ExtensionsScreen : Screen {
         modifier: Modifier,
         repository: Repository,
         derivedState: DerivedRepositoryState?,
-        onAction: (ExtensionsAction) -> Unit
+        onAction: (ExtensionsAction) -> Unit,
+        isPinned: Boolean = false,
+        onTogglePin: (() -> Unit)? = null,
+        dragHandle: (@Composable () -> Unit)? = null,
     ) {
         var deleteDialog by remember { mutableStateOf(false) }
 
@@ -1821,72 +1976,93 @@ object ExtensionsScreen : Screen {
                 }
             },
             widget = {
-                when (val reason = repository.status) {
-                    is RepositoryStatus.Failure -> {
-                        var errorDialog by remember { mutableStateOf(false) }
-                        WhiteIconButton(
-                            onClick = {
-                                errorDialog = true
-                            },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (onTogglePin != null) {
+                        Box(
                             modifier = Modifier
-                                .focusRequester(buttonFocusRequester)
-                                .focusProperties {
-                                    start = backgroundFocusRequester
-                                })
-                        {
-                            Icon(
-                                painter = painterResource(R.drawable.warning_24px),
-                                contentDescription = null
-                            )
-                        }
-                        if (errorDialog) {
-                            ErrorDialog(
-                                error = reason.cause,
-                                tag = stringResource(R.string.error_invalid_data),
-                                confirmButton = { modifier ->
-                                    WhiteButton(
-                                        text = stringResource(R.string.reload_error),
-                                        modifier = modifier
-                                    ) {
-                                        onAction(ReloadRepository(repository.uuid))
-                                        errorDialog = false
-                                    }
-                                    WhiteButton(
-                                        text = stringResource(R.string.delete_repository),
-                                        modifier = modifier
-                                    ) {
-                                        deleteDialog = true
-                                    }
-                                },
-                                onDismissRequest = {
-                                    errorDialog = false
-                                })
-                        }
-                    }
-
-                    RepositoryStatus.Loading, RepositoryStatus.Success -> {
-                        WhiteIconButton(
-                            onClick = {
-                                deleteDialog = true
-                            },
-                            modifier = Modifier
-                                .focusRequester(buttonFocusRequester)
-                                .focusProperties {
-                                    start = backgroundFocusRequester
-                                }
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                                )
+                                .clickable { onTogglePin() },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.delete_24px),
-                                contentDescription = null
+                                painter = painterResource(R.drawable.pin_ic),
+                                contentDescription = if (isPinned) "Unpin repository" else "Pin repository",
+                                tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(19.dp),
                             )
-                            /*CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(IconButtonDefaults.smallContainerSize())
-                                    .padding(MaterialTheme.padding.small),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )*/
                         }
                     }
+                    when (val reason = repository.status) {
+                        is RepositoryStatus.Failure -> {
+                            var errorDialog by remember { mutableStateOf(false) }
+                            WhiteIconButton(
+                                onClick = {
+                                    errorDialog = true
+                                },
+                                modifier = Modifier
+                                    .focusRequester(buttonFocusRequester)
+                                    .focusProperties {
+                                        start = backgroundFocusRequester
+                                    })
+                            {
+                                Icon(
+                                    painter = painterResource(R.drawable.warning_24px),
+                                    contentDescription = null
+                                )
+                            }
+                            if (errorDialog) {
+                                ErrorDialog(
+                                    error = reason.cause,
+                                    tag = stringResource(R.string.error_invalid_data),
+                                    confirmButton = { modifier ->
+                                        WhiteButton(
+                                            text = stringResource(R.string.reload_error),
+                                            modifier = modifier
+                                        ) {
+                                            onAction(ReloadRepository(repository.uuid))
+                                            errorDialog = false
+                                        }
+                                        WhiteButton(
+                                            text = stringResource(R.string.delete_repository),
+                                            modifier = modifier
+                                        ) {
+                                            deleteDialog = true
+                                        }
+                                    },
+                                    onDismissRequest = {
+                                        errorDialog = false
+                                    })
+                            }
+                        }
+
+                        RepositoryStatus.Loading, RepositoryStatus.Success -> {
+                            WhiteIconButton(
+                                onClick = {
+                                    deleteDialog = true
+                                },
+                                modifier = Modifier
+                                    .focusRequester(buttonFocusRequester)
+                                    .focusProperties {
+                                        start = backgroundFocusRequester
+                                    }
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.delete_24px),
+                                    contentDescription = null
+                                )
+                            }
+                        }
+                    }
+                    dragHandle?.invoke()
                 }
             },
         )
