@@ -174,6 +174,9 @@ class CS3IPlayer : IPlayer {
     var onSustainedStall: (() -> Unit)? = null
     /** Optional hook fired if a playing stream exposes only explicitly non-English audio tracks. */
     var onNonEnglishOnlyStream: (() -> Unit)? = null
+    /** Optional hook fired immediately when the first video frame renders. */
+    var onFirstFrameRendered: (() -> Unit)? = null
+    fun hasRenderedFirstFrame(): Boolean = hasUsedFirstRender
     private var appliedEnglishTrackForLoad = false
     private var firedNonEnglishOnlyForLoad = false
     private var lastBandwidthSampleMs = 0L
@@ -1426,6 +1429,17 @@ class CS3IPlayer : IPlayer {
             }
         }
 
+        private val sharedCacheBypassUrls = ConcurrentHashMap.newKeySet<String>()
+
+        fun getSharedCache(): SimpleCache? = synchronized(cacheLock) { simpleCache }
+
+        fun markUrlCacheBypassed(url: String?) {
+            if (!url.isNullOrBlank()) sharedCacheBypassUrls.add(url)
+        }
+
+        fun isUrlCacheBypassed(url: String?): Boolean =
+            !url.isNullOrBlank() && url in sharedCacheBypassUrls
+
         private fun getCache(context: Context, @Suppress("UNUSED_PARAMETER") cacheSize: Long): SimpleCache? {
             return synchronized(cacheLock) {
                 simpleCache?.let { return@synchronized it }
@@ -2358,7 +2372,7 @@ class CS3IPlayer : IPlayer {
                                 // On 2008 (READ_POSITION_OUT_OF_RANGE) or HTTP 416, mark this URL to bypass
                                 // SimpleCache and retry once on the same transport before changing transports.
                                 if (isReadPositionError && wasUsingCache) {
-                                    cacheBypassUrls.add(url)
+                                    cacheBypassUrls.add(url); markUrlCacheBypassed(url)
                                     evictCacheForUrl(url)
                                     bypassCacheForCurrentLoad = true
                                     pendingTransportMode = currentTransportMode
@@ -2398,7 +2412,7 @@ class CS3IPlayer : IPlayer {
 
                                 if (nextMode != null) {
                                     if (isReadPositionError) {
-                                        cacheBypassUrls.add(url)
+                                        cacheBypassUrls.add(url); markUrlCacheBypassed(url)
                                     }
                                     evictCacheForUrl(url)
                                     bypassCacheForCurrentLoad = true
@@ -2538,6 +2552,7 @@ class CS3IPlayer : IPlayer {
         Log.i(TAG, "Rendered first frame")
         hasUsedFirstRender = true
         cancelStallTimer()
+        onFirstFrameRendered?.invoke()
         pendingPreview?.invoke()
         pendingPreview = null
 

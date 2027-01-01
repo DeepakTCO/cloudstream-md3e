@@ -432,13 +432,59 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    private var hedgedSwapRunnable: Runnable? = null
+
+    private fun cancelHedgedSwapTimer() {
+        hedgedSwapRunnable?.let { autoStartHandler.removeCallbacks(it) }
+        hedgedSwapRunnable = null
+    }
+
+    private fun scheduleHedgedSwapTimer(activeLink: VideoLink, startPos: Long?) {
+        cancelHedgedSwapTimer()
+        val runnable = Runnable {
+            hedgedSwapRunnable = null
+            val ctx = context ?: return@Runnable
+            if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return@Runnable
+            if (currentSelectedLink != activeLink) return@Runnable
+            val cs3 = player as? CS3IPlayer ?: return@Runnable
+            if (cs3.hasRenderedFirstFrame()) return@Runnable
+            if (!com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.markHedgedSwapAllowed()) return@Runnable
+            val warmed = com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.popWarmedBackup(
+                context = ctx,
+                apiName = viewModel.currentApiName(),
+                exclude = activeLink,
+                erroredLinks = viewModel.state.erroredLinks,
+                stalledCdns = sessionStalledCdns,
+            ) ?: return@Runnable
+
+            activeLink.first?.url?.let { slowUrl ->
+                attemptedStallFailoverUrls.add(slowUrl)
+                val slowCdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(slowUrl)
+                if (slowCdn.isNotBlank()) sessionStalledCdns.add(slowCdn)
+            }
+            val resumePos = (player.getPosition() ?: startPos ?: lastRecordedPosition).takeIf { it > 0L }
+            showToast("Switched to faster server", Toast.LENGTH_SHORT)
+            loadLink(warmed, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+        }
+        hedgedSwapRunnable = runnable
+        autoStartHandler.postDelayed(runnable, 2_800L)
+    }
+
     private fun popVerifiedRunnerUp(
         context: android.content.Context?,
         apiName: String?,
         exclude: VideoLink?,
     ): VideoLink? {
         val errored = if (::viewModel.isInitialized) viewModel.state.erroredLinks else emptySet()
-        // Prefer a pre-verified runner-up on a CDN host that has not stalled in this session.
+        // Prefer a pre-warmed backup first, then a pre-verified runner-up on a non-stalled host.
+        com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.popWarmedBackup(
+            context = context,
+            apiName = apiName,
+            exclude = exclude,
+            erroredLinks = errored,
+            stalledCdns = sessionStalledCdns,
+        )?.let { return it }
+
         val iter = verifiedRunnerUps.iterator()
         var fallback: VideoLink? = null
         while (iter.hasNext()) {
@@ -883,8 +929,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         hideQualityUpgradePill(animate = false)
         qualityUpgradeCandidate = null
+        cancelHedgedSwapTimer()
+        com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
         (player as? CS3IPlayer)?.onSustainedStall = { handleSustainedStall() }
         (player as? CS3IPlayer)?.onNonEnglishOnlyStream = { handleNonEnglishOnlyStream() }
+        (player as? CS3IPlayer)?.onFirstFrameRendered = {
+            cancelHedgedSwapTimer()
+            com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
+        }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
@@ -916,6 +968,37 @@ class GeneratorPlayer : FullScreenPlayer() {
                 preview = true,
                 autoPlay = explicitAutoPlay,
             )
+            // Option A: warm up 1–2 distinct backup CDN hosts in the background (1080p+ in Auto,
+            // 2160p only in Best) and swap at ~2.8s if Stream #1 still has no rendered frame.
+            if (!isTorrent && url != null && ::viewModel.isInitialized && (explicitAutoPlay != false)) {
+                val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
+                val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
+                val apiName = viewModel.currentApiName()
+                val bucket = viewModel.currentContentBucket()
+                val backups = com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.selectBackupCandidates(
+                    context = ctx,
+                    apiName = apiName,
+                    activeLink = link,
+                    candidates = viewModel.state.links,
+                    erroredLinks = viewModel.state.erroredLinks,
+                    stalledCdns = sessionStalledCdns,
+                    mode = mode,
+                    audioMode = audioMode,
+                    contentBucket = bucket,
+                )
+                if (backups.isNotEmpty()) {
+                    com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.startPrefetch(
+                        context = ctx,
+                        apiName = apiName,
+                        activeLink = link,
+                        backups = backups,
+                        sharedCache = CS3IPlayer.getSharedCache(),
+                        mode = mode,
+                        onBackupWarmed = { /* Checked by hedgedSwapRunnable at 2.8s or on stall */ },
+                    )
+                    scheduleHedgedSwapTimer(link, startPos)
+                }
+            }
             val ep = viewModel.state.generatorState?.meta as? ResultEpisode
             if (ep != null && url != null) {
                 val allLinks = viewModel.state.links.mapNotNull { it.first }
@@ -3134,6 +3217,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         pendingBackgroundRefresh = false
         attemptedExpiredLinkRefresh = false
         attemptedEarly401Refresh = false
+        cancelHedgedSwapTimer()
+        com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
         verifiedRunnerUps.clear()
         sessionStalledCdns.clear()
         isPlayerActive.set(false)
