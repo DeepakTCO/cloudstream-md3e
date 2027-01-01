@@ -29,10 +29,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -77,11 +77,12 @@ private fun easeOutBack(t: Float): Float {
 @Composable
 fun AnimatedSplashOverlay(
     palette: SplashPreferences.SplashPalette,
+    initialElapsedMs: Float = 0f,
     isContentReady: () -> Boolean,
     onRevealStarted: () -> Unit,
     onFinished: () -> Unit,
 ) {
-    val elapsedMs = remember { mutableFloatStateOf(0f) }
+    val elapsedMs = remember { mutableFloatStateOf(initialElapsedMs) }
     val exitStartMs = remember { mutableFloatStateOf(-1f) }
     val isExiting = remember { androidx.compose.runtime.mutableStateOf(false) }
 
@@ -107,12 +108,13 @@ fun AnimatedSplashOverlay(
     LaunchedEffect(Unit) {
         val firstFrameNanos = withFrameNanos { it }
         while (true) {
-            val nowMs = withFrameNanos { (it - firstFrameNanos) / 1_000_000f }
+            val deltaMs = withFrameNanos { (it - firstFrameNanos) / 1_000_000f }
+            val nowMs = initialElapsedMs + deltaMs
             elapsedMs.floatValue = nowMs
 
             if (exitStartMs.floatValue < 0f) {
                 val ready = isContentReady()
-                if ((nowMs >= MIN_SPLASH_MS && ready) || nowMs >= MAX_WAIT_MS) {
+                if ((nowMs >= MIN_SPLASH_MS && ready) || deltaMs >= MAX_WAIT_MS) {
                     exitStartMs.floatValue = nowMs
                     if (!isExiting.value) {
                         isExiting.value = true
@@ -173,7 +175,7 @@ fun AnimatedSplashOverlay(
             } else {
                 0f
             }
-            val center = Offset(size.width * 0.5f, size.height * 0.48f)
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
             val haloRadius = (130.dp.toPx() * (lerpF(0.35f, 1.15f, easeOutCubic(haloP)) + breath * 1.4f))
                 .coerceAtLeast(1f)
             val haloAlpha = (easeOutCubic(haloP) * (0.28f + breath * 0.6f) * haloFadeOut).coerceIn(0f, 1f)
@@ -201,86 +203,79 @@ fun AnimatedSplashOverlay(
             }
         }
 
-        // Layer 2: Centered cloud logo + diagonal sheen + wordmark + pulsing MD3E pill dots.
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.graphicsLayer {
-                translationY = -size.height * 0.02f
-            },
+        // Layer 2: Cloud icon centered at exact (0.5w, 0.5h) to match native Android 12+ splash AVD.
+        Canvas(
+            modifier = Modifier
+                .size(116.dp)
+                .graphicsLayer {
+                    val t = elapsedMs.floatValue
+                    val exitStart = exitStartMs.floatValue
+                    val pPop = clamp01(t / 520f)
+                    val popScale = if (exitStart < 0f) lerpF(0.45f, 1f, easeOutBack(pPop)) else 1f
+                    val breath = if (t >= 520f && exitStart < 0f) {
+                        sin(((t - 520f) / 640f) * PI).toFloat() * 0.045f
+                    } else {
+                        0f
+                    }
+                    val floatY = if (t >= 520f && exitStart < 0f) {
+                        -sin(((t - 520f) / 1_280f) * PI * 2.0).toFloat() * 3.dp.toPx()
+                    } else {
+                        0f
+                    }
+                    val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
+                    val revealEase = easeInOutCubic(revealP)
+                    val exitScale = 1f + revealEase * 0.55f
+                    val fadeIn = clamp01(t / 160f)
+                    val fadeOut = 1f - clamp01(revealP * 1.85f)
+
+                    scaleX = (popScale + breath) * exitScale
+                    scaleY = (popScale + breath) * exitScale
+                    translationY = floatY
+                    alpha = fadeIn * fadeOut
+                },
         ) {
-            // Cloud icon with overshoot pop-in, subtle float, breathing scale, and diagonal sheen.
-            Canvas(
-                modifier = Modifier
-                    .size(116.dp)
-                    .graphicsLayer {
-                        val t = elapsedMs.floatValue
-                        val exitStart = exitStartMs.floatValue
-                        val pPop = clamp01(t / 520f)
-                        val popScale = if (exitStart < 0f) lerpF(0.45f, 1f, easeOutBack(pPop)) else 1f
-                        val breath = if (t >= 520f && exitStart < 0f) {
-                            sin(((t - 520f) / 640f) * PI).toFloat() * 0.045f
-                        } else {
-                            0f
-                        }
-                        val floatY = if (t >= 520f && exitStart < 0f) {
-                            -sin(((t - 520f) / 1_280f) * PI * 2.0).toFloat() * 3.dp.toPx()
-                        } else {
-                            0f
-                        }
-                        val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
-                        val revealEase = easeInOutCubic(revealP)
-                        val exitScale = 1f + revealEase * 0.55f
-                        val fadeIn = clamp01(t / 160f)
-                        val fadeOut = 1f - clamp01(revealP * 1.85f)
+            val t = elapsedMs.floatValue
+            val maxDim = max(cloudBounds.width, cloudBounds.height).coerceAtLeast(1f)
+            val targetScale = (min(size.width, size.height) * 0.92f) / maxDim
 
-                        scaleX = (popScale + breath) * exitScale
-                        scaleY = (popScale + breath) * exitScale
-                        translationY = floatY
-                        alpha = fadeIn * fadeOut
-                    },
-            ) {
-                val t = elapsedMs.floatValue
-                val maxDim = max(cloudBounds.width, cloudBounds.height).coerceAtLeast(1f)
-                val targetScale = (min(size.width, size.height) * 0.88f) / maxDim
+            withTransform({
+                translate(left = size.width * 0.5f, top = size.height * 0.5f)
+                scale(scaleX = targetScale, scaleY = targetScale, pivot = Offset.Zero)
+            }) {
+                drawPath(path = cloudPath, color = palette.primary)
 
-                withTransform({
-                    translate(left = size.width * 0.5f, top = size.height * 0.5f)
-                    scale(scaleX = targetScale, scaleY = targetScale, pivot = Offset.Zero)
-                }) {
-                    drawPath(path = cloudPath, color = palette.primary)
-
-                    // Smooth diagonal sheen sweep clipped to the cloud silhouette
-                    val sheenP = clamp01((t - 750f) / 760f)
-                    if (sheenP > 0f && sheenP < 1f) {
-                        val sheenX = lerpF(-620f, 620f, easeInOutCubic(sheenP))
-                        clipPath(cloudPath) {
-                            rotate(degrees = 18f, pivot = Offset.Zero) {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0f),
-                                            Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.58f),
-                                            Color.White.copy(alpha = 0f),
-                                        ),
-                                        startX = sheenX - 150f,
-                                        endX = sheenX + 150f,
+                // Smooth diagonal sheen sweep clipped to the cloud silhouette
+                val sheenP = clamp01((t - 750f) / 760f)
+                if (sheenP > 0f && sheenP < 1f) {
+                    val sheenX = lerpF(-620f, 620f, easeInOutCubic(sheenP))
+                    clipPath(cloudPath) {
+                        rotate(degrees = 18f, pivot = Offset.Zero) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0f),
+                                        Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.58f),
+                                        Color.White.copy(alpha = 0f),
                                     ),
-                                    topLeft = Offset(sheenX - 150f, -450f),
-                                    size = Size(300f, 900f),
-                                )
-                            }
+                                    startX = sheenX - 150f,
+                                    endX = sheenX + 150f,
+                                ),
+                                topLeft = Offset(sheenX - 150f, -450f),
+                                size = Size(300f, 900f),
+                            )
                         }
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Wordmark + 3 rhythmic pill dots
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.graphicsLayer {
+        // Layer 3: Wordmark + 3 rhythmic pill dots tucked cleanly below the centered cloud.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = 74.dp)
+                .graphicsLayer {
                     val t = elapsedMs.floatValue
                     val exitStart = exitStartMs.floatValue
                     val wmIn = easeOutCubic(clamp01((t - 480f) / 420f))
@@ -289,21 +284,21 @@ fun AnimatedSplashOverlay(
                     alpha = wmIn * wmOut
                     translationY = lerpF(12.dp.toPx(), 0f, wmIn) - (1f - wmOut) * 6.dp.toPx()
                 },
+        ) {
+            Text(
+                text = "MaterialStream",
+                color = palette.text,
+                fontFamily = nunitoBold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                letterSpacing = (-0.3).sp,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Canvas(
+                modifier = Modifier
+                    .width(72.dp)
+                    .height(8.dp),
             ) {
-                Text(
-                    text = "MaterialStream",
-                    color = palette.text,
-                    fontFamily = nunitoBold,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    letterSpacing = (-0.3).sp,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Canvas(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .height(8.dp),
-                ) {
                     val t = elapsedMs.floatValue
                     val dotH = 6.dp.toPx()
                     val gap = 6.dp.toPx()
@@ -339,7 +334,6 @@ fun AnimatedSplashOverlay(
                         cornerRadius = corner,
                     )
                 }
-            }
         }
     }
 }
