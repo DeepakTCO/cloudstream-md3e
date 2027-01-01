@@ -63,6 +63,10 @@ class PluginsViewModel : ViewModel() {
         private val repositoryCache: MutableMap<String, List<PluginWrapper>> = mutableMapOf()
         const val TAG = "PLG"
 
+        fun clearRepositoryCache(url: String? = null) {
+            if (url == null) repositoryCache.clear() else repositoryCache.remove(url)
+        }
+
         private fun isDownloaded(
             context: Context,
             pluginName: String,
@@ -73,9 +77,9 @@ class PluginsViewModel : ViewModel() {
 
         private suspend fun getPlugins(
             repository: RepositoryData,
-            canUseCache: Boolean = true
+            canUseCache: Boolean = false
         ): List<PluginWrapper> {
-            Log.i(TAG, "getPlugins = $repository")
+            Log.i(TAG, "getPlugins = $repository (useCache=$canUseCache)")
             if (canUseCache && repositoryCache.containsKey(repository.url)) {
                 repositoryCache[repository.url]?.let {
                     return it
@@ -92,7 +96,7 @@ class PluginsViewModel : ViewModel() {
         fun downloadAll(activity: Activity?, repository: RepositoryData, viewModel: PluginsViewModel?) =
             ioSafe {
                 if (activity == null) return@ioSafe
-                val plugins = getPlugins(repository)
+                val plugins = getPlugins(repository, canUseCache = false)
 
                 plugins.filter { pluginWrapper ->
                     !isDownloaded(
@@ -206,7 +210,7 @@ class PluginsViewModel : ViewModel() {
             ?.contains(TvType.NSFW.ordinal.toString()) == true
 
         val plugins = repositories.flatMap { repositoryUrl ->
-            getPlugins(repositoryUrl)
+            getPlugins(repositoryUrl, canUseCache = false)
         }
 
         val list = plugins.filter {

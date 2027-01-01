@@ -47,7 +47,7 @@ object SourceSelectionStore {
     private val _configFlow = MutableStateFlow(SourceSelectionConfig())
     val configFlow: StateFlow<SourceSelectionConfig> = _configFlow.asStateFlow()
 
-    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CURRENT_SCHEMA_VERSION = 4
 
     data class SourcePerfStat(
         val successCount: Int = 0,
@@ -68,6 +68,7 @@ object SourceSelectionStore {
         val sources: List<SourceEntry> = emptyList(),
         val manuallyOrdered: Boolean = false,
         val autoOrderTail: Boolean = true,
+        val blockedSources: Set<String> = emptySet(),
     )
 
     data class SourceSelectionConfig(
@@ -78,6 +79,8 @@ object SourceSelectionStore {
         val globalSourcePreference: List<String> = emptyList(),
         val sourceStats: Map<String, SourcePerfStat> = emptyMap(),
         val pinnedExtensions: List<String> = emptyList(),
+        val smartMode: String = SmartSourceMode.BALANCED.id,
+        val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
     private val sourceNormRegex = Regex("[^a-z0-9]")
@@ -644,10 +647,114 @@ object SourceSelectionStore {
         persistAsync(ctx, snapshot)
     }
 
+    fun setPinnedExtensionsOrder(context: Context, orderedApiNames: List<String>) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val existing = current.pinnedExtensions
+            if (existing.isEmpty()) return
+            val existingByLower = existing.associateBy { it.trim().lowercase() }
+            val reordered = mutableListOf<String>()
+            val used = mutableSetOf<String>()
+            for (name in orderedApiNames) {
+                val key = name.trim().lowercase()
+                val match = existingByLower[key]
+                if (match != null && used.add(key)) {
+                    reordered.add(match)
+                }
+            }
+            // Keep any extension pinned concurrently while dragging so nothing is dropped.
+            for (name in existing) {
+                val key = name.trim().lowercase()
+                if (used.add(key)) {
+                    reordered.add(name)
+                }
+            }
+            if (reordered == existing) return
+            current.copy(pinnedExtensions = reordered).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun movePinnedExtension(context: Context, fromIndex: Int, toIndex: Int) {
+        val ctx = resolveContext(context) ?: return
+        val current = ensureLoaded(ctx).pinnedExtensions
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val mutable = current.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        setPinnedExtensionsOrder(ctx, mutable)
+    }
+
+    private fun findExtensionConfig(
+        extensions: Map<String, ExtensionSourceConfig>,
+        apiName: String,
+    ): ExtensionSourceConfig? =
+        extensions[apiName]
+            ?: extensions.entries.firstOrNull { it.key.equals(apiName, ignoreCase = true) }?.value
+
+    fun isSourceBlocked(context: Context?, apiName: String?, sourceName: String?): Boolean {
+        val cleanApi = apiName?.trim().orEmpty()
+        val key = sourceName?.let { normalizeSourceKey(it) }.orEmpty()
+        if (cleanApi.isBlank() || key.isBlank()) return false
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return false
+        return key in ext.blockedSources
+    }
+
+    fun isLinkBlocked(context: Context?, apiName: String?, link: ExtractorLink?): Boolean {
+        if (link == null) return false
+        val cleanApi = apiName?.trim().orEmpty()
+        if (cleanApi.isBlank()) return false
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return false
+        if (ext.blockedSources.isEmpty()) return false
+        val primary = cleanSourceName(link.source, link.name)?.let { normalizeSourceKey(it) }
+        if (!primary.isNullOrBlank() && primary in ext.blockedSources) return true
+        val fallback = normalizeSourceKey(link.name)
+        return fallback.isNotBlank() && fallback in ext.blockedSources
+    }
+
+    /** Toggles block state for [sourceName] inside [apiName]; returns true if now blocked. */
+    fun toggleSourceBlocked(context: Context, apiName: String, sourceName: String): Boolean {
+        val cleanApi = apiName.trim()
+        val key = normalizeSourceKey(sourceName)
+        if (cleanApi.isBlank() || key.isBlank()) return false
+        val ctx = resolveContext(context) ?: return false
+        ensureLoaded(ctx)
+        var nowBlocked = false
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val ext = findExtensionConfig(current.extensions, cleanApi)
+                ?: ExtensionSourceConfig(apiName = cleanApi)
+            val extMapKey = current.extensions.keys.firstOrNull { it.equals(cleanApi, ignoreCase = true) }
+                ?: cleanApi
+            val nextBlocked = ext.blockedSources.toMutableSet()
+            if (!nextBlocked.add(key)) {
+                nextBlocked.remove(key)
+                nowBlocked = false
+            } else {
+                nowBlocked = true
+            }
+            val updatedExt = ext.copy(blockedSources = nextBlocked)
+            current.copy(extensions = current.extensions + (extMapKey to updatedExt)).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+        return nowBlocked
+    }
+
     fun getTopSources(context: Context?, apiName: String?, limit: Int = 3): List<SourceEntry> {
         val cleanApi = apiName?.trim().orEmpty()
         if (cleanApi.isBlank()) return emptyList()
-        return ensureLoaded(context).extensions[cleanApi]?.sources?.take(limit).orEmpty()
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return emptyList()
+        return ext.sources
+            .filter { normalizeSourceKey(it.name) !in ext.blockedSources }
+            .take(limit)
     }
 
     fun getSourceRank(context: Context?, apiName: String?, link: ExtractorLink?): Int {
@@ -715,16 +822,70 @@ object SourceSelectionStore {
         return getQualityRank(quality, order) == 0
     }
 
+    fun getSmartMode(context: Context?): SmartSourceMode =
+        SmartSourceMode.fromId(ensureLoaded(context).smartMode)
+
+    fun setSmartMode(context: Context?, mode: SmartSourceMode) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.smartMode == mode.id) return
+            current.copy(smartMode = mode.id).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun getAudioLanguageMode(context: Context?): AudioLanguageMode =
+        AudioLanguageMode.fromId(ensureLoaded(context).audioLanguageMode)
+
+    fun setAudioLanguageMode(context: Context?, mode: AudioLanguageMode) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.audioLanguageMode == mode.id) return
+            current.copy(audioLanguageMode = mode.id).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
     /**
      * Higher integer = higher priority.
-     * Ranked extension sources strictly precede unranked sources; ties break by quality priority.
+     * In [SmartSourceMode.MANUAL], ranked extension sources strictly precede unranked sources.
+     * In automatic modes (`Instant` / `Balanced` / `Best`), blends adaptive health, TTFB,
+     * cooldown circuit-breakers, quality, and gentle manual boost.
      */
-    fun getLinkPriority(context: Context?, apiName: String?, link: ExtractorLink?): Int {
+    fun getLinkPriority(
+        context: Context?,
+        apiName: String?,
+        link: ExtractorLink?,
+        contentBucket: ContentBucket = ContentBucket.OTHER,
+    ): Int {
         val config = ensureLoaded(context)
         val sourceRank = getSourceRank(context, apiName, link)
-        val qualityScore = 50 - getQualityRank(link?.quality, config.qualityOrder)
-        val sourceScore = if (sourceRank < 10_000) (10_000 - sourceRank) * 100 else 0
-        return sourceScore + qualityScore
+        val qualityRank = getQualityRank(link?.quality, config.qualityOrder)
+        val mode = SmartSourceMode.fromId(config.smartMode)
+        if (mode == SmartSourceMode.MANUAL || link == null) {
+            val qualityScore = 50 - qualityRank
+            val sourceScore = if (sourceRank < 10_000) (10_000 - sourceRank) * 100 else 0
+            return sourceScore + qualityScore
+        }
+        val composite = SourceHealthStore.computeCompositeScore(
+            context = context,
+            apiName = apiName,
+            link = link,
+            qualityRank = qualityRank,
+            manualRank = sourceRank,
+            contentBucket = contentBucket,
+        )
+        return (composite * 100.0).toInt()
     }
 
     fun sortLinks(
@@ -733,11 +894,16 @@ object SourceSelectionStore {
         links: Collection<ExtractorLink>,
     ): List<ExtractorLink> {
         val config = ensureLoaded(context)
-        return links.sortedWith(
-            compareBy<ExtractorLink>(
-                { link -> getSourceRank(context, apiName, link) },
-                { link -> getQualityRank(link.quality, config.qualityOrder) },
+        val mode = SmartSourceMode.fromId(config.smartMode)
+        return if (mode == SmartSourceMode.MANUAL) {
+            links.sortedWith(
+                compareBy<ExtractorLink>(
+                    { link -> getSourceRank(context, apiName, link) },
+                    { link -> getQualityRank(link.quality, config.qualityOrder) },
+                )
             )
-        )
+        } else {
+            links.sortedByDescending { link -> getLinkPriority(context, apiName, link) }
+        }
     }
 }

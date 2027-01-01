@@ -78,6 +78,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
+import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.expandTall
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -235,6 +236,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         HomeFragment.configEvent.invoke()
     }
 
+    /** Focuses the multi-source SearchView text input and opens the soft keyboard. */
+    fun focusSearchInput() {
+        val searchView = binding?.mainSearch ?: return
+        searchView.isIconified = false
+        val editText = searchView.findViewById<android.widget.EditText>(
+            androidx.appcompat.R.id.search_src_text
+        ) ?: return
+        editText.post {
+            editText.requestFocus()
+            editText.setSelection(editText.text?.length ?: 0)
+            val imm = editText.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as? android.view.inputmethod.InputMethodManager
+            imm?.showSoftInput(editText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
     override fun onBindingCreated(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
@@ -329,6 +346,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val searchExitIcon =
             binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
+        val searchMagIcon =
+            binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_mag_icon)
+        context?.let { ctx ->
+            val iconTint = android.content.res.ColorStateList.valueOf(
+                ctx.colorFromAttribute(R.attr.textColor)
+            )
+            searchExitIcon?.let { androidx.core.widget.ImageViewCompat.setImageTintList(it, iconTint) }
+            searchMagIcon?.let { androidx.core.widget.ImageViewCompat.setImageTintList(it, iconTint) }
+        }
 
         selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 

@@ -336,6 +336,7 @@
     <string name="no_update_found">No Update Found</string>
     <string name="check_for_update">Check for Update</string>
     <string name="video_lock">Lock</string>
+    <string name="skip_link_session">Skip Link</string>
     <string name="video_aspect_ratio_resize">Resize</string>
     <string name="video_source">Source</string>
     <string name="video_skip_op">Skip OP</string>
@@ -361,6 +362,8 @@
     <string name="video_cache_retention_7_days">7 days</string>
     <string name="category_sources_selection">Sources Selection</string>
     <string name="sources_selection_subtitle">Extension source order &amp; quality priority</string>
+    <string name="category_download_sources_selection">Source Selection for Downloads</string>
+    <string name="download_sources_selection_subtitle">Auto-race download links, strict 4K Best &amp; server failover</string>
     <string name="sources_selection_quality_button">Quality</string>
     <string name="sources_selection_quality_title">Quality Priority</string>
     <string name="sources_selection_quality_note">Only 4K, 1080p, and 720p are prioritized here. Other qualities (1440p, 480p, 360p, etc.) show up below them.</string>

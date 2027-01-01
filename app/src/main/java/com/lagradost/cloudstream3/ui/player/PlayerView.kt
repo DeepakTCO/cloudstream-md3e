@@ -664,7 +664,7 @@ class PlayerView @JvmOverloads constructor(
     fun playerError(exception: Throwable) {
         fun showErrorToast(message: String) {
             if (callbacks?.hasNextMirror() == true) {
-                showToast(message, Toast.LENGTH_SHORT)
+                // Backup mirrors remain: switch silently without flashing scary HTTP 403/2004 toasts.
                 callbacks?.nextMirror()
             } else {
                 showToast(
@@ -688,8 +688,7 @@ class PlayerView @JvmOverloads constructor(
                         showErrorToast("${context.getString(R.string.source_error)}\n$errorName ($code)\n$msg")
 
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
-                        val httpCode = (exception.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
-                            ?.responseCode
+                        val httpCode = CS3IPlayer.findInvalidResponseCode(exception)
                         val detail = if (httpCode != null) "HTTP $httpCode • $errorName ($code)" else "$errorName ($code)"
                         showErrorToast("${context.getString(R.string.remote_error)}\n$detail")
                     }

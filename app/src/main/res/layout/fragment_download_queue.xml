@@ -16,7 +16,10 @@
         <com.google.android.material.appbar.AppBarLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@android:color/transparent">
+            android:background="@android:color/transparent"
+            android:stateListAnimator="@null"
+            app:elevation="0dp"
+            app:liftOnScroll="false">
 
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/download_queue_toolbar"
@@ -46,7 +49,7 @@
                 android:layout_height="match_parent"
                 android:nextFocusLeft="@id/navigation_downloads"
                 android:nextFocusUp="@id/download_queue_toolbar"
-                android:padding="10dp"
+                android:padding="12dp"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                 tools:listitem="@layout/download_queue_item" />
 
@@ -60,7 +63,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:gravity="center"
+        android:padding="24dp"
         android:text="@string/queue_empty_message"
+        android:textColor="?attr/grayTextColor"
         android:visibility="visible" />
 
 </FrameLayout>

@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -96,14 +98,30 @@ class SourceSearchFragment : BaseComposeFragment() {
     private val searchViewModel: SearchViewModel by lazy {
         ViewModelProvider(this)[SearchViewModel::class.java]
     }
+    private val focusRequestCounter = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Focuses the single-source search text field and opens the soft keyboard. */
+    fun focusSearchInput() {
+        focusRequestCounter.value += 1
+    }
 
     @Composable
     override fun Content() {
         val context = LocalContext.current
         val view = LocalView.current
         val focusManager = LocalFocusManager.current
+        val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val searchFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+        val focusTick by focusRequestCounter.collectAsState()
         val density = LocalDensity.current.density
         val haptics = com.lagradost.cloudstream4.haptics.rememberAppHaptics()
+
+        LaunchedEffect(focusTick) {
+            if (focusTick > 0) {
+                runCatching { searchFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+        }
 
         // Match exact XML theme colors used by multisource Search and bottom sheets.
         val pageBg = remember(context) { context.resolveThemeColor(R.attr.primaryBlackBackground) }
@@ -111,11 +129,14 @@ class SourceSearchFragment : BaseComposeFragment() {
         val historyItemBg = remember(context) { context.resolveThemeColor(R.attr.popupItemColor) }
         val textColor = remember(context) { context.resolveThemeColor(R.attr.textColor) }
 
-        // Sets the poster size from the Home setting; cheap, so it runs on each composition.
-        HomeChildItemAdapter.updatePosterSize(context)
-        val posterRatio = HomeChildItemAdapter.minPosterSize.toFloat() /
+        val posterDims = remember(context, density) {
+            HomeChildItemAdapter.updatePosterSize(context)
+            val ratio = HomeChildItemAdapter.minPosterSize.toFloat() /
                 HomeChildItemAdapter.maxPosterSize.coerceAtLeast(1)
-        val cellWidth = (HomeChildItemAdapter.minPosterSize / density).dp
+            ratio to (HomeChildItemAdapter.minPosterSize / density).dp
+        }
+        val posterRatio = posterDims.first
+        val cellWidth = posterDims.second
 
         val apiName by homeViewModel.apiName.observeAsState()
         val providerName = apiName?.takeIf { it != noneApi.name }
@@ -228,7 +249,9 @@ class SourceSearchFragment : BaseComposeFragment() {
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester),
                         )
                     }
                     if (query.isNotEmpty()) {

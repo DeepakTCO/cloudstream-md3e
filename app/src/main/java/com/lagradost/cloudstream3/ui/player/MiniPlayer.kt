@@ -125,6 +125,7 @@ object MiniPlayer {
     private var linksObserver: Observer<VideoLive<Set<VideoLink>>?>? = null
     private var loadingObserver: Observer<VideoLive<Resource<Unit>>>? = null
     private val failedLinks = mutableSetOf<VideoLink>()
+    private var retriedFreshLinksInMiniPlayer = false
     private var currentLink: VideoLink? = null
     private var playbackAttemptStartMs: Long = 0L
     private var recordedAttemptForLink: VideoLink? = null
@@ -159,20 +160,22 @@ object MiniPlayer {
         }
     }
 
-    /** Takes over a player that already has a video. */
+    /** Takes over a player that already has a video. Returns false if the overlay could not attach. */
     fun show(
         host: Activity,
         newPlayer: CS3IPlayer,
         newSession: Session,
         isBuffering: Boolean,
         onExpand: (Session) -> Unit,
-    ) {
-        if (!attach(host, newSession, onExpand)) return
+    ): Boolean {
+        if (!attach(host, newSession, onExpand)) return false
         buffering = isBuffering
         player = newPlayer
+        currentLink = newSession.selectedLink
         video?.player = newPlayer.currentExoPlayer
         newPlayer.initCallbacks(eventHandler = ::onPlayerEvent, requestedListeningPercentages = null)
         refresh()
+        return true
     }
 
     /** Shows the window straight away and fetches the links from inside it. */
@@ -180,8 +183,8 @@ object MiniPlayer {
         host: Activity,
         newSession: Session,
         onExpand: (Session) -> Unit,
-    ) {
-        if (!attach(host, newSession, onExpand)) return
+    ): Boolean {
+        if (!attach(host, newSession, onExpand)) return false
         val model = PlayerGeneratorViewModel()
         model.attachGenerator(newSession.generator, newSession.index)
         loader = model
@@ -190,6 +193,17 @@ object MiniPlayer {
             if (player == null) {
                 val startedNow = safe {
                     val apiName = model.currentApiName()
+                    val smartMode = SourceSelectionStore.getSmartMode(host)
+                    if (smartMode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) {
+                        val hasAtLeast1080 = model.state.links.any { item ->
+                            val ext = item.first ?: return@any false
+                            (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
+                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(host, apiName, ext)
+                        }
+                        if (!hasAtLeast1080) {
+                            return@safe false
+                        }
+                    }
                     val topSources = SourceSelectionStore.getTopSources(host, apiName, 3)
                     if (topSources.isNotEmpty()) {
                         var hasRank0 = false
@@ -299,9 +313,11 @@ object MiniPlayer {
         model.currentLinks.observeForever(links)
         model.loadingLinks.observeForever(loading)
         refresh()
+        return true
     }
 
     private fun attach(host: Activity, newSession: Session, onExpand: (Session) -> Unit): Boolean {
+        if (host.isFinishing || host.isDestroyed) return false
         pendingExpand = null
         close()
         val root = host.findViewById<ViewGroup>(android.R.id.content) ?: return false
@@ -315,7 +331,9 @@ object MiniPlayer {
         lift = 0
         controlsShown = false
         buffering = false
+        inSystemPip = false
         failedLinks.clear()
+        retriedFreshLinksInMiniPlayer = false
 
         video = view.findViewById<androidx.media3.ui.PlayerView>(R.id.mini_player_video).apply {
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -335,11 +353,22 @@ object MiniPlayer {
             setOnClickListener { toggleControls() }
         }
 
+        val overlayElevation = 16.toPx.toFloat()
+        view.elevation = overlayElevation
+        view.translationZ = overlayElevation
+        view.visibility = View.VISIBLE
+        view.alpha = 1f
+        view.translationX = 0f
+        view.translationY = 0f
         root.addView(view)
+        view.bringToFront()
         place()
+        view.post { place() }
         val listener = ViewTreeObserver.OnGlobalLayoutListener { place() }
         layoutListener = listener
-        root.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        if (root.viewTreeObserver.isAlive) {
+            root.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        }
         handler.postDelayed(ticker, TICK_MS)
         return true
     }
@@ -363,6 +392,14 @@ object MiniPlayer {
         if (link == null) {
             // Keep waiting while more links can still arrive.
             if (model.state.loading !is Resource.Loading) {
+                if (!retriedFreshLinksInMiniPlayer && model.generator is RepoLinkGenerator) {
+                    retriedFreshLinksInMiniPlayer = true
+                    failedLinks.clear()
+                    model.forceClearCache = true
+                    model.loadLinks()
+                    refresh()
+                    return
+                }
                 showToast(R.string.no_links_found_toast, Toast.LENGTH_SHORT)
                 close()
             }
@@ -418,42 +455,56 @@ object MiniPlayer {
 
     /** Stops playback and removes the window. Safe to call when nothing is showing. */
     fun close() {
-        if (!isActive) return
-        saveProgress()
-        cancelAutoStart()
-        handler.removeCallbacksAndMessages(null)
-        unregisterReceiver()
-        stopLoader()
-
         val host = activity
         val view = card
-        layoutListener?.let { listener ->
-            host?.findViewById<View>(android.R.id.content)?.viewTreeObserver
-                ?.removeOnGlobalLayoutListener(listener)
-        }
-        video?.player = null
-        video?.keepScreenOn = false
-        (view?.parent as? ViewGroup)?.removeView(view)
+        val listener = layoutListener
+        val activePlayer = player
+        val activeVideo = video
+        val wasInSystemPip = inSystemPip
+        if (!isActive && activePlayer == null && host == null) return
+        try {
+            safe { saveProgress() }
+            safe { cancelAutoStart() }
+            handler.removeCallbacksAndMessages(null)
+            safe { unregisterReceiver() }
+            safe { stopLoader() }
 
-        safe {
-            player?.release()
-            player?.releaseCallbacks()
-        }
-        PlayerPipHelper.updatePIPModeActions(host, CSPlayerLoading.IsPaused, false, null)
-        if (inSystemPip) CommonActivity.isInPIPMode = false
+            safe {
+                val observer = host?.findViewById<View>(android.R.id.content)?.viewTreeObserver
+                if (listener != null && observer != null && observer.isAlive) {
+                    observer.removeOnGlobalLayoutListener(listener)
+                }
+            }
+            safe { activeVideo?.player = null }
+            safe { activeVideo?.keepScreenOn = false }
+            safe { (view?.parent as? ViewGroup)?.removeView(view) }
 
-        activity = null
-        currentLink = null
-        playbackAttemptStartMs = 0L
-        recordedAttemptForLink = null
-        player = null
-        session = null
-        card = null
-        video = null
-        expandAction = null
-        layoutListener = null
-        inSystemPip = false
-        ResultFragment.updateUI()
+            safe {
+                activePlayer?.release()
+                activePlayer?.releaseCallbacks()
+            }
+            safe {
+                PlayerPipHelper.updatePIPModeActions(host, CSPlayerLoading.IsPaused, false, null)
+            }
+            if (wasInSystemPip) CommonActivity.isInPIPMode = false
+        } finally {
+            activity = null
+            currentLink = null
+            playbackAttemptStartMs = 0L
+            recordedAttemptForLink = null
+            player = null
+            session = null
+            card = null
+            video = null
+            expandAction = null
+            layoutListener = null
+            inSystemPip = false
+            controlsShown = false
+            buffering = false
+            failedLinks.clear()
+            retriedFreshLinksInMiniPlayer = false
+            safe { ResultFragment.updateUI() }
+        }
     }
 
     /** Detaches the window and returns the live player so [GeneratorPlayer] can resume with zero reload. */
@@ -469,39 +520,48 @@ object MiniPlayer {
         val handedSub = currentSession.selectedSubtitle
         val wasBuffering = buffering
 
-        saveProgress()
-        cancelAutoStart()
-        handler.removeCallbacksAndMessages(null)
-        unregisterReceiver()
-        stopLoader()
-
         val host = activity
         val view = card
-        layoutListener?.let { listener ->
-            host?.findViewById<View>(android.R.id.content)?.viewTreeObserver
-                ?.removeOnGlobalLayoutListener(listener)
+        val listener = layoutListener
+        val activeVideo = video
+        val wasInSystemPip = inSystemPip
+        try {
+            safe { saveProgress() }
+            safe { cancelAutoStart() }
+            handler.removeCallbacksAndMessages(null)
+            safe { unregisterReceiver() }
+            safe { stopLoader() }
+
+            safe {
+                val observer = host?.findViewById<View>(android.R.id.content)?.viewTreeObserver
+                if (listener != null && observer != null && observer.isAlive) {
+                    observer.removeOnGlobalLayoutListener(listener)
+                }
+            }
+            safe { activeVideo?.player = null }
+            safe { activeVideo?.keepScreenOn = false }
+            safe { (view?.parent as? ViewGroup)?.removeView(view) }
+
+            safe { activePlayer.releaseCallbacks() }
+            if (wasInSystemPip) CommonActivity.isInPIPMode = false
+        } finally {
+            activity = null
+            currentLink = null
+            playbackAttemptStartMs = 0L
+            recordedAttemptForLink = null
+            player = null
+            session = null
+            card = null
+            video = null
+            expandAction = null
+            layoutListener = null
+            inSystemPip = false
+            controlsShown = false
+            buffering = false
+            failedLinks.clear()
+            retriedFreshLinksInMiniPlayer = false
+            safe { ResultFragment.updateUI() }
         }
-        video?.player = null
-        video?.keepScreenOn = false
-        (view?.parent as? ViewGroup)?.removeView(view)
-
-        safe { activePlayer.releaseCallbacks() }
-        if (inSystemPip) CommonActivity.isInPIPMode = false
-
-        activity = null
-        currentLink = null
-        playbackAttemptStartMs = 0L
-        recordedAttemptForLink = null
-        player = null
-        session = null
-        card = null
-        video = null
-        expandAction = null
-        layoutListener = null
-        inSystemPip = false
-        controlsShown = false
-        buffering = false
-        ResultFragment.updateUI()
 
         return HandedOffPlayer(
             player = activePlayer,
@@ -536,6 +596,13 @@ object MiniPlayer {
 
     fun onHostStarted(host: Activity) {
         if (activity !== host) return
+        // Guard against OEMs dropping the exit-PiP callback after dismissing system PiP.
+        if (inSystemPip && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !host.isInPictureInPictureMode)) {
+            inSystemPip = false
+            CommonActivity.isInPIPMode = false
+            unregisterReceiver()
+            place()
+        }
         player?.resumeFromBackground()
         refresh()
     }
@@ -569,7 +636,17 @@ object MiniPlayer {
         } else {
             close()
         }
-        open(current)
+        try {
+            open(current)
+        } catch (t: Throwable) {
+            logError(t)
+            val leaked = pendingExpand
+            pendingExpand = null
+            safe {
+                leaked?.player?.release()
+                leaked?.player?.releaseCallbacks()
+            }
+        }
     }
 
     private fun onPlayerEvent(event: PlayerEvent) {
@@ -585,6 +662,12 @@ object MiniPlayer {
                         playbackAttemptStartMs = 0L
                         val apiName = (session?.meta as? ResultEpisode)?.apiName
                         SourceSelectionStore.recordPlaybackSuccess(ctx, apiName, activeLink.first, elapsedMs)
+                        com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackSuccess(
+                            context = ctx,
+                            apiName = apiName,
+                            link = activeLink.first,
+                            startMs = elapsedMs,
+                        )
                     }
                 }
                 refresh()
@@ -602,7 +685,20 @@ object MiniPlayer {
                 val ctx = activity
                 if (failed != null && ctx != null) {
                     val apiName = (session?.meta as? ResultEpisode)?.apiName
+                    val playbackCode = (event.error as? androidx.media3.common.PlaybackException)?.errorCode
+                    val httpCode = CS3IPlayer.findInvalidResponseCode(event.error)
+                    val isRangeErr = playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE || httpCode == 416
+                    val isTimeout = playbackCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                     SourceSelectionStore.recordPlaybackFailure(ctx, apiName, failed.first)
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
+                        context = ctx,
+                        apiName = apiName,
+                        link = failed.first,
+                        httpCode = httpCode,
+                        isTimeout = isTimeout,
+                        isByteRangeError = isRangeErr,
+                    )
+                    com.lagradost.cloudstream3.ui.settings.sources.StreamProber.invalidateUrl(failed.first?.url)
                 }
                 playbackAttemptStartMs = 0L
                 if (loader != null && failed != null) {
@@ -728,6 +824,13 @@ object MiniPlayer {
             bottom = resting + lift.coerceIn(0, highest)
         }
         view.radius = if (inSystemPip) 0f else 20.toPx.toFloat()
+        view.translationX = 0f
+        view.translationY = 0f
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
+        if (root.indexOfChild(view) != root.childCount - 1) {
+            view.bringToFront()
+        }
 
         // Only write when something changed, as this runs after every layout.
         if (params.width == width && params.height == height && params.gravity == gravity &&

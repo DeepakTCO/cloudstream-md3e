@@ -215,6 +215,7 @@ import kotlin.system.exitProcess
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
     private val navigationSelectedDestination = mutableIntStateOf(R.id.navigation_home)
+    private var lastSearchLongPressMs: Long = 0L
     private val navigationBarVisible = mutableStateOf(false)
     private val navigationPresentation = mutableStateOf<CloudStreamNavigationPreferences?>(null)
     companion object {
@@ -628,23 +629,25 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 recycler != null
             }
             R.id.navigation_library -> {
-                val viewPager = binding?.root?.findViewById<ViewPager2?>(R.id.viewpager)
-                    ?: return false
+                val navController =
+                    (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                        ?.navController ?: return false
+                if (navController.currentDestination?.id == R.id.navigation_downloads) {
+                    return true
+                }
                 try {
-                    val children = (viewPager[0] as? RecyclerView)?.children ?: return false
-                    for (child in children) {
-                        child.findViewById<RecyclerView?>(R.id.page_recyclerview)
-                            ?.smoothScrollToPosition(0)
-                    }
-                } catch (_: IndexOutOfBoundsException) {
-                    return false
+                    val options = NavOptions.Builder()
+                        .setLaunchSingleTop(true)
+                        .build()
+                    navController.navigate(R.id.navigation_downloads, null, options)
+                    true
                 } catch (t: Throwable) {
                     logError(t)
-                    return false
+                    false
                 }
-                true
             }
             R.id.navigation_search -> {
+                lastSearchLongPressMs = android.os.SystemClock.elapsedRealtime()
                 val navController =
                     (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment)
                         .navController
@@ -659,6 +662,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         null,
                         NavigationMotion.withAnimations(this, options),
                     )
+                    navigationSelectedDestination.intValue = R.id.navigation_search
                 }
                 true
             }
@@ -1564,8 +1568,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 setKey("VERSION_NAME", BuildConfig.VERSION_NAME)
                 if (lastAppAutoBackup.isEmpty()) return@safe
 
-                safe {
-                    backup(this)
+                ioSafe {
+                    safe {
+                        backup(this@MainActivity)
+                    }
                 }
                 safe {
                     // Recompile oat on new version
@@ -1687,7 +1693,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
-        ioSafe { SafeFile.check(this@MainActivity) }
+        ioSafe {
+            SafeFile.check(this@MainActivity)
+            com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.ensureLoaded(this@MainActivity)
+            com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.ensureLoaded(this@MainActivity)
+        }
 
         if (PluginManager.checkSafeModeFile()) {
             safe {
@@ -2016,27 +2026,52 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         val navController = navHostFragment.navController
 
+        val defaultNavPrefs = navigationPresentation.value
+            ?: CloudStreamNavigationPreferences.read(this@MainActivity).also {
+                navigationPresentation.value = it
+            }
+        var lastNavBarHeight = -1
+        var lastNavVisibleHeight = -1
+        var lastNavFloatingDock = false
+        var lastNavObstruction = Int.MIN_VALUE
+
         binding?.navigationComposeView?.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val preferences = navigationPresentation.value
-                    ?: CloudStreamNavigationPreferences.read(this@MainActivity)
+                val preferences = navigationPresentation.value ?: defaultNavPrefs
                 CloudStreamThemeAppSettings {
                     MaterialStreamNavigationOverlay(
                         visible = navigationBarVisible.value,
                         selectedDestination = navigationSelectedDestination.intValue,
                         preferences = preferences,
                         onDestinationSelected = { destinationId ->
+                            if (destinationId == R.id.navigation_search &&
+                                android.os.SystemClock.elapsedRealtime() - lastSearchLongPressMs < 450L
+                            ) {
+                                return@MaterialStreamNavigationOverlay
+                            }
                             navigationSelectedDestination.intValue = destinationId
                             binding?.navigationComposeView?.post {
                                 if (isDestroyed) return@post
                                 if (destinationId == R.id.navigation_search) {
-                                    if (navController.currentDestination?.id != R.id.navigation_source_search) {
-                                        navController.navigate(
-                                            R.id.navigation_source_search,
-                                            null,
-                                            NavigationMotion.topLevelOptions(this@MainActivity, navController),
-                                        )
+                                    val navHost = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                    val activeFragment = navHost?.childFragmentManager?.primaryNavigationFragment
+                                    when (navController.currentDestination?.id) {
+                                        R.id.navigation_source_search -> {
+                                            (activeFragment as? com.lagradost.cloudstream3.ui.search.SourceSearchFragment)
+                                                ?.focusSearchInput()
+                                        }
+                                        R.id.navigation_search -> {
+                                            (activeFragment as? com.lagradost.cloudstream3.ui.search.SearchFragment)
+                                                ?.focusSearchInput()
+                                        }
+                                        else -> {
+                                            navController.navigate(
+                                                R.id.navigation_source_search,
+                                                null,
+                                                NavigationMotion.topLevelOptions(this@MainActivity, navController),
+                                            )
+                                        }
                                     }
                                 } else {
                                     binding?.navView?.menu?.findItem(destinationId)?.let { item ->
@@ -2047,13 +2082,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         },
                         onDestinationLongPress = ::handleNavigationItemLongClick,
                         onHeightChanged = { height ->
-                            binding?.navView?.let { placeholder ->
-                                val params = placeholder.layoutParams
-                                if (params.height != height) {
-                                    params.height = height
-                                    placeholder.layoutParams = params
-                                }
-                            }
                             val floatingDock =
                                 navigationBarVisible.value && preferences.placement != 0
                             // AsgardNavigationBar wraps the floating pill with floatingMargin on
@@ -2064,10 +2092,30 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             } else {
                                 height
                             }
-                            if (floatingDock) dockHeightPx = visibleHeight
-                            DockInsets.heightPx = if (floatingDock) visibleHeight else 0
                             val obstruction =
                                 if (navigationBarVisible.value && !floatingDock) -1 else 0
+
+                            if (height == lastNavBarHeight &&
+                                visibleHeight == lastNavVisibleHeight &&
+                                floatingDock == lastNavFloatingDock &&
+                                obstruction == lastNavObstruction
+                            ) {
+                                return@MaterialStreamNavigationOverlay
+                            }
+                            lastNavBarHeight = height
+                            lastNavVisibleHeight = visibleHeight
+                            lastNavFloatingDock = floatingDock
+                            lastNavObstruction = obstruction
+
+                            binding?.navView?.let { placeholder ->
+                                val params = placeholder.layoutParams
+                                if (params.height != height) {
+                                    params.height = height
+                                    placeholder.layoutParams = params
+                                }
+                            }
+                            if (floatingDock) dockHeightPx = visibleHeight
+                            DockInsets.heightPx = if (floatingDock) visibleHeight else 0
                             binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
                             window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
                             binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
@@ -2079,14 +2127,28 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         binding?.homeRoot?.let { root ->
-            // Runs after every layout so late content (pages, buttons) is covered too.
-            root.viewTreeObserver.addOnGlobalLayoutListener {
-                val page = binding?.navHostFragment ?: return@addOnGlobalLayoutListener
+            val rootLocation = IntArray(2)
+            var dockClearancePosted = false
+            var lastDockClearanceActive = false
+            val dockClearanceGap = 12.toPx
+            val applyDockClearance = Runnable {
+                dockClearancePosted = false
+                if (isDestroyed) return@Runnable
+                val page = binding?.navHostFragment ?: return@Runnable
                 val dock = DockInsets.heightPx
-                val location = IntArray(2)
-                root.getLocationInWindow(location)
-                val dockTop = if (dock > 0) location[1] + root.height - dock else Int.MAX_VALUE
-                DockClearance.apply(page, dockTop, 12.toPx)
+                if (dock <= 0 && !lastDockClearanceActive) return@Runnable
+                lastDockClearanceActive = dock > 0
+                root.getLocationInWindow(rootLocation)
+                val dockTop = if (dock > 0) rootLocation[1] + root.height - dock else Int.MAX_VALUE
+                DockClearance.apply(page, dockTop, dockClearanceGap)
+            }
+            // Coalesce burst layout passes during loading/tab switches to at most once per frame.
+            root.viewTreeObserver.addOnGlobalLayoutListener {
+                if (DockInsets.heightPx <= 0 && !lastDockClearanceActive) return@addOnGlobalLayoutListener
+                if (!dockClearancePosted) {
+                    dockClearancePosted = true
+                    root.post(applyDockClearance)
+                }
             }
         }
 

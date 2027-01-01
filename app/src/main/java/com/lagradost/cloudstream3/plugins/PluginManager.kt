@@ -476,13 +476,19 @@ object PluginManager {
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(context: Context) {
         assertNonRecursiveCallstack()
 
-        // Load all plugins as fast as possible!
+        // Bound concurrent DEX loads so CPU/I/O stay responsive while navigating tabs at cold start.
+        val loadLimiter = kotlinx.coroutines.sync.Semaphore(3)
         (getPluginsOnline()).toList().amap { pluginData ->
-            loadPlugin(
-                context,
-                File(pluginData.filePath),
-                pluginData
-            )
+            loadLimiter.acquire()
+            try {
+                loadPlugin(
+                    context,
+                    File(pluginData.filePath),
+                    pluginData
+                )
+            } finally {
+                loadLimiter.release()
+            }
         }
     }
 
@@ -548,7 +554,9 @@ object PluginManager {
         // Make sure all local plugins are fully refreshed.
         removeKey(PLUGINS_KEY_LOCAL)
 
+        val loadLimiter = kotlinx.coroutines.sync.Semaphore(3)
         sortedPlugins?.sortedBy { it.name }?.amap { file ->
+            loadLimiter.acquire()
             try {
                 val destinationFile = File(pluginDirectory, file.name)
 
@@ -573,6 +581,8 @@ object PluginManager {
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to copy the file")
                 logError(t)
+            } finally {
+                loadLimiter.release()
             }
         }
 
@@ -612,8 +622,8 @@ object PluginManager {
         return try {
             // In case of Android 14+ then
             try {
-                // Set the file as read-only and log if it fails
-                if (!file.setReadOnly()) {
+                // Set the file as read-only only if still writable to avoid redundant chmod syscalls.
+                if (file.canWrite() && !file.setReadOnly()) {
                     Log.e(TAG, "Failed to set read-only on plugin file: ${file.name}")
                 }
             } catch (t: Throwable) {

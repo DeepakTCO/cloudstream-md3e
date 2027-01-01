@@ -443,6 +443,126 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                 val listView = dialog.findViewById<ListView>(R.id.listview1)
 
+                var draggedName: String? = null
+                var dragFingerOffsetY = 0f
+                var desiredItemTop = 0f
+                var originalPinnedOrder: List<String>? = null
+                val preSwapTops = HashMap<String, Int>()
+                val dragScale = 1.03f
+                val dragElevationPx = 12.toPx.toFloat()
+                val edgeZonePx = 80.toPx.toFloat()
+                val minScrollPx = 4.toPx.toFloat()
+                val maxScrollPx = 16.toPx.toFloat()
+                val slideInterpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+
+                fun performDragHaptic(view: View?, constant: Int) {
+                    if (view != null && com.lagradost.cloudstream4.haptics.AppHapticsState.enabled) {
+                        androidx.core.view.ViewCompat.performHapticFeedback(view, constant)
+                    }
+                }
+
+                fun applyDraggedRowVisual(row: View, active: Boolean) {
+                    if (active) {
+                        row.scaleX = dragScale
+                        row.scaleY = dragScale
+                        row.elevation = dragElevationPx
+                        row.translationZ = dragElevationPx
+                    } else {
+                        row.scaleX = 1f
+                        row.scaleY = 1f
+                        row.elevation = 0f
+                        row.translationZ = 0f
+                        row.translationY = 0f
+                    }
+                }
+
+                fun findVisibleRowByName(list: ListView, name: String): View? {
+                    val idx = currentValidApis.indexOfFirst { it.name == name }
+                    if (idx < 0) return null
+                    val childIdx = idx - list.firstVisiblePosition
+                    return if (childIdx in 0 until list.childCount) list.getChildAt(childIdx) else null
+                }
+
+                fun captureVisiblePinnedTops(list: ListView) {
+                    preSwapTops.clear()
+                    val first = list.firstVisiblePosition
+                    for (i in 0 until list.childCount) {
+                        val pos = first + i
+                        val api = currentValidApis.getOrNull(pos) ?: continue
+                        if (pos > 1 && pinnedphashset.contains(api.name)) {
+                            preSwapTops[api.name] = list.getChildAt(i).top
+                        }
+                    }
+                }
+
+                fun animatePostSwap(list: ListView, activeName: String) {
+                    val observer = list.viewTreeObserver
+                    if (!observer.isAlive) return
+                    observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (list.viewTreeObserver.isAlive) {
+                                list.viewTreeObserver.removeOnPreDrawListener(this)
+                            }
+                            val first = list.firstVisiblePosition
+                            for (i in 0 until list.childCount) {
+                                val pos = first + i
+                                val api = currentValidApis.getOrNull(pos) ?: continue
+                                val child = list.getChildAt(i)
+                                child.animate().cancel()
+                                if (api.name == activeName) {
+                                    child.scaleX = dragScale
+                                    child.scaleY = dragScale
+                                    child.elevation = dragElevationPx
+                                    child.translationZ = dragElevationPx
+                                    child.translationY = desiredItemTop - child.top
+                                } else {
+                                    child.scaleX = 1f
+                                    child.scaleY = 1f
+                                    child.elevation = 0f
+                                    child.translationZ = 0f
+                                    val oldTop = preSwapTops[api.name]
+                                    if (oldTop != null && oldTop != child.top) {
+                                        child.translationY = (oldTop - child.top).toFloat()
+                                        child.animate()
+                                            .translationY(0f)
+                                            .setDuration(180L)
+                                            .setInterpolator(slideInterpolator)
+                                            .start()
+                                    } else {
+                                        child.translationY = 0f
+                                    }
+                                }
+                            }
+                            return true
+                        }
+                    })
+                }
+
+                fun settleAllRows(list: ListView, activeName: String?) {
+                    val first = list.firstVisiblePosition
+                    for (i in 0 until list.childCount) {
+                        val pos = first + i
+                        val api = currentValidApis.getOrNull(pos)
+                        val child = list.getChildAt(i)
+                        child.animate().cancel()
+                        if (api != null && api.name == activeName) {
+                            child.animate()
+                                .translationY(0f)
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .translationZ(0f)
+                                .setDuration(200L)
+                                .setInterpolator(slideInterpolator)
+                                .withEndAction {
+                                    child.elevation = 0f
+                                }
+                                .start()
+                        } else {
+                            applyDraggedRowVisual(child, false)
+                        }
+                    }
+                }
+
                 val arrayAdapter = object : ArrayAdapter<String>(
                     this, R.layout.sort_bottom_single_provider_choice,
                     mutableListOf()
@@ -465,6 +585,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val isPinned =
                             pinnedphashset.contains(providerApi.name)
                         val isSelected = providerApi.name == currentApiName
+
+                        view.animate().cancel()
+                        if (providerApi.name == draggedName) {
+                            view.scaleX = dragScale
+                            view.scaleY = dragScale
+                            view.elevation = dragElevationPx
+                            view.translationZ = dragElevationPx
+                        } else {
+                            applyDraggedRowVisual(view, false)
+                        }
 
                         pinIcon.visibility = if (isPinned) View.VISIBLE else View.GONE
                         view.findViewById<ImageView>(R.id.drag_handle_icon).visibility =
@@ -548,57 +678,187 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     arrayAdapter.addAll(names)
                     arrayAdapter.notifyDataSetChanged()
                 }
-                // Drag a pinned source by its handle to reorder the pinned ones.
-                var draggedName: String? = null
+
                 fun rowAt(y: Float): Int = listView?.pointToPosition(
                     listView.width / 2, y.toInt()
                 ) ?: AdapterView.INVALID_POSITION
+
                 fun onHandle(x: Float, y: Float): Boolean {
                     val list = listView ?: return false
-                    val row = list.getChildAt(rowAt(y) - list.firstVisiblePosition) ?: return false
+                    val pos = rowAt(y)
+                    val row = list.getChildAt(pos - list.firstVisiblePosition) ?: return false
                     val handle = row.findViewById<View>(R.id.drag_handle_icon) ?: return false
                     if (handle.visibility != View.VISIBLE) return false
                     val listPos = IntArray(2).also { list.getLocationOnScreen(it) }
                     val handlePos = IntArray(2).also { handle.getLocationOnScreen(it) }
                     val screenX = x + listPos[0]
-                    return screenX >= handlePos[0] && screenX <= handlePos[0] + handle.width
+                    return screenX >= handlePos[0] - 8.toPx && screenX <= handlePos[0] + handle.width + 8.toPx
                 }
-                listView?.setOnTouchListener { list, event ->
+
+                fun trySwapPinnedRow(list: ListView, activeName: String) {
+                    val from = currentValidApis.indexOfFirst { it.name == activeName }
+                    if (from <= 1) return
+                    val draggedRow = findVisibleRowByName(list, activeName) ?: return
+                    val itemCenter = desiredItemTop + draggedRow.height * 0.5f
+
+                    val prevRow = (from - 1).takeIf { it > 1 }?.let { prevIdx ->
+                        val prevApi = currentValidApis.getOrNull(prevIdx) ?: return@let null
+                        if (!pinnedphashset.contains(prevApi.name)) return@let null
+                        val view = list.getChildAt(prevIdx - list.firstVisiblePosition) ?: return@let null
+                        prevIdx to view
+                    }
+                    val nextRow = (from + 1).takeIf { it < currentValidApis.size }?.let { nextIdx ->
+                        val nextApi = currentValidApis.getOrNull(nextIdx) ?: return@let null
+                        if (!pinnedphashset.contains(nextApi.name)) return@let null
+                        val view = list.getChildAt(nextIdx - list.firstVisiblePosition) ?: return@let null
+                        nextIdx to view
+                    }
+
+                    val targetIdx = when {
+                        prevRow != null && itemCenter < prevRow.second.top + prevRow.second.height * 0.5f -> prevRow.first
+                        nextRow != null && itemCenter > nextRow.second.top + nextRow.second.height * 0.5f -> nextRow.first
+                        else -> return
+                    }
+
+                    val targetName = currentValidApis.getOrNull(targetIdx)?.name ?: return
+                    val pinned = DataStoreHelper.pinnedProviders.toMutableList()
+                    val a = pinned.indexOf(activeName)
+                    val b = pinned.indexOf(targetName)
+                    if (a < 0 || b < 0) return
+
+                    captureVisiblePinnedTops(list)
+                    pinned[a] = targetName
+                    pinned[b] = activeName
+                    DataStoreHelper.pinnedProviders = pinned.toTypedArray()
+                    updateList()
+                    animatePostSwap(list, activeName)
+                    performDragHaptic(list, androidx.core.view.HapticFeedbackConstantsCompat.SEGMENT_TICK)
+                }
+
+                var autoScrollRunning = false
+                val autoScrollRunnable = object : Runnable {
+                    override fun run() {
+                        val list = listView
+                        val activeName = draggedName
+                        if (list == null || activeName == null) {
+                            autoScrollRunning = false
+                            return
+                        }
+                        val draggedRow = findVisibleRowByName(list, activeName)
+                        val rowHeight = draggedRow?.height?.toFloat() ?: 60.toPx.toFloat()
+                        val topBound = list.paddingTop.toFloat()
+                        val bottomBound = (list.height - list.paddingBottom).toFloat()
+                            .coerceAtLeast(topBound + edgeZonePx * 2f)
+                        val itemTop = desiredItemTop
+                        val itemBottom = desiredItemTop + rowHeight
+
+                        val scrollDelta = when {
+                            itemTop < topBound + edgeZonePx && list.canScrollList(-1) -> {
+                                val depth = ((topBound + edgeZonePx - itemTop) / edgeZonePx).coerceIn(0f, 1.35f)
+                                -(minScrollPx + (maxScrollPx - minScrollPx) * depth)
+                            }
+                            itemBottom > bottomBound - edgeZonePx && list.canScrollList(1) -> {
+                                val depth = ((itemBottom - (bottomBound - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1.35f)
+                                (minScrollPx + (maxScrollPx - minScrollPx) * depth)
+                            }
+                            else -> 0f
+                        }
+
+                        if (scrollDelta != 0f) {
+                            list.scrollListBy(scrollDelta.toInt())
+                            findVisibleRowByName(list, activeName)?.let { row ->
+                                row.translationY = desiredItemTop - row.top
+                            }
+                            trySwapPinnedRow(list, activeName)
+                        }
+                        if (draggedName != null) {
+                            list.postOnAnimation(this)
+                        } else {
+                            autoScrollRunning = false
+                        }
+                    }
+                }
+
+                listView?.setOnTouchListener { view, event ->
+                    val list = view as? ListView ?: return@setOnTouchListener false
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
-                            draggedName = if (onHandle(event.x, event.y)) {
-                                currentValidApis.getOrNull(rowAt(event.y))?.name
+                            val pos = rowAt(event.y)
+                            val candidate = if (onHandle(event.x, event.y)) {
+                                currentValidApis.getOrNull(pos)?.name
                             } else null
-                            if (draggedName != null) {
-                                list.parent.requestDisallowInterceptTouchEvent(true)
+                            draggedName = candidate
+                            if (candidate != null) {
+                                originalPinnedOrder = DataStoreHelper.pinnedProviders.toList()
+                                val row = list.getChildAt(pos - list.firstVisiblePosition)
+                                if (row != null) {
+                                    dragFingerOffsetY = event.y - row.top
+                                    desiredItemTop = row.top.toFloat()
+                                    row.animate().cancel()
+                                    row.animate()
+                                        .scaleX(dragScale)
+                                        .scaleY(dragScale)
+                                        .translationZ(dragElevationPx)
+                                        .setDuration(140L)
+                                        .setInterpolator(slideInterpolator)
+                                        .start()
+                                    row.elevation = dragElevationPx
+                                }
+                                list.parent?.requestDisallowInterceptTouchEvent(true)
+                                list.requestDisallowInterceptTouchEvent(true)
+                                performDragHaptic(list, androidx.core.view.HapticFeedbackConstantsCompat.LONG_PRESS)
+                                if (!autoScrollRunning) {
+                                    autoScrollRunning = true
+                                    list.postOnAnimation(autoScrollRunnable)
+                                }
                             }
                         }
 
                         MotionEvent.ACTION_MOVE -> draggedName?.let { name ->
-                            val from = currentValidApis.indexOfFirst { it.name == name }
-                            val to = rowAt(event.y)
-                            val target = currentValidApis.getOrNull(to)?.name
-                            val pinned = DataStoreHelper.pinnedProviders.toMutableList()
-                            val a = pinned.indexOf(name)
-                            val b = pinned.indexOf(target)
-                            // The first two rows are fixed and only pinned rows can trade places.
-                            if (from > 1 && to > 1 && from != to && a >= 0 && b >= 0) {
-                                // One step at a time, so the others keep their order.
-                                val next = currentValidApis[if (to > from) from + 1 else from - 1].name
-                                val c = pinned.indexOf(next)
-                                if (c >= 0) {
-                                    pinned[a] = next
-                                    pinned[c] = name
-                                    DataStoreHelper.pinnedProviders = pinned.toTypedArray()
-                                    updateList()
-                                }
+                            val draggedRow = findVisibleRowByName(list, name)
+                            val rowHeight = draggedRow?.height?.toFloat() ?: 60.toPx.toFloat()
+                            val topBound = list.paddingTop.toFloat()
+                            val bottomBound = (list.height - list.paddingBottom).toFloat()
+                                .coerceAtLeast(topBound + rowHeight)
+                            desiredItemTop = (event.y - dragFingerOffsetY).coerceIn(
+                                topBound - rowHeight * 0.2f,
+                                bottomBound - rowHeight * 0.8f,
+                            )
+                            draggedRow?.let { row ->
+                                row.translationY = desiredItemTop - row.top
                             }
+                            trySwapPinnedRow(list, name)
                         }
                     }
                     val dragging = draggedName != null
-                    if (event.actionMasked == MotionEvent.ACTION_UP ||
-                        event.actionMasked == MotionEvent.ACTION_CANCEL
-                    ) draggedName = null
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_UP -> {
+                            val finished = draggedName
+                            draggedName = null
+                            originalPinnedOrder = null
+                            autoScrollRunning = false
+                            list.removeCallbacks(autoScrollRunnable)
+                            if (finished != null) {
+                                settleAllRows(list, finished)
+                                performDragHaptic(list, androidx.core.view.HapticFeedbackConstantsCompat.CONFIRM)
+                            }
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            val cancelled = draggedName
+                            val restore = originalPinnedOrder
+                            draggedName = null
+                            originalPinnedOrder = null
+                            autoScrollRunning = false
+                            list.removeCallbacks(autoScrollRunnable)
+                            if (cancelled != null) {
+                                if (restore != null) {
+                                    DataStoreHelper.pinnedProviders = restore.toTypedArray()
+                                    updateList()
+                                }
+                                settleAllRows(list, null)
+                            }
+                        }
+                    }
                     dragging
                 }
 

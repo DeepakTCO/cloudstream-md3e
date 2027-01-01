@@ -72,7 +72,8 @@ data class VideoState(
 
     private fun VideoLink.toDisplayLink(apiName: String?): DisplayLink {
         val priority = SourceSelectionStore.getLinkPriority(null, apiName, this.first)
-        return DisplayLink(this, shouldUseLink = true, priority = priority)
+        val blocked = SourceSelectionStore.isLinkBlocked(null, apiName, this.first)
+        return DisplayLink(this, shouldUseLink = !blocked, priority = priority)
     }
 
     // Modifying sortedLinks is not considered a "visible" side effect, and rerunning it does not change the result
@@ -202,6 +203,107 @@ class PlayerGeneratorViewModel : ViewModel() {
     private val _currentStamps = MutableLiveData<VideoLive<List<VideoSkipStamp>>>(null)
     val currentStamps: LiveData<VideoLive<List<VideoSkipStamp>>> = _currentStamps
 
+    private val linkPostHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val linkFlushLock = Any()
+    private val bufferedLinks = java.util.concurrent.ConcurrentLinkedQueue<VideoLink>()
+    private val bufferedLinksInstance = java.util.concurrent.atomic.AtomicInteger(-1)
+    private var lastLinkPostMs: Long = 0L
+    private var pendingLinkFlush: Boolean = false
+    private val linkFlushRunnable = Runnable {
+        synchronized(linkFlushLock) {
+            pendingLinkFlush = false
+            lastLinkPostMs = android.os.SystemClock.elapsedRealtime()
+        }
+        val drained = drainBufferedLinksAndApply()
+        if (!drained) {
+            val snap = state
+            _currentLinks.postValue(VideoLive(snap.links, snap.instance))
+        }
+    }
+
+    private fun drainBufferedLinksAndApply(): Boolean {
+        val targetInstance = bufferedLinksInstance.get()
+        if (bufferedLinks.isEmpty()) return false
+        val batch = ArrayList<VideoLink>()
+        while (true) {
+            val item = bufferedLinks.poll() ?: break
+            batch.add(item)
+        }
+        if (batch.isEmpty()) return false
+        modifyState {
+            if (targetInstance == -1 || instance == targetInstance) {
+                add(batch)
+            } else {
+                this
+            }
+        }
+        return true
+    }
+
+    private fun enqueueLinkBatched(link: VideoLink, instance: Int) {
+        if (bufferedLinksInstance.get() != instance) {
+            bufferedLinks.clear()
+            bufferedLinksInstance.set(instance)
+        }
+        bufferedLinks.add(link)
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(linkFlushLock) {
+            if (!pendingLinkFlush) {
+                pendingLinkFlush = true
+                val delayMs = (200L - (now - lastLinkPostMs)).coerceIn(30L, 200L)
+                linkPostHandler.postDelayed(linkFlushRunnable, delayMs)
+            }
+        }
+    }
+
+    private fun postLinksCoalesced(links: Set<VideoLink>, instance: Int, force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val shouldPostNow: Boolean
+        synchronized(linkFlushLock) {
+            if (force || links.size <= 12 || (now - lastLinkPostMs) >= 200L) {
+                if (pendingLinkFlush) {
+                    linkPostHandler.removeCallbacks(linkFlushRunnable)
+                    pendingLinkFlush = false
+                }
+                lastLinkPostMs = now
+                shouldPostNow = true
+            } else {
+                if (!pendingLinkFlush) {
+                    pendingLinkFlush = true
+                    val delayMs = (200L - (now - lastLinkPostMs)).coerceIn(20L, 200L)
+                    linkPostHandler.postDelayed(linkFlushRunnable, delayMs)
+                }
+                shouldPostNow = false
+            }
+        }
+        if (shouldPostNow) {
+            _currentLinks.postValue(VideoLive(links, instance))
+        }
+    }
+
+    private fun flushPendingLinksNow() {
+        val shouldPost: Boolean
+        synchronized(linkFlushLock) {
+            shouldPost = pendingLinkFlush
+            if (shouldPost) {
+                linkPostHandler.removeCallbacks(linkFlushRunnable)
+                pendingLinkFlush = false
+                lastLinkPostMs = android.os.SystemClock.elapsedRealtime()
+            }
+        }
+        val drained = drainBufferedLinksAndApply()
+        if (shouldPost && !drained) {
+            val snap = state
+            _currentLinks.postValue(VideoLive(snap.links, snap.instance))
+        }
+    }
+
+    override fun onCleared() {
+        linkPostHandler.removeCallbacks(linkFlushRunnable)
+        bufferedLinks.clear()
+        super.onCleared()
+    }
+
     /**
      * Modifies the `state` variable safely, and with the correct observe behavior.
      *
@@ -217,7 +319,7 @@ class PlayerGeneratorViewModel : ViewModel() {
         if (state.instance != oldState.instance) {
             _currentSubtitles.postValue(VideoLive(state.subtitles, state.instance))
             _currentStamps.postValue(VideoLive(state.stamps, state.instance))
-            _currentLinks.postValue(VideoLive(state.links, state.instance))
+            postLinksCoalesced(state.links, state.instance, force = true)
             _loadingLinks.postValue(VideoLive(state.loading, state.instance))
             return
         }
@@ -229,7 +331,7 @@ class PlayerGeneratorViewModel : ViewModel() {
          * to avoid comparing the entire set or list as "Persistent" classes will hold the same reference if they are unchanged.
          * */
         if (state.links !== oldState.links)
-            _currentLinks.postValue(VideoLive(state.links, state.instance))
+            postLinksCoalesced(state.links, state.instance)
         if (state.stamps !== oldState.stamps)
             _currentStamps.postValue(VideoLive(state.stamps, state.instance))
         if (state.subtitles !== oldState.subtitles)
@@ -421,6 +523,91 @@ class PlayerGeneratorViewModel : ViewModel() {
     fun currentApiName(): String? =
         (state.generatorState?.meta as? ResultEpisode)?.apiName
 
+    fun currentShowKey(): String? {
+        val resp = state.generatorState?.response
+        val ep = state.generatorState?.meta as? ResultEpisode
+        val api = ep?.apiName ?: resp?.apiName ?: return null
+        val title = resp?.name ?: ep?.headerName ?: return null
+        return "$api|${title.trim().lowercase()}"
+    }
+
+    fun currentContentBucket(): com.lagradost.cloudstream3.ui.settings.sources.ContentBucket {
+        val resp = state.generatorState?.response
+        val ep = state.generatorState?.meta as? ResultEpisode
+        return com.lagradost.cloudstream3.ui.settings.sources.ContentBucket.infer(
+            apiName = ep?.apiName ?: resp?.apiName,
+            tvType = ep?.tvType ?: resp?.type,
+            tags = resp?.tags,
+        )
+    }
+
+    suspend fun raceAndPickLink(
+        context: android.content.Context?,
+        preferredUrl: String? = null,
+        stalledCdns: Set<String> = emptySet(),
+        allowNon4kFallback: Boolean = false,
+    ): com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.RaceResult {
+        flushPendingLinksNow()
+        val mode = SourceSelectionStore.getSmartMode(context)
+        val audioMode = SourceSelectionStore.getAudioLanguageMode(context)
+        return com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+            context = context,
+            apiName = currentApiName(),
+            candidates = state.links,
+            erroredLinks = state.erroredLinks,
+            mode = mode,
+            contentBucket = currentContentBucket(),
+            preferredUrl = preferredUrl,
+            showKey = currentShowKey(),
+            audioMode = audioMode,
+            stalledCdns = stalledCdns,
+            allowNon4kFallback = allowNon4kFallback,
+        )
+    }
+
+    fun findQualityUpgrade(
+        context: android.content.Context?,
+        activeLink: VideoLink?,
+    ): VideoLink? {
+        flushPendingLinksNow()
+        return com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.findBetterQualityUpgrade(
+            context = context,
+            apiName = currentApiName(),
+            activeLink = activeLink,
+            candidates = state.links,
+            erroredLinks = state.erroredLinks,
+            contentBucket = currentContentBucket(),
+            showKey = currentShowKey(),
+            audioMode = SourceSelectionStore.getAudioLanguageMode(context),
+        )
+    }
+
+    private val streamedProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun triggerStreamingProbeIfEligible(link: VideoLink) {
+        val ext = link.first ?: return
+        val ctx = com.lagradost.cloudstream3.CloudStreamApp.context ?: return
+        if (!com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isProbableHttpLink(ext)) return
+        if (SourceSelectionStore.getSmartMode(ctx) == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
+        val audioMode = SourceSelectionStore.getAudioLanguageMode(ctx)
+        if (audioMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY &&
+            com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext)
+        ) {
+            return
+        }
+        if (streamedProbeCount.incrementAndGet() > 6) return
+        val apiName = currentApiName()
+        val bucket = currentContentBucket()
+        viewModelScope.launch {
+            com.lagradost.cloudstream3.ui.settings.sources.StreamProber.probe(
+                context = ctx,
+                apiName = apiName,
+                link = ext,
+                contentBucket = bucket,
+            )
+        }
+    }
+
     fun releasePriorityGate() {
         SourceLoadCoordinatorRegistry.release(currentApiName(), state.generatorState?.id)
     }
@@ -433,9 +620,61 @@ class PlayerGeneratorViewModel : ViewModel() {
         SourceLoadCoordinatorRegistry.get(currentApiName(), state.generatorState?.id)
             ?.isTopRankSettled(rank) == true
 
+    @Volatile
+    private var pausedForHealthyPlayback: Boolean = false
+
+    @Volatile
+    private var linksFinishedNaturally: Boolean = false
+
+    @Volatile
+    private var acceptLinks: Boolean = true
+
+    /**
+     * Stops loading extra stream links as soon as playback renders its first healthy frame.
+     * Prevents extensions like StreamPlay from flooding 400+ links and lagging the player
+     * (including on Continue Watching). Never affects smart auto-selection before playback starts.
+     */
+    fun pauseBackgroundLinkLoading() {
+        acceptLinks = false
+        val job = currentJob
+        if (job != null && job.isActive) {
+            Log.i(TAG, "Playback healthy — stopping background link loading (${state.links.size} links collected)")
+            pausedForHealthyPlayback = true
+            job.cancel()
+            currentJob = null
+            flushPendingLinksNow()
+            modifyState {
+                when (loading) {
+                    is Resource.Loading -> copy(loading = Resource.Success(Unit))
+                    else -> this
+                }
+            }
+        } else {
+            flushPendingLinksNow()
+        }
+    }
+
+    /**
+     * Lifts the healthy-playback pause if the active stream stalls or fails, resuming link
+     * extraction in the background without resetting the player or clearing errored links.
+     */
+    fun resumeBackgroundLinkLoading() {
+        if (!pausedForHealthyPlayback || linksFinishedNaturally) return
+        if (currentJob?.isActive == true) return
+        pausedForHealthyPlayback = false
+        acceptLinks = true
+        Log.i(TAG, "Stream failed/stalled — resuming background link loading")
+        refreshLinksInBackground(clearCache = false)
+    }
+
     fun loadLinks(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
         Log.i(TAG, "loadLinks with generator=$generator and index=$episodeIndex")
         currentJob?.cancel()
+        streamedProbeCount.set(0)
+        pausedForHealthyPlayback = false
+        linksFinishedNaturally = false
+        acceptLinks = true
+        bufferedLinks.clear()
         val index = episodeIndex
 
         // Clear old data and reset the state
@@ -455,6 +694,8 @@ class PlayerGeneratorViewModel : ViewModel() {
                 instance = instance + 1
             )
         }
+        val activeInstance = state.instance
+        bufferedLinksInstance.set(activeInstance)
 
         currentJob = viewModelScope.launchSafe {
             // Load more data
@@ -463,17 +704,23 @@ class PlayerGeneratorViewModel : ViewModel() {
                     sourceTypes = sourceTypes,
                     clearCache = forceClearCache,
                     callback = { link ->
-                        if (isActive)
+                        if (!acceptLinks || pausedForHealthyPlayback || !isActive) return@generateLinks
+                        if (state.links.size < 12) {
                             modifyState {
-                                add(link)
+                                if (instance == activeInstance) add(link) else this
                             }
+                        } else {
+                            enqueueLinkBatched(link, activeInstance)
+                        }
+                        triggerStreamingProbeIfEligible(link)
                     },
                     isCasting = false,
                     offset = index,
                     subtitleCallback = { link ->
-                        if (isActive && isValidSubtitle(link))
+                        if (!acceptLinks || pausedForHealthyPlayback || !isActive) return@generateLinks
+                        if (isValidSubtitle(link))
                             modifyState {
-                                add(link)
+                                if (instance == activeInstance) add(link) else this
                             }
                     })
                 Unit
@@ -482,6 +729,9 @@ class PlayerGeneratorViewModel : ViewModel() {
             if (!isActive) {
                 return@launchSafe
             }
+
+            linksFinishedNaturally = true
+            flushPendingLinksNow()
 
             /** Only mark as success if we have not skipped loading */
             modifyState {
@@ -498,30 +748,53 @@ class PlayerGeneratorViewModel : ViewModel() {
     }
 
     /**
-     * Re-fetches fresh links (`clearCache = true`) without emitting [Resource.Loading],
-     * so an active player never snaps back to the full-screen Skip Loading overlay.
+     * Re-fetches links without emitting [Resource.Loading], so an active player never snaps back
+     * to the full-screen Skip Loading overlay.
      */
-    fun refreshLinksInBackground(sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP) {
-        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex")
+    fun refreshLinksInBackground(
+        sourceTypes: Set<ExtractorLinkType> = LOADTYPE_INAPP,
+        clearCache: Boolean = true,
+        onFinished: ((foundNewLink: Boolean) -> Unit)? = null,
+    ) {
+        Log.i(TAG, "refreshLinksInBackground with generator=$generator and index=$episodeIndex (clearCache=$clearCache)")
         currentJob?.cancel()
+        pausedForHealthyPlayback = false
+        acceptLinks = true
         val index = episodeIndex
         val activeInstance = state.instance
+        val existingCount = state.links.size
+        var addedNew = false
         currentJob = viewModelScope.launchSafe {
             safeApiCall {
                 generator?.generateLinks(
                     sourceTypes = sourceTypes,
-                    clearCache = true,
+                    clearCache = clearCache,
                     callback = { link ->
-                        if (isActive) {
+                        if (!acceptLinks || pausedForHealthyPlayback || !isActive) return@generateLinks
+                        if (!addedNew && (link !in state.erroredLinks)) {
+                            addedNew = true
+                        }
+                        if (state.links.size < 12) {
                             modifyState {
-                                if (instance != activeInstance) this else add(link)
+                                if (instance != activeInstance) {
+                                    this
+                                } else {
+                                    val updated = add(link)
+                                    if (updated.links.size > existingCount || link !in erroredLinks) {
+                                        addedNew = true
+                                    }
+                                    updated
+                                }
                             }
+                        } else {
+                            enqueueLinkBatched(link, activeInstance)
                         }
                     },
                     isCasting = false,
                     offset = index,
                     subtitleCallback = { sub ->
-                        if (isActive && isValidSubtitle(sub)) {
+                        if (!acceptLinks || pausedForHealthyPlayback || !isActive) return@generateLinks
+                        if (isValidSubtitle(sub)) {
                             modifyState {
                                 if (instance != activeInstance) this else add(sub)
                             }
@@ -529,6 +802,11 @@ class PlayerGeneratorViewModel : ViewModel() {
                     },
                 )
                 Unit
+            }
+            if (isActive && state.instance == activeInstance) {
+                linksFinishedNaturally = true
+                flushPendingLinksNow()
+                onFinished?.invoke(addedNew)
             }
         }
     }

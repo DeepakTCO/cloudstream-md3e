@@ -44,6 +44,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.CommonActivity.keyEventListener
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.FragmentPlayerBinding
 import com.lagradost.cloudstream3.databinding.PlayerCustomLayoutBinding
@@ -237,6 +238,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     /** Moves a playing video into the in-app mini window before the player closes. */
     open fun minimizeToMiniPlayer() = Unit
+
+    open fun skipLinkForSession() = Unit
 
     /** Per screen, so a player that is closing cannot keep or remove the next one's handler. */
     protected val backCallbackId = "FullScreenPlayer@${System.identityHashCode(this)}"
@@ -754,7 +757,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private fun showCompressorDialog() {
         onPlayerInteraction()
         val act = activity ?: return
-        val compressor = (player as? CS3IPlayer)?.compressor ?: return
+        val cs3 = player as? CS3IPlayer
+        if (cs3 == null) {
+            showToast(R.string.compressor)
+            return
+        }
+        val compressor = cs3.compressor ?: run {
+            // If playback was created before DRC was toggled on, create it and reload the audio sink.
+            val created = DynamicRangeCompressor().also { cs3.compressor = it }
+            showToast("Dynamic Range Compressor enabled — applying on reload", android.widget.Toast.LENGTH_SHORT)
+            created
+        }
 
         // Always restore — CS3IPlayer is recreated between videos
         restoreCompressorSettings()
@@ -1107,6 +1120,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerEpisodeFiller.isGone = isGone
             playerCenterMenu.isGone = isGone
             playerLock.isGone = !isShowing
+            playerSkipLinkBtt.isGone = isGone
             playerGoBackHolder.isGone = isGone
             playerSourcesBtt.isGone = isGone
             shadowOverlay.isGone = isGone
@@ -1597,6 +1611,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 onPlayerInteraction()
                 autoHide()
                 player.handleEvent(CSPlayerEvent.Restart)
+            }
+
+            playerSkipLinkBtt.setOnClickListener {
+                onPlayerInteraction()
+                autoHide()
+                skipLinkForSession()
             }
 
             playerLock.setOnClickListener {

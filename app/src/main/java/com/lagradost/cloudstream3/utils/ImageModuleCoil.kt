@@ -26,7 +26,6 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
-import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.network.buildDefaultClient
@@ -73,22 +72,19 @@ object ImageLoader {
             .build()
     }
 
-    /** DebugLogger on debug builds which won't slow down release builds & use EventListener for
-    Errors on release builds. **/
+    /** Keep error-only logging in all builds so debug APKs avoid per-image DebugLogger overhead while scrolling. */
     internal fun ImageLoader.Builder.setupCoilLogger() {
-        if (BuildConfig.DEBUG) {
-            logger(DebugLogger())
-        } else {
-            eventListener(object : EventListener() {
-                override fun onError(request: ImageRequest, result: ErrorResult) {
-                    super.onError(request, result)
-                    Log.e(TAG, "Image load error: ${result.throwable.message ?: result.throwable}")
+        eventListener(object : EventListener() {
+            override fun onError(request: ImageRequest, result: ErrorResult) {
+                super.onError(request, result)
+                Log.e(TAG, "Image load error: ${result.throwable.message ?: result.throwable}")
+                if (BuildConfig.DEBUG) {
                     Log.e(TAG, "  URL: ${request.data}")
                     Log.e(TAG, "  allowHardware: ${request.allowHardware}")
                     Log.e(TAG, "  hardware: ${Build.HARDWARE}, board: ${Build.BOARD}")
                 }
-            })
-        }
+            }
+        })
     }
 
     /** coil's built in loader attached w/ global synchronized instance **/

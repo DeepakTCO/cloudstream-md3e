@@ -62,7 +62,8 @@ class SearchViewModel : ViewModel() {
     /** Save which providers can searched again and which search result page they are on.
      * Maps provider name to search list.
      * @see [HomeViewModel.expandable] */
-    private val expandableSearches: MutableMap<String, ExpandableSearchList> = mutableMapOf()
+    private val expandableSearches: MutableMap<String, ExpandableSearchList> =
+        java.util.concurrent.ConcurrentHashMap()
 
     private var currentSearchIndex = 0
     private var onGoingSearch: Job? = null
@@ -118,15 +119,19 @@ class SearchViewModel : ViewModel() {
         _searchSuggestions.postValue(emptyList())
     }
 
-    private val lock: MutableSet<String> = mutableSetOf()
+    private val lock: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
-        if (lock.contains(name)) return null
-        val query = lastQuery ?: return null
-        val repo = repos.find { it.name == name } ?: return null
-
-        lock += name
+        if (!lock.add(name)) return null
+        val query = lastQuery ?: run {
+            lock -= name
+            return null
+        }
+        val repo = repos.find { it.name == name } ?: run {
+            lock -= name
+            return null
+        }
 
         expandableSearches[name]?.let { current ->
             debugAssert({ !current.hasNext }) {
@@ -155,8 +160,9 @@ class SearchViewModel : ViewModel() {
                 current.hasNext = false
             }
 
-            _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearches)))
-            _currentSearch.postValue(expandableSearches)
+            val snapshot = LinkedHashMap(expandableSearches)
+            _searchResponse.postValue(Resource.Success(bundleSearch(snapshot)))
+            _currentSearch.postValue(snapshot)
         }
 
         lock -= name
@@ -208,20 +214,6 @@ class SearchViewModel : ViewModel() {
                 return@launchSafe
             }
 
-            if (!isQuickSearch) {
-                val key = query.hashCode().toString()
-                setKey(
-                    "$currentAccount/$SEARCH_HISTORY_KEY",
-                    key,
-                    SearchHistoryItem(
-                        searchedAt = System.currentTimeMillis(),
-                        searchText = query,
-                        type = emptyList(), // TODO implement tv type
-                        key = key,
-                    )
-                )
-            }
-
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
             expandableSearches.clear()
@@ -229,24 +221,46 @@ class SearchViewModel : ViewModel() {
             lastQuery = query
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
+                if (!isQuickSearch) {
+                    val key = query.hashCode().toString()
+                    setKey(
+                        "$currentAccount/$SEARCH_HISTORY_KEY",
+                        key,
+                        SearchHistoryItem(
+                            searchedAt = System.currentTimeMillis(),
+                            searchText = query,
+                            type = emptyList(), // TODO implement tv type
+                            key = key,
+                        )
+                    )
+                }
+
+                // Bound concurrent provider searches so MegaRepo doesn't saturate CPU/GC/OkHttp.
+                val searchLimiter = kotlinx.coroutines.sync.Semaphore(6)
                 repos.filter { a ->
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
-                }.amap { a -> // Parallel
-                    val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
-                    if (currentSearchIndex != currentIndex) return@amap
-                    if (search is Resource.Success) {
-                        val searchValue = search.value
-                        expandableSearches[a.name] =
-                            ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                }.amap { a -> // Parallel (bounded)
+                    searchLimiter.acquire()
+                    try {
+                        if (currentSearchIndex != currentIndex) return@amap
+                        val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
+                        if (currentSearchIndex != currentIndex) return@amap
+                        if (search is Resource.Success) {
+                            val searchValue = search.value
+                            expandableSearches[a.name] =
+                                ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                            _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                        }
+                    } finally {
+                        searchLimiter.release()
                     }
-
-                    _currentSearch.postValue(expandableSearches)
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
-                _currentSearch.postValue(expandableSearches)
-                val list = bundleSearch(expandableSearches)
+                val snapshot = LinkedHashMap(expandableSearches)
+                _currentSearch.postValue(snapshot)
+                val list = bundleSearch(snapshot)
 
                 _searchResponse.postValue(Resource.Success(list))
             }

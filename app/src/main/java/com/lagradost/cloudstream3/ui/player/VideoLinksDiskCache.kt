@@ -33,6 +33,7 @@ object VideoLinksDiskCache {
         val lastPlayedUrl: String? = null,
         val lastPlayedSource: String? = null,
         val lastPlayedName: String? = null,
+        val networkKind: String? = null,
         val updatedAtMs: Long = System.currentTimeMillis(),
     )
 
@@ -69,6 +70,8 @@ object VideoLinksDiskCache {
         val lastUrl = lastPlayed?.url
         val lastSource = lastPlayed?.source
         val lastName = lastPlayed?.name
+        val currentNet = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore
+            .detectNetworkKind(appContext).id
 
         writerExecutor.execute {
             try {
@@ -89,6 +92,7 @@ object VideoLinksDiskCache {
                     lastPlayedUrl = lastUrl ?: existing?.lastPlayedUrl,
                     lastPlayedSource = lastSource ?: existing?.lastPlayedSource,
                     lastPlayedName = lastName ?: existing?.lastPlayedName,
+                    networkKind = currentNet,
                     updatedAtMs = System.currentTimeMillis(),
                 )
                 val json = mapper.writeValueAsString(entry)
@@ -130,6 +134,28 @@ object VideoLinksDiskCache {
         val entry = load(context, apiName, episodeId) ?: return null
         val url = entry.lastPlayedUrl ?: return null
         return LastPlayedRef(url, entry.lastPlayedSource, entry.lastPlayedName)
+    }
+
+    /** True when the user switched networks (e.g. Wi-Fi <-> 5G) since these links were scraped. */
+    fun isNetworkChanged(context: Context, entry: DiskLinkEntry?): Boolean {
+        val savedNet = entry?.networkKind ?: return false
+        val currentNet = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore
+            .detectNetworkKind(context).id
+        return savedNet != currentNet
+    }
+
+    /**
+     * Soft TTL check for proactive background refresh without deleting cached links.
+     * Expiring/signed hosts (FSL, HubCloud, Pixeldrain, R2) trigger background refresh much sooner
+     * than stable direct/HLS links.
+     */
+    fun isNearExpiry(context: Context, entry: DiskLinkEntry?, targetUrl: String?): Boolean {
+        if (entry == null) return false
+        val maxDays = CS3IPlayer.getCacheRetentionDays(context)
+        val softTtlMs = com.lagradost.cloudstream3.ui.settings.sources.StreamProber
+            .recommendedCacheTtlMs(targetUrl ?: entry.lastPlayedUrl, maxDays)
+        val ageMs = (System.currentTimeMillis() - entry.updatedAtMs).coerceAtLeast(0L)
+        return ageMs >= softTtlMs
     }
 
     fun remove(context: Context, apiName: String, episodeId: Int) {

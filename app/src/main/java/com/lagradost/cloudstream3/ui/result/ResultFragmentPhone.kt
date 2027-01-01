@@ -278,6 +278,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         super.onCreate(savedInstanceState)
         PanelsChildGestureRegionObserver.Provider.get().apply {
             resultBinding?.resultCastItems?.let { register(it) }
+            resultBinding?.resultFiltersScroll?.let { register(it) }
         }
     }
 
@@ -388,6 +389,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     override fun onDestroyView() {
         PanelsChildGestureRegionObserver.Provider.get().let { obs ->
             resultBinding?.resultCastItems?.let {
+                obs.unregister(it)
+            }
+            resultBinding?.resultFiltersScroll?.let {
                 obs.unregister(it)
             }
 
@@ -522,6 +526,16 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 }
             }
         )
+        binding.fragmentResult.resultFiltersScroll.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    PanelsChildGestureRegionObserver.Provider.get().register(v)
+                }
+                override fun onViewDetachedFromWindow(v: View) {
+                    PanelsChildGestureRegionObserver.Provider.get().unregister(v)
+                }
+            }
+        )
 
         // Set up trailer player
         val ctx = context ?: return
@@ -563,6 +577,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 override fun onPanelStateChange(panelState: PanelState) {
                     PanelsChildGestureRegionObserver.Provider.get().apply {
                         resultBinding?.resultCastItems?.let { register(it) }
+                        resultBinding?.resultFiltersScroll?.let { register(it) }
                     }
                 }
             }
@@ -1070,6 +1085,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultBinding?.apply {
                 PanelsChildGestureRegionObserver.Provider.get().apply {
                     register(resultCastItems)
+                    register(resultFiltersScroll)
                 }
                 (data as? Resource.Success)?.value?.let { d ->
                     resultVpn.setText(d.vpnText)

@@ -8,6 +8,8 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -15,6 +17,7 @@ import org.conscrypt.Conscrypt
 import java.io.File
 import java.io.IOException
 import java.security.Security
+import java.util.concurrent.TimeUnit
 
 // Backwards compatible constructor, mark as deprecated later
 fun Requests.initClient(context: Context) {
@@ -32,10 +35,49 @@ fun buildDefaultClient(context: Context): OkHttpClient {
     return buildDefaultClient(context, false)
 }
 
+private object SharedHttpResources {
+    @Volatile
+    var conscryptInstalled = false
+
+    val dispatcher: Dispatcher by lazy {
+        Dispatcher().apply {
+            maxRequests = 128
+            maxRequestsPerHost = 16
+        }
+    }
+
+    val connectionPool: ConnectionPool by lazy {
+        ConnectionPool(32, 5, TimeUnit.MINUTES)
+    }
+
+    @Volatile
+    private var sharedCache: Cache? = null
+
+    fun getCache(context: Context): Cache {
+        return sharedCache ?: synchronized(this) {
+            sharedCache ?: Cache(
+                directory = File(context.applicationContext.cacheDir, "http_cache"),
+                maxSize = 100L * 1024L * 1024L // 100 MiB
+            ).also { sharedCache = it }
+        }
+    }
+}
+
 /** Only use ignoreSSL if you know what you are doing*/
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
-    safe { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
-    
+    if (!SharedHttpResources.conscryptInstalled) {
+        synchronized(SharedHttpResources) {
+            if (!SharedHttpResources.conscryptInstalled) {
+                safe {
+                    if (Security.getProvider("Conscrypt") == null) {
+                        Security.insertProviderAt(Conscrypt.newProvider(), 1)
+                    }
+                }
+                SharedHttpResources.conscryptInstalled = true
+            }
+        }
+    }
+
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
     val baseClient = OkHttpClient.Builder()
@@ -51,6 +93,12 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
                 throw IOException(t)
             }
         }
+        .dispatcher(SharedHttpResources.dispatcher)
+        .connectionPool(SharedHttpResources.connectionPool)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {
@@ -58,14 +106,8 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
                 ignoreAllSSLErrors()
             }
         }
-        .cache(
-            // Note that you need to add a ResponseInterceptor to make this 100% active.
-            // The server response dictates if and when stuff should be cached.
-            Cache(
-                directory = File(context.cacheDir, "http_cache"),
-                maxSize = 50L * 1024L * 1024L // 50 MiB
-            )
-        ).apply {
+        // Single shared DiskLruCache instance prevents two OkHttpClients from contending on the same directory.
+        .cache(SharedHttpResources.getCache(context)).apply {
             when (dns) {
                 1 -> addGoogleDns()
                 2 -> addCloudFlareDns()

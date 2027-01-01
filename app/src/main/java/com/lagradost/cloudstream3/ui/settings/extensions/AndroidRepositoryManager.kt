@@ -14,8 +14,10 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginManager.deletePlugin
 import com.lagradost.cloudstream3.plugins.PluginManager.getPluginPath
 import com.lagradost.cloudstream3.plugins.PluginManager.unloadPlugin
+import com.lagradost.cloudstream3.plugins.RepositoryManager.NO_CACHE_HEADERS
 import com.lagradost.cloudstream3.plugins.RepositoryManager.PREBUILT_REPOSITORIES
 import com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository
+import com.lagradost.cloudstream3.plugins.RepositoryManager.bustCacheUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.convertRawGitUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepoUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.removeRepository
@@ -79,9 +81,9 @@ object AndroidRepositoryManager : RepositoryManager {
             }
 
             val parsedRepository = app.get(
-                url = convertRawGitUrl(url),
-                cacheTime = 15,
-                cacheUnit = TimeUnit.MINUTES
+                url = bustCacheUrl(url.trim()),
+                headers = NO_CACHE_HEADERS,
+                cacheTime = 0,
             ).parsed<com.lagradost.cloudstream3.plugins.Repository>()
 
             /**
@@ -102,12 +104,12 @@ object AndroidRepositoryManager : RepositoryManager {
                 )
             )
 
-            val plugins = parsedRepository.pluginLists.cmap { url ->
+            val plugins = parsedRepository.pluginLists.cmap { pluginListUrl ->
                 /** This should really be a list of size ~ 1 */
                 app.get(
-                    url = convertRawGitUrl(url),
-                    cacheTime = 15,
-                    cacheUnit = TimeUnit.MINUTES
+                    url = bustCacheUrl(pluginListUrl.trim()),
+                    headers = NO_CACHE_HEADERS,
+                    cacheTime = 0,
                 ).parsed<Array<SitePlugin>>()
             }.flatMap { plugins ->
                 plugins.map { plugin ->
@@ -187,7 +189,11 @@ object AndroidRepositoryManager : RepositoryManager {
         val tempFile = File.createTempFile(file.name, ".tmp", context.cacheDir)
 
         tempFile.outputStream().use { writeStream ->
-            app.get(convertRawGitUrl(source.pluginUrl)).body.use { body ->
+            app.get(
+                url = bustCacheUrl(source.pluginUrl.trim()),
+                headers = NO_CACHE_HEADERS,
+                cacheTime = 0,
+            ).body.use { body ->
                 val readStream = body.byteStream()
                 ApkUpdater.transfer(
                     writeStream = writeStream,
