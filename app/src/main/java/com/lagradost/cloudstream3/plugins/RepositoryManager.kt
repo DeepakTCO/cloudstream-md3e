@@ -158,19 +158,36 @@ object RepositoryManager {
         } else null
     }
 
+    val NO_CACHE_HEADERS: Map<String, String> = mapOf(
+        "Cache-Control" to "no-cache, no-store, must-revalidate",
+        "Pragma" to "no-cache",
+    )
+
+    /** Appends a cache-buster query param to mutable URLs so CDN/HTTP proxies never serve stale JSON/plugins. */
+    fun bustCacheUrl(url: String): String {
+        val separator = if (url.contains('?')) '&' else '?'
+        return "${url}${separator}_cb=${System.currentTimeMillis()}"
+    }
+
     suspend fun parseRepository(url: String): Repository? {
         return safeAsync {
-            // Take manifestVersion and such into account later
-            app.get(convertRawGitUrl(url), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
-                .parsedSafe<Repository>()
+            val freshUrl = bustCacheUrl(url.trim())
+            app.get(
+                url = freshUrl,
+                headers = NO_CACHE_HEADERS,
+                cacheTime = 0,
+            ).parsedSafe<Repository>()
         }
     }
 
     private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin> {
-        // Take manifestVersion and such into account later
         return try {
-            app.get(convertRawGitUrl(pluginUrls), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
-                .parsed<Array<SitePlugin>>().toList()
+            val freshUrl = bustCacheUrl(pluginUrls.trim())
+            app.get(
+                url = freshUrl,
+                headers = NO_CACHE_HEADERS,
+                cacheTime = 0,
+            ).parsed<Array<SitePlugin>>().toList()
         } catch (t: Throwable) {
             logError(t)
             emptyList()
@@ -203,7 +220,12 @@ object RepositoryManager {
             // Prevent corrupting the plugin file if the operation fails
             val tempFile = File.createTempFile(file.name, ".tmp", context.cacheDir)
 
-            val body = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse.body
+            val freshPluginUrl = bustCacheUrl(pluginUrl.trim())
+            val body = app.get(
+                url = freshPluginUrl,
+                headers = NO_CACHE_HEADERS,
+                cacheTime = 0,
+            ).okhttpResponse.body
 
             body.byteStream().use { body ->
                 tempFile.outputStream().use { fileSteam ->

@@ -880,9 +880,9 @@ class CS3IPlayer : IPlayer {
     }
 
     companion object {
-        private const val STARTUP_WATCHDOG_MS = 6_000L
+        private const val STARTUP_WATCHDOG_MS = 4_500L
         private const val SUSTAINED_STALL_MS = 8_500L
-        private const val CRONET_TIMEOUT_MS = 8_000
+        private const val CRONET_TIMEOUT_MS = 6_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
         private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
 
@@ -1118,8 +1118,8 @@ class CS3IPlayer : IPlayer {
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(12, TimeUnit.SECONDS)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(9, TimeUnit.SECONDS)
                 .apply {
                     if (forceHttp1) {
                         protocols(listOf(Protocol.HTTP_1_1))

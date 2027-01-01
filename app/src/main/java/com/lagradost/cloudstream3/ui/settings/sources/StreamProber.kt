@@ -35,13 +35,13 @@ import java.util.concurrent.TimeUnit
  */
 object StreamProber {
     private const val PROBE_CONCURRENCY = 4
-    private const val CONNECT_TIMEOUT_MS = 1_800L
-    private const val READ_TIMEOUT_MS = 2_000L
-    private const val CALL_TIMEOUT_MS = 2_600L
+    private const val CONNECT_TIMEOUT_MS = 1_400L
+    private const val READ_TIMEOUT_MS = 1_600L
+    private const val CALL_TIMEOUT_MS = 2_000L
 
-    private const val SPEED_BURST_BYTES = 262_144 // 256 KB burst to verify real playback speed
-    private const val SPEED_BURST_MIN_SAMPLE_BYTES = 16_384 // 16 KB minimum before judging stall
-    private const val SPEED_BURST_MAX_MS = 1_500L
+    private const val SPEED_BURST_BYTES = 65_536 // 64 KB burst: fast startup while still catching stalled/crawling servers
+    private const val SPEED_BURST_MIN_SAMPLE_BYTES = 8_192 // 8 KB minimum before judging stall
+    private const val SPEED_BURST_MAX_MS = 850L
     private const val MIN_ACCEPTABLE_MBPS = 0.6 // Reject links crawling below ~75 KB/s
 
     private const val HEALTHY_CACHE_TTL_MS = 90_000L

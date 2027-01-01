@@ -18,11 +18,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * concurrently and logs why the winner was picked.
  */
 object SourceRacer {
-    private const val WAVE_SIZE = 3
-    private const val MAX_WAVES = 3
-    private const val BALANCED_WINDOW_MS = 1_200L
-    private const val BEST_QUALITY_WINDOW_MS = 3_000L
-    private const val OVERALL_RACE_TIMEOUT_MS = 8_000L
+    private const val WAVE_SIZE = 4
+    private const val MAX_WAVES = 2
+    private const val BALANCED_WINDOW_MS = 650L
+    private const val BEST_QUALITY_WINDOW_MS = 1_200L
+    private const val OVERALL_RACE_TIMEOUT_MS = 4_500L
     private const val PROBED_4K_RECOMMENDED_MBPS = 10.0
 
     data class RaceResult(
@@ -97,8 +97,26 @@ object SourceRacer {
         }
         if (langFiltered.isEmpty()) return emptyList()
 
-        // Minimum 1080p floor in smart modes: drop known <1080p whenever any >=1080p or untagged link exists.
-        val qualityFiltered = if (mode != SmartSourceMode.MANUAL) {
+        // In BEST_QUALITY, target strictly 4K streams whenever any 4K candidate exists.
+        // In all other smart modes, enforce the >=1080p minimum floor.
+        val qualityFiltered = if (mode == SmartSourceMode.BEST_QUALITY) {
+            val only4k = langFiltered.filter { item ->
+                (item.first?.quality ?: 0) >= Qualities.P2160.value
+            }
+            if (only4k.isNotEmpty()) {
+                if (skippedReasons != null && only4k.size < langFiltered.size) {
+                    val dropped = langFiltered.size - only4k.size
+                    skippedReasons.add("$dropped non-4K link(s) skipped (Best = 4K)")
+                }
+                only4k
+            } else {
+                val atLeast1080 = langFiltered.filter { item ->
+                    val q = item.first?.quality ?: 0
+                    q <= 0 || q >= Qualities.P1080.value
+                }
+                atLeast1080.ifEmpty { langFiltered }
+            }
+        } else if (mode != SmartSourceMode.MANUAL) {
             val atLeast1080 = langFiltered.filter { item ->
                 val q = item.first?.quality ?: 0
                 q <= 0 || q >= Qualities.P1080.value
@@ -391,10 +409,11 @@ object SourceRacer {
                             !SourceLanguage.isExplicitNonEnglish(next.link)
                         val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
 
+                        val is4k = next.link.quality >= Qualities.P2160.value
                         val stopEarly = when (mode) {
                             SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
                             SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
-                            SmartSourceMode.BEST_QUALITY -> isGoodLang && isTopQ && mRank == 0
+                            SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
                             SmartSourceMode.MANUAL -> true
                         }
                         if (stopEarly) {
