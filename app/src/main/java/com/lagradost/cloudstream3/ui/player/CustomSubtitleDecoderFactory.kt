@@ -244,7 +244,7 @@ class CustomDecoder(
         //https://github.com/LagradOst/CloudStream-2/blob/ddd774ee66810137ff7bd65dae70bcf3ba2d2489/CloudStreamForms/CloudStreamForms/Script/MainChrome.cs#L388
         val subtitleParser = when {
             // "WEBVTT" can be hidden behind invisible characters not filtered by trim
-            trimmedText.substring(0, 10).contains("WEBVTT", ignoreCase = true) -> WebvttParser()
+            trimmedText.take(10).contains("WEBVTT", ignoreCase = true) -> WebvttParser()
             trimmedText.startsWith("<?xml version=\"", ignoreCase = true) -> TtmlParser()
             (trimmedText.startsWith(
                 "[Script Info]",
@@ -254,7 +254,9 @@ class CustomDecoder(
                 ignoreCase = true
             )) -> SsaParser(fallbackFormat?.initializationData)
 
-            trimmedText.startsWith("1", ignoreCase = true) -> CustomSubripParser()
+            trimmedText.startsWith("1", ignoreCase = true) ||
+                trimmedText.startsWith("0", ignoreCase = true) ||
+                trimmedText.take(128).contains("-->") -> CustomSubripParser()
             fallbackFormat != null -> {
                 when (fallbackFormat.sampleMimeType) {
                     MimeTypes.TEXT_VTT -> WebvttParser()
@@ -325,7 +327,7 @@ class CustomDecoder(
         Log.i(TAG, "Parse subtitle, current parser: $realDecoder")
         try {
             val inputString = getStr(data).first
-            Log.i(TAG, "Subtitle preview: ${inputString.substring(0, 30)}")
+            Log.i(TAG, "Subtitle preview: ${inputString.take(30)}")
             if (inputString.isNotBlank()) {
                 var str: String = trimStr(inputString)
                 realDecoder = realDecoder ?: getSubtitleParser(inputString)

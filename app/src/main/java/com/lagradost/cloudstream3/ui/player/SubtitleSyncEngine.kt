@@ -67,9 +67,30 @@ object SubtitleSyncEngine {
     )
     private val TAG_STRIP_REGEX = Regex("""\{[^}]*\}|<[^>]*>""")
 
+    private val TTML_CUE_REGEX = Regex(
+        """<p\b[^>]*\bbegin=["'](\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d{1,3}))?["'][^>]*\bend=["'](\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d{1,3}))?["'][^>]*>(.*?)</p>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    fun isBitmapSubtitleMime(mimeType: String?): Boolean {
+        val m = mimeType?.lowercase().orEmpty()
+        return m.contains("pgs") || m.contains("dvb") || m.contains("vobsub")
+    }
+
+    /** True when parsed subtitle has at least 3 non-blank dialogue cues (rejects empty/404/stub files). */
+    fun isUsableDialogueTrack(cues: List<CueInterval>, minCues: Int = 3): Boolean {
+        var count = 0
+        for (cue in cues) {
+            if (cue.text.isNotBlank()) {
+                if (++count >= minCues) return true
+            }
+        }
+        return false
+    }
+
     suspend fun fetchAndParseSubtitles(sub: SubtitleData): List<CueInterval> =
         withContext(Dispatchers.IO) {
-            val url = sub.url
+            val url = sub.getFixedUrl()
             if (url.isBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
                 return@withContext emptyList()
             }
@@ -126,6 +147,30 @@ object SubtitleSyncEngine {
         val result = ArrayList<CueInterval>(512)
         val isAss = rawText.contains("[Events]", ignoreCase = true) ||
             rawText.contains("Dialogue:", ignoreCase = true)
+        val isTtml = !isAss && rawText.contains("<tt", ignoreCase = true) &&
+            rawText.contains("begin=", ignoreCase = true)
+
+        if (isTtml) {
+            TTML_CUE_REGEX.findAll(rawText).forEach { m ->
+                val startMs = toMs(
+                    m.groupValues[1].toLong(),
+                    m.groupValues[2].toLong(),
+                    m.groupValues[3].toLong(),
+                    padMs(m.groupValues[4].ifEmpty { "0" }),
+                )
+                val endMs = toMs(
+                    m.groupValues[5].toLong(),
+                    m.groupValues[6].toLong(),
+                    m.groupValues[7].toLong(),
+                    padMs(m.groupValues[8].ifEmpty { "0" }),
+                )
+                if (endMs <= startMs || endMs - startMs > 20_000L) return@forEach
+                val cleaned = m.groupValues[9].replace(TAG_STRIP_REGEX, " ").replace(Regex("""\s+"""), " ").trim()
+                result.add(CueInterval(startMs, endMs, cleaned))
+            }
+            result.sortBy { it.startMs }
+            return result
+        }
 
         if (isAss) {
             while (lines.hasNext()) {
