@@ -25,6 +25,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -52,8 +54,11 @@ import java.util.concurrent.atomic.AtomicLong
 object StreamPrefetcher {
     private const val TAG = "StreamPrefetcher"
     private const val STAGGER_DELAY_MS = 300L
-    private const val PREFETCH_BYTES_1080P = 1_048_576L // 1 MB
-    private const val PREFETCH_BYTES_4K = 524_288L      // 512 KB (protects 4K bandwidth)
+    private const val MAX_BACKUP_QUEUE = 6
+    private const val MAX_CONCURRENT_1080P = 2
+    private const val MAX_CONCURRENT_4K = 1
+    private const val PREFETCH_BYTES_1080P = 524_288L // 512 KB per rolling backup
+    private const val PREFETCH_BYTES_4K = 262_144L    // 256 KB per rolling backup (protects 4K bandwidth)
     private const val CONNECT_TIMEOUT_MS = 2_000L
     private const val READ_TIMEOUT_MS = 3_000L
     private const val CALL_TIMEOUT_MS = 4_000L
@@ -77,9 +82,10 @@ object StreamPrefetcher {
     }
 
     /**
-     * Selects up to [maxCount] distinct-CDN backup candidates obeying strict quality rules:
-     * - `BEST_QUALITY`: **2160p (4K)** only (1 backup max to protect bandwidth).
-     * - `INSTANT` / `BALANCED`: **1080p+** only (2 backups max).
+     * Selects a rolling queue of up to 6 backup candidates (preferring distinct CDN hosts first,
+     * then filling remaining slots with unique mirrors) obeying strict quality rules:
+     * - `BEST_QUALITY`: **2160p (4K)** only (1 active at a time to protect bandwidth).
+     * - `INSTANT` / `BALANCED`: **1080p+** only (2 active at a time).
      */
     fun selectBackupCandidates(
         context: Context?,
@@ -93,7 +99,6 @@ object StreamPrefetcher {
         contentBucket: ContentBucket,
     ): List<VideoLink> {
         if (mode == SmartSourceMode.MANUAL) return emptyList()
-        val maxBackups = if (mode == SmartSourceMode.BEST_QUALITY) 1 else 2
         val activeUrl = activeLink.first?.url?.trim().orEmpty()
         val activeCdn = SourceHealthStore.normalizeCdnGroup(activeUrl)
         val activeCanonical = activeLink.first?.let { StreamProber.canonicalDedupeKey(it) }
@@ -146,19 +151,38 @@ object StreamPrefetcher {
 
         val chosen = mutableListOf<VideoLink>()
         val usedCdns = mutableSetOf(activeCdn)
+        val usedCanonical = mutableSetOf<String>()
+        if (activeCanonical != null) usedCanonical.add(activeCanonical)
+
+        // Pass 1: pick distinct CDN hosts first.
         for (item in ranked) {
-            if (chosen.size >= maxBackups) break
-            val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
-            if (usedCdns.add(cdn)) {
-                chosen.add(item)
+            if (chosen.size >= MAX_BACKUP_QUEUE) break
+            val link = item.first ?: continue
+            val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
+            val canon = StreamProber.canonicalDedupeKey(link)
+            if (cdn in usedCdns || canon in usedCanonical) continue
+            usedCdns.add(cdn)
+            usedCanonical.add(canon)
+            chosen.add(item)
+        }
+        // Pass 2: fill remaining rolling slots with other unique mirrors so we still get up to 6 backups.
+        if (chosen.size < MAX_BACKUP_QUEUE) {
+            for (item in ranked) {
+                if (chosen.size >= MAX_BACKUP_QUEUE) break
+                val link = item.first ?: continue
+                val canon = StreamProber.canonicalDedupeKey(link)
+                if (item !in chosen && usedCanonical.add(canon)) {
+                    chosen.add(item)
+                }
             }
         }
         return chosen
     }
 
     /**
-     * Starts staggered background pre-fetching for up to 2 backup streams (or 1 on 4K `BEST_QUALITY`).
-     * Invokes [onBackupWarmed] on the IO thread whenever a backup finishes warming its opening bytes.
+     * Starts a staggered rolling pre-fetch queue of up to 6 backups (2 active at once for `1080p+`,
+     * 1 active at a time for 4K `BEST_QUALITY`). As soon as one backup finishes or fails, the next
+     * queued backup starts immediately.
      */
     fun startPrefetch(
         context: Context?,
@@ -175,25 +199,30 @@ object StreamPrefetcher {
         hedgedSwapFired.set(false)
         warmedLinks.clear()
         val byteBudget = if (mode == SmartSourceMode.BEST_QUALITY) PREFETCH_BYTES_4K else PREFETCH_BYTES_1080P
+        val maxConcurrent = if (mode == SmartSourceMode.BEST_QUALITY) MAX_CONCURRENT_4K else MAX_CONCURRENT_1080P
+        val semaphore = Semaphore(maxConcurrent)
 
         val coordinatorJob = scope.launch {
             delay(STAGGER_DELAY_MS)
             if (activeSessionToken.get() != sessionId) return@launch
 
-            backups.forEach { backup ->
+            backups.take(MAX_BACKUP_QUEUE).forEach { backup ->
                 val child = launch {
-                    val ext = backup.first ?: return@launch
-                    val ok = runCatching {
-                        warmLink(context, ext, sharedCache, byteBudget)
-                    }.getOrElse { t ->
-                        if (t is CancellationException) throw t
-                        Log.d(TAG, "Prefetch skipped for ${ext.url}: ${t.message}")
-                        false
-                    }
-                    if (ok && activeSessionToken.get() == sessionId) {
-                        warmedLinks.addIfAbsent(backup)
-                        Log.i(TAG, "Backup warmed (${ext.quality}p): ${ext.source}")
-                        onBackupWarmed(backup)
+                    semaphore.withPermit {
+                        if (activeSessionToken.get() != sessionId) return@withPermit
+                        val ext = backup.first ?: return@withPermit
+                        val ok = runCatching {
+                            warmLink(context, ext, sharedCache, byteBudget)
+                        }.getOrElse { t ->
+                            if (t is CancellationException) throw t
+                            Log.d(TAG, "Prefetch skipped for ${ext.url}: ${t.message}")
+                            false
+                        }
+                        if (ok && activeSessionToken.get() == sessionId) {
+                            warmedLinks.addIfAbsent(backup)
+                            Log.i(TAG, "Rolling backup warmed (${warmedLinks.size}/$MAX_BACKUP_QUEUE, ${ext.quality}p): ${ext.source}")
+                            onBackupWarmed(backup)
+                        }
                     }
                 }
                 activeJobs.add(child)
