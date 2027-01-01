@@ -2,6 +2,12 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional release version override on master (e.g. 2.0)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -37,19 +43,29 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
+          OVERRIDE_VERSION: ${{ inputs.release_version }}
         run: |
           if [ "${{ github.ref_name }}" = "master" ]; then
-            LATEST=$(gh release list -R "${{ github.repository }}" --limit 100 --json tagName \
-              --jq '[.[].tagName | gsub("^v"; "") | select(test("^[0-9]+\\.[0-9]+$"))] | sort_by(split(".") | map(tonumber)) | last // ""' 2>/dev/null || echo "")
-            if [ -z "$LATEST" ]; then
-              VERSION="1.0"
-              MAJOR=1
-              MINOR=0
+            if [ -n "$OVERRIDE_VERSION" ]; then
+              VERSION=$(echo "$OVERRIDE_VERSION" | sed 's/^v//')
+              MAJOR=$(echo "$VERSION" | cut -d. -f1)
+              MINOR=$(echo "$VERSION" | cut -d. -f2)
+              if [ -z "$MINOR" ] || [ "$MINOR" = "$VERSION" ]; then
+                MINOR=0
+              fi
             else
-              MAJOR=$(echo "$LATEST" | cut -d. -f1)
-              MINOR=$(echo "$LATEST" | cut -d. -f2)
-              MINOR=$((MINOR + 1))
-              VERSION="${MAJOR}.${MINOR}"
+              LATEST=$(gh release list -R "${{ github.repository }}" --limit 100 --json tagName \
+                --jq '[.[].tagName | gsub("^v"; "") | select(test("^[0-9]+\\.[0-9]+$"))] | sort_by(split(".") | map(tonumber)) | last // ""' 2>/dev/null || echo "")
+              if [ -z "$LATEST" ]; then
+                VERSION="1.0"
+                MAJOR=1
+                MINOR=0
+              else
+                MAJOR=$(echo "$LATEST" | cut -d. -f1)
+                MINOR=$(echo "$LATEST" | cut -d. -f2)
+                MINOR=$((MINOR + 1))
+                VERSION="${MAJOR}.${MINOR}"
+              fi
             fi
             VERSION_CODE=$((MAJOR * 1000 + MINOR + 100))
             echo "is_release=true" >> "$GITHUB_OUTPUT"
