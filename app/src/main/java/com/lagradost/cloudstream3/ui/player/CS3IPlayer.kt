@@ -254,6 +254,16 @@ class CS3IPlayer : IPlayer {
     var compressor: DynamicRangeCompressor? = null
         internal set
 
+    /**
+     * Passive, zero-distortion speech-energy sampler for Tier 3 subtitle auto-sync.
+     * Only attached to the audio sink when Auto-Sync Subtitle Timing is enabled.
+     */
+    @OptIn(UnstableApi::class)
+    val speechEnergyProcessor = SpeechEnergyAudioProcessor()
+
+    /** Optional hook fired when playback seeks by >= 4 minutes (for subtitle drift re-checks). */
+    var onSignificantSeek: ((newPosMs: Long) -> Unit)? = null
+
     private var lastMuteVolume: Float = 1.0f
 
     private var currentLink: ExtractorLink? = null
@@ -1533,8 +1543,12 @@ class CS3IPlayer : IPlayer {
 
     override fun seekTo(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
+            val prevPos = exoPlayer?.currentPosition ?: 0L
             updatedTime(time, source)
             exoPlayer?.seekTo(time)
+            if (kotlin.math.abs(time - prevPos) >= 4L * 60_000L) {
+                onSignificantSeek?.invoke(time)
+            }
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
@@ -1542,8 +1556,12 @@ class CS3IPlayer : IPlayer {
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(currentPosition + time, source)
-            seekTo(currentPosition + time)
+            val target = currentPosition + time
+            updatedTime(target, source)
+            seekTo(target)
+            if (kotlin.math.abs(time) >= 4L * 60_000L) {
+                onSignificantSeek?.invoke(target)
+            }
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
@@ -1757,20 +1775,26 @@ class CS3IPlayer : IPlayer {
                         SoftwareDecoding.SoftwareThenHardware -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                     }
 
+                    val activeSpeechProcessor = if (SmartSubtitleStore.isAutoSyncEnabled(context)) {
+                        speechEnergyProcessor
+                    } else {
+                        null
+                    }
                     val factory =
                         if (videoDecoding != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF || audioDecoding != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF) {
                             CustomRenderersFactory(
                                 context,
                                 compressor,
                                 audioDecoding = audioDecoding,
-                                videoDecoding = videoDecoding
+                                videoDecoding = videoDecoding,
+                                speechProcessor = activeSpeechProcessor,
                             ).apply {
                                 setEnableDecoderFallback(true)
                             }
                         } else {
-                            val activeCompressor = compressor
-                            if (activeCompressor == null) {
-                                // no nextlib = EXTENSION_RENDERER_MODE_OFF, no compressor = fully default sink
+                            val activeProcessors = listOfNotNull<AudioProcessor>(compressor, activeSpeechProcessor)
+                            if (activeProcessors.isEmpty()) {
+                                // no nextlib = EXTENSION_RENDERER_MODE_OFF, no processors = fully default sink
                                 DefaultRenderersFactory(context).apply {
                                     setEnableDecoderFallback(true)
                                 }
@@ -1786,7 +1810,7 @@ class CS3IPlayer : IPlayer {
                                         .setEnableAudioOutputPlaybackParameters(
                                             enableAudioTrackPlaybackParams
                                         )
-                                        .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))
+                                        .setAudioProcessors(activeProcessors.toTypedArray())
                                         .build()
                                 }.apply {
                                     setEnableDecoderFallback(true)

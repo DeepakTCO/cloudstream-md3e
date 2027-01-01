@@ -37,6 +37,7 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.player.CustomDecoder
+import com.lagradost.cloudstream3.ui.player.SmartSubtitleStore
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.applyStyle
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.applyStyleEvent
@@ -177,6 +178,8 @@ object SubtitlesScreen : SearchableSettings {
         val androidStore = AndroidPreferenceStore(LocalContext.current)
 
         val subtitlesFilterSubLang = androidStore.getBoolean("filter_sub_lang_key", false)
+        val smartEnglishAutoSub = androidStore.getBoolean(SmartSubtitleStore.SMART_AUTO_SUB_KEY, true)
+        val autoSyncSubtitleTiming = androidStore.getBoolean(SmartSubtitleStore.AUTO_SYNC_SUB_KEY, true)
         val autoSelectSubtitles = dataStore.getString(SUBTITLE_AUTO_SELECT_KEY, "en")
         val downloadSubsLanguage =
             dataStore.getObjectFromString(SUBTITLE_DOWNLOAD_KEY, setOf("en"), serializer = { obj ->
@@ -399,6 +402,24 @@ object SubtitlesScreen : SearchableSettings {
                         icon = painterResource(R.drawable.text_select_move_up_24px),
                         valueRange = 0..400,
                         steps = 39
+                    ),
+                )
+            ),
+
+            Preference.PreferenceGroup(
+                title = stringResource(R.string.smart_subtitles_category),
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = smartEnglishAutoSub,
+                        icon = painterResource(R.drawable.closed_caption_24px),
+                        title = stringResource(R.string.smart_english_auto_sub_title),
+                        subtitle = stringResource(R.string.smart_english_auto_sub_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = autoSyncSubtitleTiming,
+                        icon = painterResource(R.drawable.baseline_sync_24),
+                        title = stringResource(R.string.auto_sync_sub_title),
+                        subtitle = stringResource(R.string.auto_sync_sub_summary),
                     ),
                 )
             ),

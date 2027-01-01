@@ -538,6 +538,11 @@
     <string name="subtitles_remove_captions">Remove closed captions from subtitles</string>
     <string name="subtitles_remove_bloat">Remove ads from subtitles</string>
     <string name="subtitles_filter_lang">Filter by preferred media language</string>
+    <string name="smart_subtitles_category">Smart Subtitles</string>
+    <string name="smart_english_auto_sub_title">Smart English auto-select</string>
+    <string name="smart_english_auto_sub_summary">Always auto-pick the best matching English subtitle (all languages stay available manually)</string>
+    <string name="auto_sync_sub_title">Auto-sync subtitle timing</string>
+    <string name="auto_sync_sub_summary">Matches subtitles to speech timing and checks for drift (works for anime &amp; non-English audio too)</string>
     <string name="extras">Extras</string>
     <string name="trailer">Trailer</string>
     <string name="network_adress_example">https://example.com/example.mp4</string>
