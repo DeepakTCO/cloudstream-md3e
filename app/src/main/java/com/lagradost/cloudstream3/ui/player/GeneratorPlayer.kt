@@ -551,10 +551,28 @@ class GeneratorPlayer : FullScreenPlayer() {
         return fallback
     }
 
-    private fun noFastMirrorFound() {
-        viewModel.forceClearCache = true
-        showToast("No fast playable mirror found — try picking a source manually", Toast.LENGTH_LONG)
-        activity?.popCurrentPage(backCallbackId)
+    private var attemptedPatientStallRetry: Boolean = false
+    private var notifiedStillSearching: Boolean = false
+
+    private fun handleAllProbesFailedOnStart(fallbackLink: VideoLink) {
+        if (!isAdded || isPlayerActive.get()) return
+        val stillLoading = ::viewModel.isInitialized && viewModel.state.loading is Resource.Loading
+        if (stillLoading) {
+            if (!notifiedStillSearching) {
+                notifiedStillSearching = true
+                showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+            }
+            viewModel.releasePriorityGate()
+            scheduleAutoStart(tier = 2, delayMs = 1_200L)
+            return
+        }
+        // Scrapers finished and probes didn't confirm a fast winner: try the best un-errored link
+        // instead of exiting the player so playback still has a chance to start.
+        if (!isPlayerActive.compareAndSet(false, true)) return
+        binding?.overlayLoadingSkipButton?.isVisible = false
+        viewModel.releasePriorityGate()
+        loadLink(fallbackLink, false)
+        showPlayerMetadata()
     }
 
     private fun handleSustainedStall() {
@@ -590,35 +608,77 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         smartRaceJob?.cancel()
         smartRaceJob = lifecycleScope.launch {
-            val candidates = viewModel.state.links.filter {
-                it != active &&
-                    it !in viewModel.state.erroredLinks &&
-                    it.first?.url !in attemptedStallFailoverUrls
-            }
-            if (candidates.isEmpty()) {
-                if (isAdded && isPlayerActive.get() && currentSelectedLink == active) {
-                    noFastMirrorFound()
+            while (isAdded && isPlayerActive.get() && currentSelectedLink == active) {
+                var candidates = viewModel.state.links.filter {
+                    it != active &&
+                        it !in viewModel.state.erroredLinks &&
+                        it.first?.url !in attemptedStallFailoverUrls
                 }
-                return@launch
-            }
-            val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
-                context = ctx,
-                apiName = apiName,
-                candidates = candidates,
-                erroredLinks = viewModel.state.erroredLinks + active,
-                mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
-                contentBucket = bucket,
-                stalledCdns = sessionStalledCdns.toSet(),
-                allowNon4kFallback = true,
-            )
-            verifiedRunnerUps.clear()
-            verifiedRunnerUps.addAll(race.runnerUps)
-            val winner = race.winner
-            if (winner != null && !race.allProbesFailed && isAdded && isPlayerActive.get() && currentSelectedLink == active) {
-                showToast("Stream stalled — switching server", Toast.LENGTH_SHORT)
-                loadLink(winner, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
-            } else if (race.allProbesFailed && isAdded && isPlayerActive.get() && currentSelectedLink == active) {
-                noFastMirrorFound()
+                val stillLoading = viewModel.state.loading is Resource.Loading
+                var usePatient = false
+                if (candidates.isEmpty()) {
+                    if (stillLoading) {
+                        if (!notifiedStillSearching) {
+                            notifiedStillSearching = true
+                            showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+                        }
+                        viewModel.releasePriorityGate()
+                        kotlinx.coroutines.delay(1_500L)
+                        continue
+                    }
+                    val retryable = viewModel.state.links.filter {
+                        it != active && it !in viewModel.state.erroredLinks
+                    }
+                    if (retryable.isNotEmpty() && !attemptedPatientStallRetry) {
+                        attemptedPatientStallRetry = true
+                        attemptedStallFailoverUrls.clear()
+                        attemptedStallFailoverUrls.add(activeUrl)
+                        candidates = retryable
+                        usePatient = true
+                        showToast("Trying slower mirrors…", Toast.LENGTH_SHORT)
+                    } else {
+                        // Never exit the player — leave it running and let the user pick or retry.
+                        showToast("No fast mirrors yet — keeping player open", Toast.LENGTH_LONG)
+                        return@launch
+                    }
+                }
+                val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+                    context = ctx,
+                    apiName = apiName,
+                    candidates = candidates,
+                    erroredLinks = viewModel.state.erroredLinks + active,
+                    mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
+                    contentBucket = bucket,
+                    stalledCdns = sessionStalledCdns.toSet(),
+                    allowNon4kFallback = true,
+                    patient = usePatient,
+                )
+                verifiedRunnerUps.clear()
+                verifiedRunnerUps.addAll(race.runnerUps)
+                val winner = race.winner
+                if (!isAdded || !isPlayerActive.get() || currentSelectedLink != active) return@launch
+                if (winner != null) {
+                    showToast("Stream stalled — switching server", Toast.LENGTH_SHORT)
+                    loadLink(winner, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                    return@launch
+                } else if (viewModel.state.loading is Resource.Loading) {
+                    if (!notifiedStillSearching) {
+                        notifiedStillSearching = true
+                        showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+                    }
+                    viewModel.releasePriorityGate()
+                    kotlinx.coroutines.delay(1_500L)
+                    continue
+                } else {
+                    val fallbackNext = getNextLink()?.link
+                    if (fallbackNext != null && fallbackNext != active) {
+                        showToast("Trying another mirror…", Toast.LENGTH_SHORT)
+                        loadLink(fallbackNext, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                    } else {
+                        showToast("No fast mirrors yet — keeping player open", Toast.LENGTH_LONG)
+                    }
+                    return@launch
+                }
             }
         }
     }
@@ -2265,6 +2325,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
         val firstAvailableLink = preferredCachedLink ?: links.firstOrNull { it.shouldUseLink }?.link
         if (firstAvailableLink == null) {
+            if (viewModel.state.loading is Resource.Loading) {
+                viewModel.releasePriorityGate()
+                if (!notifiedStillSearching) {
+                    notifiedStillSearching = true
+                    showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+                }
+                return
+            }
             noLinksFound()
             return
         }
@@ -2309,8 +2377,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 )
                 if (!isAdded || isPlayerActive.get()) return@launch
                 if (race.allProbesFailed) {
-                    binding?.overlayLoadingSkipButton?.isVisible = false
-                    noFastMirrorFound()
+                    handleAllProbesFailedOnStart(firstAvailableLink)
                     return@launch
                 }
                 val chosen = race.winner ?: firstAvailableLink
@@ -2435,6 +2502,15 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         val nextLink = getNextLink()
         if (nextLink == null) {
+            if (viewModel.state.loading is Resource.Loading) {
+                pendingBackgroundRefresh = true
+                viewModel.releasePriorityGate()
+                if (!notifiedStillSearching) {
+                    notifiedStillSearching = true
+                    showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+                }
+                return
+            }
             noLinksFound()
             return
         }
@@ -3268,6 +3344,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         verifiedRunnerUps.clear()
         sessionStalledCdns.clear()
         playTapElapsedMs = 0L
+        attemptedPatientStallRetry = false
+        notifiedStillSearching = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true

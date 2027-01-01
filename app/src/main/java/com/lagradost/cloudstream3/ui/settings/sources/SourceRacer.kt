@@ -20,9 +20,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 object SourceRacer {
     private const val WAVE_SIZE = 5
     private const val MAX_WAVES = 2
+    private const val PATIENT_MAX_WAVES = 4
     private const val BALANCED_WINDOW_MS = 350L
     private const val BEST_QUALITY_WINDOW_MS = 650L
     private const val OVERALL_RACE_TIMEOUT_MS = 2_000L
+    private const val PATIENT_RACE_TIMEOUT_MS = 9_000L
     private const val PROBED_4K_RECOMMENDED_MBPS = 10.0
 
     data class RaceResult(
@@ -305,6 +307,7 @@ object SourceRacer {
         audioMode: AudioLanguageMode? = null,
         stalledCdns: Set<String> = emptySet(),
         allowNon4kFallback: Boolean = false,
+        patient: Boolean = false,
     ): RaceResult {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val skipped = mutableListOf<String>()
@@ -362,7 +365,7 @@ object SourceRacer {
             return RaceResult(first, null, emptyList(), emptyList(), decision, runnerUps = ranked.drop(1))
         }
 
-        // For wave 2 fallback when BEST_QUALITY 4K links all fail, also prepare the >=1080p pool.
+        // Prepare the >=1080p pool so wave 2+ widens automatically if 4K links are slow/dead.
         val broader1080Pool = if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
             rankCandidates(
                 context = context,
@@ -391,107 +394,167 @@ object SourceRacer {
         val failed = mutableListOf<StreamProber.ProbeResult>()
         val tried = mutableSetOf<VideoLink>()
         val raceStartMs = System.currentTimeMillis()
-        val raceCapMs = if (allowNon4kFallback) 1_400L else OVERALL_RACE_TIMEOUT_MS
+        val fastCapMs = when {
+            patient -> PATIENT_RACE_TIMEOUT_MS
+            allowNon4kFallback -> 1_400L
+            else -> OVERALL_RACE_TIMEOUT_MS
+        }
         val windowMs = when {
-            allowNon4kFallback -> 0L
+            allowNon4kFallback || patient -> 0L
             mode == SmartSourceMode.INSTANT -> 0L
             mode == SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
             mode == SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
             else -> 0L
         }
 
-        for (waveIdx in 0 until MAX_WAVES) {
-            val elapsedBeforeWave = System.currentTimeMillis() - raceStartMs
-            if (elapsedBeforeWave >= raceCapMs) break
-            // If wave 1 failed on 4K-only, immediately widen wave 2 to >=1080p so we never miss the 5s budget.
-            val activePoolSource = if (waveIdx > 0 && verified.isEmpty() && broader1080Pool.isNotEmpty()) {
-                broader1080Pool
+        suspend fun runWaves(
+            maxWaves: Int,
+            capMs: Long,
+            usePatientProbe: Boolean,
+            allowWidenPool: Boolean,
+            retryTimedOut: Boolean,
+        ) {
+            val phaseStartMs = System.currentTimeMillis()
+            val phaseTried = if (retryTimedOut) mutableSetOf<VideoLink>() else tried
+            val effectivePool = if (allowWidenPool && broader1080Pool.isNotEmpty()) {
+                (httpRanked + broader1080Pool).distinct()
             } else {
                 httpRanked
             }
-            val wavePool = selectDiverseCandidates(activePoolSource, WAVE_SIZE, alreadyTried = tried, stalledCdns = stalledCdns)
-            if (wavePool.isEmpty()) break
-            tried.addAll(wavePool)
-
-            val resultChannel = Channel<StreamProber.ProbeResult>(capacity = wavePool.size)
-            var shouldStopAllWaves = false
-
-            coroutineScope {
-                wavePool.forEach { videoLink ->
-                    val extLink = videoLink.first ?: return@forEach
-                    async {
-                        val res = StreamProber.probe(context, apiName, extLink, contentBucket)
-                        resultChannel.trySend(res)
-                    }
+            for (waveIdx in 0 until maxWaves) {
+                val elapsedPhase = System.currentTimeMillis() - phaseStartMs
+                if (elapsedPhase >= capMs) break
+                val activePoolSource = if ((allowWidenPool || waveIdx > 0) && verified.isEmpty() && broader1080Pool.isNotEmpty()) {
+                    effectivePool
+                } else {
+                    httpRanked
                 }
+                val wavePool = selectDiverseCandidates(activePoolSource, WAVE_SIZE, alreadyTried = phaseTried, stalledCdns = stalledCdns)
+                if (wavePool.isEmpty()) break
+                phaseTried.addAll(wavePool)
+                tried.addAll(wavePool)
 
-                var received = 0
-                var firstVerifiedAtMs: Long? = null
+                val resultChannel = Channel<StreamProber.ProbeResult>(capacity = wavePool.size)
+                var shouldStopAllWaves = false
 
-                while (received < wavePool.size) {
-                    val now = System.currentTimeMillis()
-                    val elapsedTotal = now - raceStartMs
-                    if (elapsedTotal >= raceCapMs) {
-                        shouldStopAllWaves = true
-                        break
+                coroutineScope {
+                    wavePool.forEach { videoLink ->
+                        val extLink = videoLink.first ?: return@forEach
+                        async {
+                            val res = StreamProber.probe(
+                                context,
+                                apiName,
+                                extLink,
+                                contentBucket,
+                                patient = usePatientProbe,
+                            )
+                            resultChannel.trySend(res)
+                        }
                     }
 
-                    val waitMs = if (firstVerifiedAtMs == null) {
-                        (raceCapMs - elapsedTotal).coerceAtLeast(50L)
-                    } else {
-                        val sinceFirst = now - firstVerifiedAtMs!!
-                        val remainingWindow = windowMs - sinceFirst
-                        if (remainingWindow <= 0L) {
+                    var received = 0
+                    var firstVerifiedAtMs: Long? = null
+
+                    while (received < wavePool.size) {
+                        val now = System.currentTimeMillis()
+                        val elapsedTotal = now - phaseStartMs
+                        if (elapsedTotal >= capMs) {
                             shouldStopAllWaves = true
                             break
                         }
-                        minOf(remainingWindow, raceCapMs - elapsedTotal).coerceAtLeast(50L)
-                    }
 
-                    val next = withTimeoutOrNull(waitMs) { resultChannel.receive() } ?: run {
-                        shouldStopAllWaves = firstVerifiedAtMs != null || (System.currentTimeMillis() - raceStartMs) >= raceCapMs
-                        break
-                    }
-                    received++
-                    if (next.playable) {
-                        verified.add(next)
-                        if (firstVerifiedAtMs == null) {
-                            firstVerifiedAtMs = System.currentTimeMillis()
+                        val waitMs = if (firstVerifiedAtMs == null) {
+                            (capMs - elapsedTotal).coerceAtLeast(50L)
+                        } else {
+                            val sinceFirst = now - firstVerifiedAtMs!!
+                            val remainingWindow = windowMs - sinceFirst
+                            if (remainingWindow <= 0L) {
+                                shouldStopAllWaves = true
+                                break
+                            }
+                            minOf(remainingWindow, capMs - elapsedTotal).coerceAtLeast(50L)
                         }
-                        val qRank = SourceSelectionStore.getQualityRank(next.link.quality)
-                        val isTopQ = qRank == 0
-                        val isAtLeast1080 = next.link.quality >= Qualities.P1080.value || next.link.quality <= 0
-                        val isGoodLang = resolvedLangMode == AudioLanguageMode.ANY ||
-                            !SourceLanguage.isExplicitNonEnglish(next.link)
-                        val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
 
-                        val is4k = next.link.quality >= Qualities.P2160.value
-                        val stopEarly = when {
-                            allowNon4kFallback -> isGoodLang && isAtLeast1080
-                            mode == SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
-                            mode == SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
-                            mode == SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
-                            else -> true
-                        }
-                        if (stopEarly) {
-                            shouldStopAllWaves = true
+                        val next = withTimeoutOrNull(waitMs) { resultChannel.receive() } ?: run {
+                            shouldStopAllWaves = firstVerifiedAtMs != null || (System.currentTimeMillis() - phaseStartMs) >= capMs
                             break
                         }
-                    } else {
-                        failed.add(next)
-                        if (skipped.size < 6) {
-                            val nm = SourceSelectionStore.cleanSourceName(next.link.source, next.link.name) ?: "mirror"
-                            skipped.add("$nm: ${next.failureReason ?: "probe failed"}")
+                        received++
+                        if (next.playable) {
+                            verified.add(next)
+                            if (firstVerifiedAtMs == null) {
+                                firstVerifiedAtMs = System.currentTimeMillis()
+                            }
+                            val qRank = SourceSelectionStore.getQualityRank(next.link.quality)
+                            val isTopQ = qRank == 0
+                            val isAtLeast1080 = next.link.quality >= Qualities.P1080.value || next.link.quality <= 0
+                            val isGoodLang = resolvedLangMode == AudioLanguageMode.ANY ||
+                                !SourceLanguage.isExplicitNonEnglish(next.link)
+                            val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
+
+                            val is4k = next.link.quality >= Qualities.P2160.value
+                            val stopEarly = when {
+                                usePatientProbe || allowNon4kFallback -> isGoodLang && isAtLeast1080
+                                mode == SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
+                                mode == SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
+                                mode == SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
+                                else -> true
+                            }
+                            if (stopEarly) {
+                                shouldStopAllWaves = true
+                                break
+                            }
+                        } else {
+                            failed.add(next)
+                            if (skipped.size < 6) {
+                                val nm = SourceSelectionStore.cleanSourceName(next.link.source, next.link.name) ?: "mirror"
+                                skipped.add("$nm: ${next.failureReason ?: "probe failed"}")
+                            }
                         }
                     }
+
+                    coroutineContext.cancelChildren()
                 }
 
-                coroutineContext.cancelChildren()
+                if (shouldStopAllWaves || verified.isNotEmpty()) break
             }
-
-            if (shouldStopAllWaves || verified.isNotEmpty()) break
         }
 
+        // Phase 1: aim to find a fast good-quality stream well under 5s.
+        runWaves(
+            maxWaves = if (patient) PATIENT_MAX_WAVES else MAX_WAVES,
+            capMs = fastCapMs,
+            usePatientProbe = patient,
+            allowWidenPool = patient,
+            retryTimedOut = false,
+        )
+
+        // Phase 2: if nothing fast responded yet, keep searching patiently instead of exiting.
+        if (verified.isEmpty() && !patient) {
+            val allCandidateHttp = (httpRanked + broader1080Pool).distinct()
+            val hasUntried = allCandidateHttp.any { it !in tried }
+            val hasTimeouts = failed.any { it.isTimeout }
+            if (hasUntried) {
+                runWaves(
+                    maxWaves = PATIENT_MAX_WAVES,
+                    capMs = PATIENT_RACE_TIMEOUT_MS,
+                    usePatientProbe = true,
+                    allowWidenPool = true,
+                    retryTimedOut = false,
+                )
+            }
+            if (verified.isEmpty() && hasTimeouts) {
+                runWaves(
+                    maxWaves = 2,
+                    capMs = PATIENT_RACE_TIMEOUT_MS,
+                    usePatientProbe = true,
+                    allowWidenPool = true,
+                    retryTimedOut = true,
+                )
+            }
+        }
+
+        val usedEmergencyFallback = allowNon4kFallback || (!patient && (System.currentTimeMillis() - raceStartMs) >= fastCapMs)
         if (verified.isNotEmpty()) {
             val rankedVerified = verified.sortedByDescending { probe ->
                 scoreVerifiedProbe(
@@ -503,7 +566,7 @@ object SourceRacer {
                     resolvedLangMode = resolvedLangMode,
                     preferredUrl = preferredUrl,
                     stalledCdns = stalledCdns,
-                    allowNon4kFallback = allowNon4kFallback,
+                    allowNon4kFallback = usedEmergencyFallback,
                 )
             }
             val bestProbe = rankedVerified.first()

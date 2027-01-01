@@ -43,6 +43,11 @@ object StreamProber {
     private const val SPEED_BURST_MIN_SAMPLE_BYTES = 8_192 // 8 KB minimum before judging stall
     private const val SPEED_BURST_MAX_MS = 650L
     private const val MIN_ACCEPTABLE_MBPS = 1.0 // Reject links crawling below ~125 KB/s
+    private const val PATIENT_CONNECT_TIMEOUT_MS = 2_600L
+    private const val PATIENT_READ_TIMEOUT_MS = 3_000L
+    private const val PATIENT_CALL_TIMEOUT_MS = 3_800L
+    private const val PATIENT_BURST_MAX_MS = 1_200L
+    private const val PATIENT_MIN_ACCEPTABLE_MBPS = 0.5
 
     private const val HEALTHY_CACHE_TTL_MS = 90_000L
     private const val FAILED_CACHE_TTL_MS = 35_000L
@@ -94,6 +99,18 @@ object StreamProber {
             .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .callTimeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    private val patientProbeClient: OkHttpClient by lazy {
+        app.baseClient.newBuilder()
+            .cache(null)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(PATIENT_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(PATIENT_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(PATIENT_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -331,6 +348,7 @@ object StreamProber {
         link: ExtractorLink,
         contentBucket: ContentBucket = ContentBucket.OTHER,
         recordHealth: Boolean = true,
+        patient: Boolean = false,
     ): ProbeResult = withContext(Dispatchers.IO) {
         val targetUrl = CS3IPlayer.normalizePlaybackUrl(link.url.trim())
         if (!isProbableHttpLink(link)) {
@@ -360,8 +378,9 @@ object StreamProber {
 
         val now = System.currentTimeMillis()
         verdictCache[targetUrl]?.let { cached ->
+            val skipCachedTimeout = patient && !cached.result.playable && cached.result.isTimeout
             val ttl = if (cached.result.playable) HEALTHY_CACHE_TTL_MS else FAILED_CACHE_TTL_MS
-            if (now - cached.cachedAtMs <= ttl) {
+            if (!skipCachedTimeout && now - cached.cachedAtMs <= ttl) {
                 return@withContext cached.result.copy(link = link)
             }
         }
@@ -370,8 +389,9 @@ object StreamProber {
             // Re-check cache after waiting for permit.
             val afterWait = System.currentTimeMillis()
             verdictCache[targetUrl]?.let { cached ->
+                val skipCachedTimeout = patient && !cached.result.playable && cached.result.isTimeout
                 val ttl = if (cached.result.playable) HEALTHY_CACHE_TTL_MS else FAILED_CACHE_TTL_MS
-                if (afterWait - cached.cachedAtMs <= ttl) {
+                if (!skipCachedTimeout && afterWait - cached.cachedAtMs <= ttl) {
                     return@withPermit cached.result.copy(link = link)
                 }
             }
@@ -380,22 +400,24 @@ object StreamProber {
             val isM3u8 = link.type == ExtractorLinkType.M3U8 || targetUrl.contains(".m3u8", ignoreCase = true)
 
             // Pixeldrain uses a single 2-byte GET Range probe to avoid burning quota.
-            // Other direct links run a single 256 KB burst GET to measure real throughput
+            // Other direct links run a burst GET to measure real throughput
             // and reject servers that return 200 OK headers then stall or crawl.
             var result = if (isPixeldrain || isM3u8) {
-                executeProbe(targetUrl, link, method = "GET", withRange = !isM3u8, isM3u8 = isM3u8)
+                executeProbe(targetUrl, link, method = "GET", withRange = !isM3u8, isM3u8 = isM3u8, patient = patient)
             } else {
-                val getBurst = executeProbe(targetUrl, link, method = "GET", withRange = true, isM3u8 = false)
+                val getBurst = executeProbe(targetUrl, link, method = "GET", withRange = true, isM3u8 = false, patient = patient)
                 when {
                     getBurst.playable -> getBurst
                     getBurst.httpCode == 416 -> {
-                        executeProbe(targetUrl, link, method = "HEAD", withRange = false, isM3u8 = false)
+                        executeProbe(targetUrl, link, method = "HEAD", withRange = false, isM3u8 = false, patient = patient)
                     }
                     else -> getBurst
                 }
             }
 
-            verdictCache[targetUrl] = CachedVerdict(result, System.currentTimeMillis())
+            if (result.playable || !patient) {
+                verdictCache[targetUrl] = CachedVerdict(result, System.currentTimeMillis())
+            }
 
             if (recordHealth) {
                 if (result.playable) {
@@ -429,11 +451,13 @@ object StreamProber {
         method: String,
         withRange: Boolean,
         isM3u8: Boolean,
+        patient: Boolean = false,
     ): ProbeResult {
+        val client = if (patient) patientProbeClient else probeClient
         val start = SystemClock.elapsedRealtime()
         return try {
             val req = buildRequest(targetUrl, link, method, withRange)
-            probeClient.newCall(req).execute().use { resp ->
+            client.newCall(req).execute().use { resp ->
                 val ttfb = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
                 val code = resp.code
                 val finalUrl = resp.request.url.toString()
@@ -544,7 +568,7 @@ object StreamProber {
                 if (method == "GET" && withRange && !isM3u8 && !isPixeldrainLink &&
                     contentType?.contains("mpegurl", ignoreCase = true) != true
                 ) {
-                    val burst = measureBurstThroughput(resp.body)
+                    val burst = measureBurstThroughput(resp.body, patient = patient)
                     if (burst.failureReason != null) {
                         return ProbeResult(
                             link = link,
@@ -590,6 +614,7 @@ object StreamProber {
                     link = link,
                     baseResult = cleanBase,
                     forwardedCookie = forwardedCookie,
+                    patient = patient,
                 )
             }
         } catch (t: SocketTimeoutException) {
@@ -639,8 +664,10 @@ object StreamProber {
         val failureReason: String? = null,
     )
 
-    private fun measureBurstThroughput(body: okhttp3.ResponseBody?): BurstMeasurement {
+    private fun measureBurstThroughput(body: okhttp3.ResponseBody?, patient: Boolean = false): BurstMeasurement {
         if (body == null) return BurstMeasurement(mbps = null)
+        val maxBurstMs = if (patient) PATIENT_BURST_MAX_MS else SPEED_BURST_MAX_MS
+        val minMbps = if (patient) PATIENT_MIN_ACCEPTABLE_MBPS else MIN_ACCEPTABLE_MBPS
         val buffer = ByteArray(16_384)
         var totalBytes = 0L
         var reachedEof = false
@@ -657,7 +684,7 @@ object StreamProber {
                     if (read > 0) {
                         totalBytes += read
                     }
-                    if (SystemClock.elapsedRealtime() - startMs >= SPEED_BURST_MAX_MS) {
+                    if (SystemClock.elapsedRealtime() - startMs >= maxBurstMs) {
                         break
                     }
                 }
@@ -679,10 +706,10 @@ object StreamProber {
             return BurstMeasurement(mbps = null)
         }
         val mbps = (totalBytes * 8.0) / (elapsedMs * 1000.0)
-        if (totalBytes < SPEED_BURST_MIN_SAMPLE_BYTES && elapsedMs >= 900L) {
+        if (totalBytes < SPEED_BURST_MIN_SAMPLE_BYTES && elapsedMs >= (if (patient) 1_400L else 900L)) {
             return BurstMeasurement(mbps = mbps, stalled = true, failureReason = "Stalled after headers")
         }
-        if (elapsedMs >= 400L && mbps < MIN_ACCEPTABLE_MBPS) {
+        if (elapsedMs >= 400L && mbps < minMbps) {
             return BurstMeasurement(
                 mbps = mbps,
                 stalled = true,
@@ -736,14 +763,16 @@ object StreamProber {
         link: ExtractorLink,
         baseResult: ProbeResult,
         forwardedCookie: String? = null,
+        patient: Boolean = false,
     ): ProbeResult {
+        val client = if (patient) patientProbeClient else probeClient
         var segmentUrl: String? = if (isMaster) null else initialUrl
         var activeCookie: String? = forwardedCookie
 
         if (isMaster) {
             val variantResult = runCatching {
                 val req = buildRequest(initialUrl, link, method = "GET", withRangeHeader = false, extraCookie = activeCookie)
-                probeClient.newCall(req).execute().use { resp ->
+                client.newCall(req).execute().use { resp ->
                     val code = resp.code
                     val finalUrl = resp.request.url.toString()
                     val newCookies = resp.headers("Set-Cookie")
@@ -786,7 +815,7 @@ object StreamProber {
         val targetSeg = segmentUrl ?: return baseResult
         return runCatching {
             val segReq = buildRequest(targetSeg, link, method = "GET", withRangeHeader = true, extraCookie = activeCookie)
-            probeClient.newCall(segReq).execute().use { resp ->
+            client.newCall(segReq).execute().use { resp ->
                 val segCode = resp.code
                 if (segCode !in 200..299 && segCode != 206) {
                     val reason = if (segCode == 401) {
@@ -804,7 +833,7 @@ object StreamProber {
                         failureReason = reason,
                     )
                 } else {
-                    val burst = measureBurstThroughput(resp.body)
+                    val burst = measureBurstThroughput(resp.body, patient = patient)
                     if (burst.failureReason != null) {
                         baseResult.copy(
                             playable = false,
