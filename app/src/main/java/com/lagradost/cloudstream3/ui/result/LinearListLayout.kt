@@ -43,6 +43,18 @@ open class LinearListLayout(context: Context?) :
     var nextFocusRight: Int = View.NO_ID
     var nextFocusUp: Int = View.NO_ID
     var nextFocusDown: Int = View.NO_ID
+    var extraTrailingLayoutSpace: Int = 0
+
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+        super.calculateExtraLayoutSpace(state, extraLayoutSpace)
+        if (orientation == HORIZONTAL && extraTrailingLayoutSpace > 0) {
+            if (isLayoutRTL) {
+                extraLayoutSpace[0] = maxOf(extraLayoutSpace[0], extraTrailingLayoutSpace)
+            } else {
+                extraLayoutSpace[1] = maxOf(extraLayoutSpace[1], extraTrailingLayoutSpace)
+            }
+        }
+    }
 
     fun setHorizontal() {
         orientation = HORIZONTAL

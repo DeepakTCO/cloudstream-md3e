@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.clear
 import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
+import com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
@@ -77,6 +78,26 @@ object SettingsUIScreen : SearchableSettings {
         )
         val splashMaterialYou = androidStore.getBoolean(
             SplashPreferences.KEY_MATERIAL_YOU,
+            true,
+        )
+        val carouselContinueWatching = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_HOME_CONTINUE_WATCHING,
+            true,
+        )
+        val carouselHomeBookmarks = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_HOME_BOOKMARKS,
+            true,
+        )
+        val carouselHomeRows = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_HOME_ROWS,
+            true,
+        )
+        val carouselMultiSourceSearch = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_MULTI_SOURCE_SEARCH,
+            true,
+        )
+        val carouselResultCast = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_RESULT_CAST,
             true,
         )
 
@@ -157,6 +178,42 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.colors_24px),
                         title = "Material You splash",
                         subtitle = "Use wallpaper colours for the splash screen (off uses default icon blue)",
+                    ),
+                )
+            ),
+
+            Preference.PreferenceGroup(
+                title = "Horizontal carousel",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselContinueWatching,
+                        icon = painterResource(R.drawable.ic_baseline_play_arrow_24),
+                        title = "Continue watching",
+                        subtitle = "Contract trailing cards into rounded pills with fading titles",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselHomeBookmarks,
+                        icon = painterResource(R.drawable.ic_baseline_bookmark_24),
+                        title = "Home bookmarks",
+                        subtitle = "Apply carousel animation to the bookmarked row on Home",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselHomeRows,
+                        icon = painterResource(R.drawable.ic_outline_home_24),
+                        title = "Home content rows",
+                        subtitle = "Apply carousel animation to movie, series, and anime rows",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselMultiSourceSearch,
+                        icon = painterResource(R.drawable.search_icon),
+                        title = "Multi-source search",
+                        subtitle = "Apply carousel animation to multi-source search rows only",
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselResultCast,
+                        icon = painterResource(R.drawable.face_24px),
+                        title = "Cast & crew",
+                        subtitle = "Apply carousel animation to the cast row on details pages",
                     ),
                 )
             ),

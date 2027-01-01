@@ -630,6 +630,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             resultCastItems.setHasFixedSize(true)
             resultCastItems.setItemViewCacheSize(8)
             resultCastItems.adapter = ActorAdaptor()
+            com.lagradost.cloudstream3.ui.home.HorizontalCarouselEffect.attach(
+                resultCastItems,
+                com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs.KEY_RESULT_CAST,
+                com.lagradost.cloudstream3.ui.home.HorizontalCarouselEffect.CardMode.CAST,
+            )
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
             resultEpisodes.setItemViewCacheSize(10)
             resultEpisodes.adapter =

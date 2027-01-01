@@ -555,6 +555,11 @@ class HomeParentItemAdapterPreview(
             )
             (resumeRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
                 ?.initialPrefetchItemCount = 6
+            HorizontalCarouselEffect.attach(
+                resumeRecyclerView,
+                HorizontalCarouselPrefs.KEY_HOME_CONTINUE_WATCHING,
+                HorizontalCarouselEffect.CardMode.POSTER,
+            )
 
             bookmarkRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
@@ -562,6 +567,11 @@ class HomeParentItemAdapterPreview(
             )
             (bookmarkRecyclerView.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager)
                 ?.initialPrefetchItemCount = 6
+            HorizontalCarouselEffect.attach(
+                bookmarkRecyclerView,
+                HorizontalCarouselPrefs.KEY_HOME_BOOKMARKS,
+                HorizontalCarouselEffect.CardMode.POSTER,
+            )
 
             fixPaddingStatusbarMargin(topPadding)
 

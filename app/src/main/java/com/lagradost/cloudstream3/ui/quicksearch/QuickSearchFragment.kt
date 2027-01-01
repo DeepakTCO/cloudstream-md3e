@@ -211,7 +211,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                         ioSafe {
                             searchViewModel.expandAndReturn(name)
                         }
-                    })
+                    },
+                    carouselPrefKey = com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs.KEY_MULTI_SOURCE_SEARCH)
             binding.quickSearchMasterRecycler.layoutManager = GridLayoutManager(context, 1)
         }
         binding.quickSearchAutofitResults.isVisible = isSingleProvider

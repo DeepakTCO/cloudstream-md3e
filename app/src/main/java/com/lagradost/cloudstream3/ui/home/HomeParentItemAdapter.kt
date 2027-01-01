@@ -38,6 +38,7 @@ open class ParentItemAdapter(
     private val clickCallback: (SearchClickCallback) -> Unit,
     private val moreInfoClickCallback: (HomeViewModel.ExpandableHomepageList) -> Unit,
     private val expandCallback: ((String) -> Unit)? = null,
+    private val carouselPrefKey: String = HorizontalCarouselPrefs.KEY_HOME_ROWS,
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
     id,
     diffCallback = BaseDiffCallback(
@@ -130,6 +131,12 @@ open class ParentItemAdapter(
             }
 
             homeChildMoreInfo.text = info.name
+
+            HorizontalCarouselEffect.attach(
+                homeChildRecyclerview,
+                carouselPrefKey,
+                HorizontalCarouselEffect.CardMode.POSTER,
+            )
 
             // Reuse a single scroll listener per horizontal RecyclerView to avoid allocation and listener churn.
             var listener = homeChildRecyclerview.getTag(R.id.home_child_recyclerview)

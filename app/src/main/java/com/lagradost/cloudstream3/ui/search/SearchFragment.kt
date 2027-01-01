@@ -633,7 +633,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 ioSafe {
                     searchViewModel.expandAndReturn(name)
                 }
-            })
+            }, carouselPrefKey = com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs.KEY_MULTI_SOURCE_SEARCH)
 
         val historyAdapter = SearchHistoryAdaptor { click ->
             val searchItem = click.item
