@@ -18,10 +18,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * concurrently and logs why the winner was picked.
  */
 object SourceRacer {
-    private const val MAX_RACE_CANDIDATES = 3
+    private const val WAVE_SIZE = 3
+    private const val MAX_WAVES = 3
     private const val BALANCED_WINDOW_MS = 1_200L
-    private const val BEST_QUALITY_WINDOW_MS = 3_200L
-    private const val OVERALL_RACE_TIMEOUT_MS = 4_500L
+    private const val BEST_QUALITY_WINDOW_MS = 3_000L
+    private const val OVERALL_RACE_TIMEOUT_MS = 8_000L
+    private const val PROBED_4K_RECOMMENDED_MBPS = 10.0
 
     data class RaceResult(
         val winner: VideoLink?,
@@ -29,11 +31,13 @@ object SourceRacer {
         val verified: List<StreamProber.ProbeResult>,
         val failed: List<StreamProber.ProbeResult>,
         val decision: SourceHealthStore.SelectionDecision? = null,
+        val runnerUps: List<VideoLink> = emptyList(),
+        val allProbesFailed: Boolean = false,
     )
 
     /**
-     * Deduplicates, language-filters, and sorts candidate links by smart composite score
-     * (or manual order when [mode] is [SmartSourceMode.MANUAL]).
+     * Deduplicates, filters blocked sources & language, and sorts candidate links by smart composite
+     * score (or manual order when [mode] is [SmartSourceMode.MANUAL]).
      */
     fun rankCandidates(
         context: Context?,
@@ -46,9 +50,19 @@ object SourceRacer {
         showKey: String? = null,
         audioMode: AudioLanguageMode? = null,
         skippedReasons: MutableList<String>? = null,
+        stalledCdns: Set<String> = emptySet(),
     ): List<VideoLink> {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
-        val usable = candidates.filter { it !in erroredLinks && (it.first != null || it.second != null) }
+        val usable = candidates.filter { item ->
+            if (item in erroredLinks || (item.first == null && item.second == null)) return@filter false
+            val blocked = SourceSelectionStore.isLinkBlocked(context, apiName, item.first)
+            if (blocked && skippedReasons != null && skippedReasons.size < 6) {
+                val nm = SourceSelectionStore.cleanSourceName(item.first?.source, item.first?.name) ?: "mirror"
+                val note = "$nm: blocked by you"
+                if (note !in skippedReasons) skippedReasons.add(note)
+            }
+            !blocked
+        }
         if (usable.isEmpty()) return emptyList()
 
         // Deduplicate HTTP mirrors by canonical final host+path/file ID so we don't double-probe.
@@ -116,51 +130,122 @@ object SourceRacer {
         }
 
         return qualityFiltered.sortedWith(
-            compareByDescending<VideoLink> { item ->
-                val link = item.first
-                if (link == null) return@compareByDescending 50.0
-                val qRank = SourceSelectionStore.getQualityRank(link.quality)
-                val mRank = SourceSelectionStore.getSourceRank(context, apiName, link)
-                var score = SourceHealthStore.computeCompositeScore(
-                    context = context,
-                    apiName = apiName,
-                    link = link,
-                    qualityRank = qRank,
-                    manualRank = mRank,
-                    contentBucket = contentBucket,
-                    showKey = showKey,
-                    audioMode = resolvedLangMode,
-                )
-                if (preferredUrl != null && link.url == preferredUrl &&
-                    !SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket) &&
-                    !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) &&
-                    (link.quality <= 0 || link.quality >= Qualities.P1080.value)
-                ) {
-                    score += 30.0
-                }
-                score
-            }
+            compareBy<VideoLink>(
+                { item ->
+                    val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
+                    if (cdn in stalledCdns) 1 else 0
+                },
+                { item ->
+                    val link = item.first
+                    if (link == null) return@compareBy -50.0
+                    val qRank = SourceSelectionStore.getQualityRank(link.quality)
+                    val mRank = SourceSelectionStore.getSourceRank(context, apiName, link)
+                    var score = SourceHealthStore.computeCompositeScore(
+                        context = context,
+                        apiName = apiName,
+                        link = link,
+                        qualityRank = qRank,
+                        manualRank = mRank,
+                        contentBucket = contentBucket,
+                        showKey = showKey,
+                        audioMode = resolvedLangMode,
+                    )
+                    if (preferredUrl != null && link.url == preferredUrl &&
+                        SourceHealthStore.normalizeCdnGroup(link.url) !in stalledCdns &&
+                        !SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket) &&
+                        !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) &&
+                        (link.quality <= 0 || link.quality >= Qualities.P1080.value)
+                    ) {
+                        score += 30.0
+                    }
+                    -score
+                },
+            )
         )
     }
 
     /** Selects up to [limit] candidates spread across distinct CDN groups so a single dead host doesn't fill all slots. */
-    private fun selectDiverseCandidates(ranked: List<VideoLink>, limit: Int): List<VideoLink> {
+    private fun selectDiverseCandidates(
+        ranked: List<VideoLink>,
+        limit: Int,
+        alreadyTried: Set<VideoLink> = emptySet(),
+        stalledCdns: Set<String> = emptySet(),
+    ): List<VideoLink> {
+        val remaining = ranked.filter { it !in alreadyTried }
+        if (remaining.isEmpty()) return emptyList()
         val chosen = mutableListOf<VideoLink>()
         val seenCdns = mutableSetOf<String>()
-        for (item in ranked) {
+
+        // Pass 1: distinct non-stalled CDN groups.
+        for (item in remaining) {
             if (chosen.size >= limit) break
             val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
+            if (cdn in stalledCdns) continue
             if (seenCdns.add(cdn)) {
                 chosen.add(item)
             }
         }
+        // Pass 2: remaining distinct CDN groups (including stalled if nothing else exists).
         if (chosen.size < limit) {
-            for (item in ranked) {
+            for (item in remaining) {
+                if (chosen.size >= limit) break
+                val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
+                if (seenCdns.add(cdn)) {
+                    chosen.add(item)
+                }
+            }
+        }
+        // Pass 3: fill any leftover slots by rank order.
+        if (chosen.size < limit) {
+            for (item in remaining) {
                 if (chosen.size >= limit) break
                 if (item !in chosen) chosen.add(item)
             }
         }
         return chosen
+    }
+
+    private fun scoreVerifiedProbe(
+        context: Context?,
+        apiName: String?,
+        probe: StreamProber.ProbeResult,
+        contentBucket: ContentBucket,
+        showKey: String?,
+        resolvedLangMode: AudioLanguageMode,
+        preferredUrl: String?,
+        stalledCdns: Set<String>,
+    ): Double {
+        val qRank = SourceSelectionStore.getQualityRank(probe.link.quality)
+        val mRank = SourceSelectionStore.getSourceRank(context, apiName, probe.link)
+        var score = SourceHealthStore.computeCompositeScore(
+            context = context,
+            apiName = apiName,
+            link = probe.link,
+            qualityRank = qRank,
+            manualRank = mRank,
+            contentBucket = contentBucket,
+            measuredTtfbMs = probe.ttfbMs,
+            showKey = showKey,
+            audioMode = resolvedLangMode,
+        )
+        val mbps = probe.throughputMbps
+        if (mbps != null) {
+            // Reward genuinely fast throughput (capped so quality still matters).
+            score += (mbps.coerceAtMost(25.0) * 1.1)
+            // Avoid auto-picking heavy 4K remuxes when measured burst speed can't sustain them smoothly.
+            if (probe.link.quality >= Qualities.P2160.value && mbps < PROBED_4K_RECOMMENDED_MBPS) {
+                score -= 24.0
+            }
+        }
+        if (SourceHealthStore.normalizeCdnGroup(probe.link.url) in stalledCdns) {
+            score -= 40.0
+        }
+        if (preferredUrl != null && probe.link.url == preferredUrl &&
+            !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(probe.link))
+        ) {
+            score += 20.0
+        }
+        return score
     }
 
     suspend fun raceBestLink(
@@ -173,6 +258,7 @@ object SourceRacer {
         preferredUrl: String? = null,
         showKey: String? = null,
         audioMode: AudioLanguageMode? = null,
+        stalledCdns: Set<String> = emptySet(),
     ): RaceResult {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val skipped = mutableListOf<String>()
@@ -187,9 +273,10 @@ object SourceRacer {
             showKey = showKey,
             audioMode = resolvedLangMode,
             skippedReasons = skipped,
+            stalledCdns = stalledCdns,
         )
         if (ranked.isEmpty()) {
-            return RaceResult(null, null, emptyList(), emptyList())
+            return RaceResult(null, null, emptyList(), emptyList(), allProbesFailed = false)
         }
 
         // Capture top skipped cooldown / non-English hints for the "Last Auto-Pick" sheet.
@@ -210,7 +297,7 @@ object SourceRacer {
             }
         }
 
-        // Manual mode: respect user's exact order without racing other sources.
+        // Manual mode: respect user's exact order without racing other sources (still excluding blocked).
         if (mode == SmartSourceMode.MANUAL) {
             val first = ranked.first()
             val decision = first.first?.let { ext ->
@@ -225,128 +312,154 @@ object SourceRacer {
                 )
             }
             if (decision != null) SourceHealthStore.recordDecision(decision)
-            return RaceResult(first, null, emptyList(), emptyList(), decision)
-        }
-
-        val firstHttp = ranked.firstOrNull { StreamProber.isProbableHttpLink(it.first) }
-        if (firstHttp == null) {
-            return RaceResult(ranked.first(), null, emptyList(), emptyList())
+            return RaceResult(first, null, emptyList(), emptyList(), decision, runnerUps = ranked.drop(1))
         }
 
         val httpRanked = ranked.filter { StreamProber.isProbableHttpLink(it.first) }
-        val pool = selectDiverseCandidates(httpRanked, MAX_RACE_CANDIDATES)
-        val probeMap = pool.associateBy { it.first!! }
+        if (httpRanked.isEmpty()) {
+            return RaceResult(ranked.first(), null, emptyList(), emptyList(), runnerUps = ranked.drop(1))
+        }
+
+        val probeMap = httpRanked.associateBy { it.first!! }
         val verified = mutableListOf<StreamProber.ProbeResult>()
         val failed = mutableListOf<StreamProber.ProbeResult>()
+        val tried = mutableSetOf<VideoLink>()
+        val raceStartMs = System.currentTimeMillis()
+        val windowMs = when (mode) {
+            SmartSourceMode.INSTANT -> 0L
+            SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
+            SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
+            SmartSourceMode.MANUAL -> 0L
+        }
 
-        val resultChannel = Channel<StreamProber.ProbeResult>(capacity = pool.size)
+        for (waveIdx in 0 until MAX_WAVES) {
+            val elapsedBeforeWave = System.currentTimeMillis() - raceStartMs
+            if (elapsedBeforeWave >= OVERALL_RACE_TIMEOUT_MS) break
+            val wavePool = selectDiverseCandidates(httpRanked, WAVE_SIZE, alreadyTried = tried, stalledCdns = stalledCdns)
+            if (wavePool.isEmpty()) break
+            tried.addAll(wavePool)
 
-        coroutineScope {
-            pool.forEach { videoLink ->
-                val extLink = videoLink.first ?: return@forEach
-                async {
-                    val res = StreamProber.probe(context, apiName, extLink, contentBucket)
-                    resultChannel.trySend(res)
-                }
-            }
+            val resultChannel = Channel<StreamProber.ProbeResult>(capacity = wavePool.size)
+            var shouldStopAllWaves = false
 
-            var received = 0
-            var firstVerifiedAtMs: Long? = null
-            val raceStartMs = System.currentTimeMillis()
-            val windowMs = when (mode) {
-                SmartSourceMode.INSTANT -> 0L
-                SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
-                SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
-                SmartSourceMode.MANUAL -> 0L
-            }
-
-            while (received < pool.size) {
-                val now = System.currentTimeMillis()
-                val elapsedTotal = now - raceStartMs
-                if (elapsedTotal >= OVERALL_RACE_TIMEOUT_MS) break
-
-                val waitMs = if (firstVerifiedAtMs == null) {
-                    (OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
-                } else {
-                    val sinceFirst = now - firstVerifiedAtMs!!
-                    val remainingWindow = windowMs - sinceFirst
-                    if (remainingWindow <= 0L) break
-                    minOf(remainingWindow, OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
-                }
-
-                val next = withTimeoutOrNull(waitMs) { resultChannel.receive() } ?: break
-                received++
-                if (next.playable) {
-                    verified.add(next)
-                    if (firstVerifiedAtMs == null) {
-                        firstVerifiedAtMs = System.currentTimeMillis()
-                    }
-                    val qRank = SourceSelectionStore.getQualityRank(next.link.quality)
-                    val isTopQ = qRank == 0
-                    val isAtLeast1080 = next.link.quality >= Qualities.P1080.value || next.link.quality <= 0
-                    val isGoodLang = resolvedLangMode == AudioLanguageMode.ANY ||
-                        !SourceLanguage.isExplicitNonEnglish(next.link)
-                    val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
-
-                    val stopEarly = when (mode) {
-                        SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
-                        SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
-                        SmartSourceMode.BEST_QUALITY -> isGoodLang && isTopQ && mRank == 0
-                        SmartSourceMode.MANUAL -> true
-                    }
-                    if (stopEarly) break
-                } else {
-                    failed.add(next)
-                    if (skipped.size < 6) {
-                        val nm = SourceSelectionStore.cleanSourceName(next.link.source, next.link.name) ?: "mirror"
-                        skipped.add("$nm: ${next.failureReason ?: "probe failed"}")
+            coroutineScope {
+                wavePool.forEach { videoLink ->
+                    val extLink = videoLink.first ?: return@forEach
+                    async {
+                        val res = StreamProber.probe(context, apiName, extLink, contentBucket)
+                        resultChannel.trySend(res)
                     }
                 }
+
+                var received = 0
+                var firstVerifiedAtMs: Long? = null
+
+                while (received < wavePool.size) {
+                    val now = System.currentTimeMillis()
+                    val elapsedTotal = now - raceStartMs
+                    if (elapsedTotal >= OVERALL_RACE_TIMEOUT_MS) {
+                        shouldStopAllWaves = true
+                        break
+                    }
+
+                    val waitMs = if (firstVerifiedAtMs == null) {
+                        (OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
+                    } else {
+                        val sinceFirst = now - firstVerifiedAtMs!!
+                        val remainingWindow = windowMs - sinceFirst
+                        if (remainingWindow <= 0L) {
+                            shouldStopAllWaves = true
+                            break
+                        }
+                        minOf(remainingWindow, OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
+                    }
+
+                    val next = withTimeoutOrNull(waitMs) { resultChannel.receive() } ?: run {
+                        shouldStopAllWaves = firstVerifiedAtMs != null || (System.currentTimeMillis() - raceStartMs) >= OVERALL_RACE_TIMEOUT_MS
+                        break
+                    }
+                    received++
+                    if (next.playable) {
+                        verified.add(next)
+                        if (firstVerifiedAtMs == null) {
+                            firstVerifiedAtMs = System.currentTimeMillis()
+                        }
+                        val qRank = SourceSelectionStore.getQualityRank(next.link.quality)
+                        val isTopQ = qRank == 0
+                        val isAtLeast1080 = next.link.quality >= Qualities.P1080.value || next.link.quality <= 0
+                        val isGoodLang = resolvedLangMode == AudioLanguageMode.ANY ||
+                            !SourceLanguage.isExplicitNonEnglish(next.link)
+                        val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
+
+                        val stopEarly = when (mode) {
+                            SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
+                            SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
+                            SmartSourceMode.BEST_QUALITY -> isGoodLang && isTopQ && mRank == 0
+                            SmartSourceMode.MANUAL -> true
+                        }
+                        if (stopEarly) {
+                            shouldStopAllWaves = true
+                            break
+                        }
+                    } else {
+                        failed.add(next)
+                        if (skipped.size < 6) {
+                            val nm = SourceSelectionStore.cleanSourceName(next.link.source, next.link.name) ?: "mirror"
+                            skipped.add("$nm: ${next.failureReason ?: "probe failed"}")
+                        }
+                    }
+                }
+
+                coroutineContext.cancelChildren()
             }
 
-            coroutineContext.cancelChildren()
+            if (shouldStopAllWaves || verified.isNotEmpty()) break
         }
 
         if (verified.isNotEmpty()) {
-            val bestProbe = verified.maxByOrNull { probe ->
-                val qRank = SourceSelectionStore.getQualityRank(probe.link.quality)
-                val mRank = SourceSelectionStore.getSourceRank(context, apiName, probe.link)
-                var score = SourceHealthStore.computeCompositeScore(
+            val rankedVerified = verified.sortedByDescending { probe ->
+                scoreVerifiedProbe(
                     context = context,
                     apiName = apiName,
-                    link = probe.link,
-                    qualityRank = qRank,
-                    manualRank = mRank,
+                    probe = probe,
                     contentBucket = contentBucket,
-                    measuredTtfbMs = probe.ttfbMs,
                     showKey = showKey,
-                    audioMode = resolvedLangMode,
+                    resolvedLangMode = resolvedLangMode,
+                    preferredUrl = preferredUrl,
+                    stalledCdns = stalledCdns,
                 )
-                if (preferredUrl != null && probe.link.url == preferredUrl &&
-                    !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(probe.link))
-                ) {
-                    score += 20.0
-                }
-                score
-            }!!
+            }
+            val bestProbe = rankedVerified.first()
             val winnerLink = probeMap[bestProbe.link] ?: (bestProbe.link to null)
+            val runnerUps = rankedVerified.drop(1).mapNotNull { probeMap[it.link] ?: (it.link to null) }
             val langTier = SourceLanguage.classifyLink(bestProbe.link)
+            val speedSuffix = bestProbe.throughputMbps?.let { " • %.1f Mbps".format(it) }.orEmpty()
             val decision = SourceHealthStore.SelectionDecision(
                 apiName = apiName.orEmpty(),
                 sourceName = SourceSelectionStore.cleanSourceName(bestProbe.link.source, bestProbe.link.name) ?: bestProbe.link.name,
                 qualityLabel = SourceSelectionStore.formatQualityLabel(bestProbe.link.quality),
                 languageLabel = langTier.label,
                 ttfbMs = bestProbe.ttfbMs,
-                reason = "${mode.label} • ${verified.size}/${pool.size} verified • ${resolvedLangMode.label}",
+                reason = "${mode.label} • ${verified.size}/${tried.size} verified$speedSuffix • ${resolvedLangMode.label}",
                 skipped = skipped.take(6),
             )
             SourceHealthStore.recordDecision(decision)
-            return RaceResult(winnerLink, bestProbe, verified, failed, decision)
+            return RaceResult(
+                winner = winnerLink,
+                winnerProbe = bestProbe,
+                verified = rankedVerified,
+                failed = failed,
+                decision = decision,
+                runnerUps = runnerUps,
+                allProbesFailed = false,
+            )
         }
 
-        val tried = pool.toSet()
-        val fallback = ranked.firstOrNull { it !in tried } ?: ranked.first()
-        val decision = fallback.first?.let { ext ->
+        val unprobed = httpRanked.firstOrNull { it !in tried }
+        val nonHttp = ranked.firstOrNull { !StreamProber.isProbableHttpLink(it.first) }
+        val fallback = unprobed ?: nonHttp
+        val allFailed = fallback == null
+        val decision = fallback?.first?.let { ext ->
             SourceHealthStore.SelectionDecision(
                 apiName = apiName.orEmpty(),
                 sourceName = SourceSelectionStore.cleanSourceName(ext.source, ext.name) ?: ext.name,
@@ -358,12 +471,20 @@ object SourceRacer {
             )
         }
         if (decision != null) SourceHealthStore.recordDecision(decision)
-        return RaceResult(fallback, null, verified, failed, decision)
+        return RaceResult(
+            winner = fallback,
+            winnerProbe = null,
+            verified = emptyList(),
+            failed = failed,
+            decision = decision,
+            runnerUps = emptyList(),
+            allProbesFailed = allFailed,
+        )
     }
 
     /**
      * Checks whether a strictly better-quality healthy link exists compared to [activeLink]
-     * while respecting [AudioLanguageMode] (never offering a 4K Telugu upgrade in English modes).
+     * while respecting [AudioLanguageMode] and user-blocked sources.
      */
     fun findBetterQualityUpgrade(
         context: Context?,
@@ -386,6 +507,7 @@ object SourceRacer {
             .filter { it !in erroredLinks && it != activeLink }
             .filter { item ->
                 val link = item.first ?: return@filter false
+                if (SourceSelectionStore.isLinkBlocked(context, apiName, link)) return@filter false
                 if (!StreamProber.isProbableHttpLink(link)) return@filter false
                 if (StreamProber.canonicalDedupeKey(link) == currentCdnKey) return@filter false
                 if (SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket)) return@filter false

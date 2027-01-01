@@ -37,7 +37,12 @@ object StreamProber {
     private const val PROBE_CONCURRENCY = 4
     private const val CONNECT_TIMEOUT_MS = 1_800L
     private const val READ_TIMEOUT_MS = 2_000L
-    private const val CALL_TIMEOUT_MS = 2_400L
+    private const val CALL_TIMEOUT_MS = 2_600L
+
+    private const val SPEED_BURST_BYTES = 262_144 // 256 KB burst to verify real playback speed
+    private const val SPEED_BURST_MIN_SAMPLE_BYTES = 16_384 // 16 KB minimum before judging stall
+    private const val SPEED_BURST_MAX_MS = 1_500L
+    private const val MIN_ACCEPTABLE_MBPS = 0.6 // Reject links crawling below ~75 KB/s
 
     private const val HEALTHY_CACHE_TTL_MS = 90_000L
     private const val FAILED_CACHE_TTL_MS = 35_000L
@@ -103,6 +108,7 @@ object StreamProber {
         val isHtmlError: Boolean = false,
         val isTimeout: Boolean = false,
         val failureReason: String? = null,
+        val throughputMbps: Double? = null,
     )
 
     fun isProbableHttpLink(link: ExtractorLink?): Boolean {
@@ -287,7 +293,8 @@ object StreamProber {
         }
         builder.header("Accept-Encoding", "identity")
         if (withRangeHeader) {
-            builder.header("Range", "bytes=0-1")
+            val endByte = if (isPixeldrain) 1 else (SPEED_BURST_BYTES - 1)
+            builder.header("Range", "bytes=0-$endByte")
         }
         if (method == "HEAD") {
             builder.head()
@@ -329,7 +336,7 @@ object StreamProber {
         if (!isProbableHttpLink(link)) {
             return@withContext ProbeResult(
                 link = link,
-                playable = true,
+                playable = false,
                 httpCode = null,
                 ttfbMs = 0L,
                 finalUrl = targetUrl,
@@ -372,18 +379,19 @@ object StreamProber {
             val isPixeldrain = CS3IPlayer.isPixeldrainUrl(targetUrl)
             val isM3u8 = link.type == ExtractorLinkType.M3U8 || targetUrl.contains(".m3u8", ignoreCase = true)
 
-            // Pixeldrain uses a single GET Range probe to avoid wasting quota with HEAD+GET.
+            // Pixeldrain uses a single 2-byte GET Range probe to avoid burning quota.
+            // Other direct links run a single 256 KB burst GET to measure real throughput
+            // and reject servers that return 200 OK headers then stall or crawl.
             var result = if (isPixeldrain || isM3u8) {
                 executeProbe(targetUrl, link, method = "GET", withRange = !isM3u8, isM3u8 = isM3u8)
             } else {
-                val headResult = executeProbe(targetUrl, link, method = "HEAD", withRange = false, isM3u8 = false)
+                val getBurst = executeProbe(targetUrl, link, method = "GET", withRange = true, isM3u8 = false)
                 when {
-                    headResult.playable -> headResult
-                    headResult.httpCode in setOf(400, 401, 403, 405, 501) -> {
-                        // Many CDNs reject HEAD (including signed GET-only URLs returning 401) while serving ranged GETs.
-                        executeProbe(targetUrl, link, method = "GET", withRange = true, isM3u8 = false)
+                    getBurst.playable -> getBurst
+                    getBurst.httpCode == 416 -> {
+                        executeProbe(targetUrl, link, method = "HEAD", withRange = false, isM3u8 = false)
                     }
-                    else -> headResult
+                    else -> getBurst
                 }
             }
 
@@ -529,6 +537,31 @@ object StreamProber {
                     )
                 }
 
+                // For non-Pixeldrain direct/video GET probes, read up to 256 KB to verify real
+                // sustained throughput and reject servers that answer 200 OK then stall or crawl.
+                var measuredMbps: Double? = null
+                val isPixeldrainLink = CS3IPlayer.isPixeldrainUrl(finalUrl)
+                if (method == "GET" && withRange && !isM3u8 && !isPixeldrainLink &&
+                    contentType?.contains("mpegurl", ignoreCase = true) != true
+                ) {
+                    val burst = measureBurstThroughput(resp.body)
+                    if (burst.failureReason != null) {
+                        return ProbeResult(
+                            link = link,
+                            playable = false,
+                            httpCode = code,
+                            ttfbMs = ttfb,
+                            finalUrl = finalUrl,
+                            contentType = contentType,
+                            supportsRanges = supportsRanges,
+                            isTimeout = burst.stalled,
+                            failureReason = burst.failureReason,
+                            throughputMbps = burst.mbps,
+                        )
+                    }
+                    measuredMbps = burst.mbps
+                }
+
                 ProbeResult(
                     link = link,
                     playable = true,
@@ -537,6 +570,7 @@ object StreamProber {
                     finalUrl = finalUrl,
                     contentType = contentType,
                     supportsRanges = supportsRanges,
+                    throughputMbps = measuredMbps,
                 )
             }.let { baseResult ->
                 val marker = baseResult.failureReason
@@ -597,6 +631,65 @@ object StreamProber {
                 failureReason = t.message ?: t::class.java.simpleName,
             )
         }
+    }
+
+    private data class BurstMeasurement(
+        val mbps: Double?,
+        val stalled: Boolean = false,
+        val failureReason: String? = null,
+    )
+
+    private fun measureBurstThroughput(body: okhttp3.ResponseBody?): BurstMeasurement {
+        if (body == null) return BurstMeasurement(mbps = null)
+        val buffer = ByteArray(16_384)
+        var totalBytes = 0L
+        var reachedEof = false
+        val startMs = SystemClock.elapsedRealtime()
+        try {
+            body.byteStream().use { stream ->
+                while (totalBytes < SPEED_BURST_BYTES) {
+                    val remaining = (SPEED_BURST_BYTES - totalBytes).coerceAtMost(buffer.size.toLong()).toInt()
+                    val read = stream.read(buffer, 0, remaining)
+                    if (read == -1) {
+                        reachedEof = true
+                        break
+                    }
+                    if (read > 0) {
+                        totalBytes += read
+                    }
+                    if (SystemClock.elapsedRealtime() - startMs >= SPEED_BURST_MAX_MS) {
+                        break
+                    }
+                }
+            }
+        } catch (_: InterruptedIOException) {
+            // Timed out mid-burst; evaluate whatever bytes arrived below.
+        } catch (_: Throwable) {
+            if (totalBytes < SPEED_BURST_MIN_SAMPLE_BYTES) {
+                return BurstMeasurement(mbps = null, stalled = true, failureReason = "Stalled after headers")
+            }
+        }
+
+        val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
+        if (totalBytes <= 0L) {
+            return BurstMeasurement(mbps = 0.0, stalled = true, failureReason = "Empty stream body")
+        }
+        if (reachedEof && totalBytes < SPEED_BURST_MIN_SAMPLE_BYTES) {
+            // Tiny valid file/segment completed cleanly.
+            return BurstMeasurement(mbps = null)
+        }
+        val mbps = (totalBytes * 8.0) / (elapsedMs * 1000.0)
+        if (totalBytes < SPEED_BURST_MIN_SAMPLE_BYTES && elapsedMs >= 900L) {
+            return BurstMeasurement(mbps = mbps, stalled = true, failureReason = "Stalled after headers")
+        }
+        if (elapsedMs >= 400L && mbps < MIN_ACCEPTABLE_MBPS) {
+            return BurstMeasurement(
+                mbps = mbps,
+                stalled = true,
+                failureReason = "Too slow (%.1f Mbps)".format(mbps),
+            )
+        }
+        return BurstMeasurement(mbps = mbps)
     }
 
     private fun extractFirstHlsUrl(manifest: String, baseUrl: String): Pair<Boolean, String?> {
@@ -711,7 +804,18 @@ object StreamProber {
                         failureReason = reason,
                     )
                 } else {
-                    baseResult
+                    val burst = measureBurstThroughput(resp.body)
+                    if (burst.failureReason != null) {
+                        baseResult.copy(
+                            playable = false,
+                            httpCode = segCode,
+                            isTimeout = burst.stalled,
+                            failureReason = "HLS ${burst.failureReason}",
+                            throughputMbps = burst.mbps,
+                        )
+                    } else {
+                        baseResult.copy(throughputMbps = burst.mbps)
+                    }
                 }
             }
         }.getOrDefault(baseResult)

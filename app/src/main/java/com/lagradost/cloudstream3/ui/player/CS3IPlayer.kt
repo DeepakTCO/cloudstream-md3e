@@ -170,7 +170,7 @@ class CS3IPlayer : IPlayer {
     private var userExplicitlyPaused = false
     private var isPausedForBackground = false
 
-    /** Optional hook fired if buffering stalls continuously for >8.5s after playback started. */
+    /** Optional hook fired if buffering stalls continuously for >8.5s after playback started or >6s before first frame. */
     var onSustainedStall: (() -> Unit)? = null
     /** Optional hook fired if a playing stream exposes only explicitly non-English audio tracks. */
     var onNonEnglishOnlyStream: (() -> Unit)? = null
@@ -185,17 +185,29 @@ class CS3IPlayer : IPlayer {
             onSustainedStall?.invoke()
         }
     }
+    private val startupWatchdogRunnable = Runnable {
+        if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+            stallFiredForCurrentLoad = true
+            Log.w(TAG, "First-frame startup watchdog fired (>6s with no rendered frame); switching server")
+            onSustainedStall?.invoke()
+        }
+    }
 
     private fun cancelStallTimer() {
         stallHandler.removeCallbacks(stallRunnable)
+        stallHandler.removeCallbacks(startupWatchdogRunnable)
     }
 
     private fun armStallTimer() {
         cancelStallTimer()
-        if (stallFiredForCurrentLoad || !hasStartedPlaying || !isPlaying || userExplicitlyPaused || isPausedForBackground) return
+        if (stallFiredForCurrentLoad || !isPlaying || userExplicitlyPaused || isPausedForBackground) return
         val link = currentLink ?: return
         if (link.type == ExtractorLinkType.MAGNET || link.type == ExtractorLinkType.TORRENT) return
-        stallHandler.postDelayed(stallRunnable, 8_500L)
+        if (!hasUsedFirstRender && !hasStartedPlaying) {
+            stallHandler.postDelayed(startupWatchdogRunnable, STARTUP_WATCHDOG_MS)
+        } else if (hasStartedPlaying) {
+            stallHandler.postDelayed(stallRunnable, SUSTAINED_STALL_MS)
+        }
     }
 
     private var exoPlayer: ExoPlayer? = null
@@ -868,7 +880,9 @@ class CS3IPlayer : IPlayer {
     }
 
     companion object {
-        private const val CRONET_TIMEOUT_MS = 15_000
+        private const val STARTUP_WATCHDOG_MS = 6_000L
+        private const val SUSTAINED_STALL_MS = 8_500L
+        private const val CRONET_TIMEOUT_MS = 8_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
         private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
 
@@ -1104,8 +1118,8 @@ class CS3IPlayer : IPlayer {
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
                 .apply {
                     if (forceHttp1) {
                         protocols(listOf(Protocol.HTTP_1_1))
@@ -2366,7 +2380,8 @@ class CS3IPlayer : IPlayer {
                                     it.equals("Authorization", ignoreCase = true) ||
                                         it.equals("Cookie", ignoreCase = true)
                                 } || runCatching { linkToRetry.url.toUri().userInfo?.contains(':') == true }.getOrDefault(false)
-                                val candidateModes = if (httpCode == 401 && hasAuthCredentials) {
+                                val isTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                                val candidateModes = if (isTimeout || (httpCode == 401 && hasAuthCredentials)) {
                                     listOf(
                                         TransportMode.OKHTTP_DEFAULT,
                                         TransportMode.OKHTTP_HTTP1_HEADERS,
@@ -2522,6 +2537,7 @@ class CS3IPlayer : IPlayer {
         }
         Log.i(TAG, "Rendered first frame")
         hasUsedFirstRender = true
+        cancelStallTimer()
         pendingPreview?.invoke()
         pendingPreview = null
 

@@ -72,7 +72,8 @@ data class VideoState(
 
     private fun VideoLink.toDisplayLink(apiName: String?): DisplayLink {
         val priority = SourceSelectionStore.getLinkPriority(null, apiName, this.first)
-        return DisplayLink(this, shouldUseLink = true, priority = priority)
+        val blocked = SourceSelectionStore.isLinkBlocked(null, apiName, this.first)
+        return DisplayLink(this, shouldUseLink = !blocked, priority = priority)
     }
 
     // Modifying sortedLinks is not considered a "visible" side effect, and rerunning it does not change the result
@@ -442,6 +443,7 @@ class PlayerGeneratorViewModel : ViewModel() {
     suspend fun raceAndPickLink(
         context: android.content.Context?,
         preferredUrl: String? = null,
+        stalledCdns: Set<String> = emptySet(),
     ): com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.RaceResult {
         val mode = SourceSelectionStore.getSmartMode(context)
         val audioMode = SourceSelectionStore.getAudioLanguageMode(context)
@@ -455,6 +457,7 @@ class PlayerGeneratorViewModel : ViewModel() {
             preferredUrl = preferredUrl,
             showKey = currentShowKey(),
             audioMode = audioMode,
+            stalledCdns = stalledCdns,
         )
     }
 

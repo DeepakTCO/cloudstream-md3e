@@ -273,7 +273,9 @@ object SourcesSelectionScreen : Screen {
                             },
                         )
                     } else {
-                        val extSources = config.extensions[activeApi]?.sources.orEmpty()
+                        val extConfig = config.extensions[activeApi]
+                        val extSources = extConfig?.sources.orEmpty()
+                        val blockedSources = extConfig?.blockedSources.orEmpty()
                         ExtensionSourcesReorderContent(
                             contentPadding = contentPadding,
                             bottomClearance = 16.dp,
@@ -282,6 +284,11 @@ object SourcesSelectionScreen : Screen {
                             searchQuery = sourceQuery,
                             onSearchQueryChange = { sourceQuery = it },
                             sources = extSources,
+                            blockedSources = blockedSources,
+                            onToggleBlock = { sourceName ->
+                                val nowBlocked = SourceSelectionStore.toggleSourceBlocked(context, activeApi, sourceName)
+                                haptics.perform(if (nowBlocked) HapticEvent.PRESS else HapticEvent.CONFIRM)
+                            },
                             onMove = { from, to ->
                                 SourceSelectionStore.moveExtensionSource(context, activeApi, from, to)
                             },
@@ -1125,6 +1132,8 @@ object SourcesSelectionScreen : Screen {
         searchQuery: String,
         onSearchQueryChange: (String) -> Unit,
         sources: List<SourceSelectionStore.SourceEntry>,
+        blockedSources: Set<String>,
+        onToggleBlock: (sourceName: String) -> Unit,
         onMove: (from: Int, to: Int) -> Unit,
         onCommitOrder: (List<String>) -> Unit,
     ) {
@@ -1133,6 +1142,7 @@ object SourcesSelectionScreen : Screen {
         val listState = rememberLazyListState()
         val currentSources by rememberUpdatedState(sources)
         val currentOnCommit by rememberUpdatedState(onCommitOrder)
+        val sourceKeyRegex = remember { Regex("[^a-z0-9]") }
         val trimmedQuery = searchQuery.trim()
         val isFiltering = trimmedQuery.isNotEmpty()
 
@@ -1293,7 +1303,10 @@ object SourcesSelectionScreen : Screen {
                     val itemKey = entry.name.lowercase()
                     val fullItemKey = "src_$itemKey"
                     val isDragging = draggingKey == itemKey
-                    val isTop3 = realIndex < 3
+                    val isBlocked = remember(blockedSources, entry.name) {
+                        entry.name.trim().lowercase().replace(sourceKeyRegex, "") in blockedSources
+                    }
+                    val isTop3 = realIndex < 3 && !isBlocked
                     val scale by animateFloatAsState(
                         targetValue = if (isDragging) 1.03f else 1f,
                         label = "source_drag_scale",
@@ -1307,6 +1320,7 @@ object SourcesSelectionScreen : Screen {
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
+                                alpha = if (isBlocked && !isDragging) 0.62f else 1f
                                 translationY = if (isDragging) {
                                     val layoutOffset = listState.layoutInfo.visibleItemsInfo
                                         .firstOrNull { it.key == fullItemKey }?.offset
@@ -1318,10 +1332,10 @@ object SourcesSelectionScreen : Screen {
                             }
                             .clip(RoundedCornerShape(22.dp))
                             .background(
-                                if (isTop3) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                when {
+                                    isBlocked -> MaterialTheme.colorScheme.surfaceContainerLow
+                                    isTop3 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerLow
                                 }
                             )
                             .padding(
@@ -1337,8 +1351,11 @@ object SourcesSelectionScreen : Screen {
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isTop3) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.secondaryContainer
+                                    when {
+                                        isBlocked -> MaterialTheme.colorScheme.errorContainer
+                                        isTop3 -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.secondaryContainer
+                                    }
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1346,8 +1363,11 @@ object SourcesSelectionScreen : Screen {
                                 text = "${realIndex + 1}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isTop3) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = when {
+                                    isBlocked -> MaterialTheme.colorScheme.onErrorContainer
+                                    isTop3 -> MaterialTheme.colorScheme.onPrimary
+                                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                                },
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -1356,7 +1376,8 @@ object SourcesSelectionScreen : Screen {
                                 text = entry.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = if (isTop3) FontWeight.Bold else FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (isBlocked) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1367,14 +1388,29 @@ object SourcesSelectionScreen : Screen {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (isTop3) {
+                                if (isBlocked) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.errorContainer)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "Blocked",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                } else if (isTop3) {
                                     Text(
                                         text = stringResource(R.string.sources_selection_top_badge, realIndex + 1) + " • Targeted first",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                if (rowBadge != null) {
+                                if (!isBlocked && rowBadge != null) {
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
@@ -1402,6 +1438,29 @@ object SourcesSelectionScreen : Screen {
                                 }
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isBlocked) MaterialTheme.colorScheme.errorContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+                                )
+                                .clickable { onToggleBlock(entry.name) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (isBlocked) R.drawable.visibility_off_24px
+                                    else R.drawable.ic_outline_remove_red_eye_24
+                                ),
+                                contentDescription = if (isBlocked) "Unblock source" else "Block source",
+                                tint = if (isBlocked) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
                         IconButton(
                             enabled = realIndex > 0,
                             onClick = {

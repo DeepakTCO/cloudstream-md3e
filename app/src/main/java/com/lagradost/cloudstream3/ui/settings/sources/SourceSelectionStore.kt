@@ -68,6 +68,7 @@ object SourceSelectionStore {
         val sources: List<SourceEntry> = emptyList(),
         val manuallyOrdered: Boolean = false,
         val autoOrderTail: Boolean = true,
+        val blockedSources: Set<String> = emptySet(),
     )
 
     data class SourceSelectionConfig(
@@ -689,10 +690,71 @@ object SourceSelectionStore {
         setPinnedExtensionsOrder(ctx, mutable)
     }
 
+    private fun findExtensionConfig(
+        extensions: Map<String, ExtensionSourceConfig>,
+        apiName: String,
+    ): ExtensionSourceConfig? =
+        extensions[apiName]
+            ?: extensions.entries.firstOrNull { it.key.equals(apiName, ignoreCase = true) }?.value
+
+    fun isSourceBlocked(context: Context?, apiName: String?, sourceName: String?): Boolean {
+        val cleanApi = apiName?.trim().orEmpty()
+        val key = sourceName?.let { normalizeSourceKey(it) }.orEmpty()
+        if (cleanApi.isBlank() || key.isBlank()) return false
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return false
+        return key in ext.blockedSources
+    }
+
+    fun isLinkBlocked(context: Context?, apiName: String?, link: ExtractorLink?): Boolean {
+        if (link == null) return false
+        val cleanApi = apiName?.trim().orEmpty()
+        if (cleanApi.isBlank()) return false
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return false
+        if (ext.blockedSources.isEmpty()) return false
+        val primary = cleanSourceName(link.source, link.name)?.let { normalizeSourceKey(it) }
+        if (!primary.isNullOrBlank() && primary in ext.blockedSources) return true
+        val fallback = normalizeSourceKey(link.name)
+        return fallback.isNotBlank() && fallback in ext.blockedSources
+    }
+
+    /** Toggles block state for [sourceName] inside [apiName]; returns true if now blocked. */
+    fun toggleSourceBlocked(context: Context, apiName: String, sourceName: String): Boolean {
+        val cleanApi = apiName.trim()
+        val key = normalizeSourceKey(sourceName)
+        if (cleanApi.isBlank() || key.isBlank()) return false
+        val ctx = resolveContext(context) ?: return false
+        ensureLoaded(ctx)
+        var nowBlocked = false
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            val ext = findExtensionConfig(current.extensions, cleanApi)
+                ?: ExtensionSourceConfig(apiName = cleanApi)
+            val extMapKey = current.extensions.keys.firstOrNull { it.equals(cleanApi, ignoreCase = true) }
+                ?: cleanApi
+            val nextBlocked = ext.blockedSources.toMutableSet()
+            if (!nextBlocked.add(key)) {
+                nextBlocked.remove(key)
+                nowBlocked = false
+            } else {
+                nowBlocked = true
+            }
+            val updatedExt = ext.copy(blockedSources = nextBlocked)
+            current.copy(extensions = current.extensions + (extMapKey to updatedExt)).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+        return nowBlocked
+    }
+
     fun getTopSources(context: Context?, apiName: String?, limit: Int = 3): List<SourceEntry> {
         val cleanApi = apiName?.trim().orEmpty()
         if (cleanApi.isBlank()) return emptyList()
-        return ensureLoaded(context).extensions[cleanApi]?.sources?.take(limit).orEmpty()
+        val ext = findExtensionConfig(ensureLoaded(context).extensions, cleanApi) ?: return emptyList()
+        return ext.sources
+            .filter { normalizeSourceKey(it.name) !in ext.blockedSources }
+            .take(limit)
     }
 
     fun getSourceRank(context: Context?, apiName: String?, link: ExtractorLink?): Int {
