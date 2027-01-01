@@ -916,6 +916,7 @@ object ExtensionsScreen : Screen {
                             } else {
                                 null
                             },
+                            dragShadowElevation = if (isDragging) 14f else 0f,
                             modifier = Modifier
                                 .then(if (isDragging) Modifier else Modifier.animateItem())
                                 .zIndex(if (isDragging) 2f else 0f)
@@ -930,7 +931,6 @@ object ExtensionsScreen : Screen {
                                     } else {
                                         0f
                                     }
-                                    shadowElevation = if (isDragging) 12f else 0f
                                 }
                         )
                     }
@@ -1857,6 +1857,7 @@ object ExtensionsScreen : Screen {
         isPinned: Boolean = false,
         onTogglePin: (() -> Unit)? = null,
         dragHandle: (@Composable () -> Unit)? = null,
+        dragShadowElevation: Float = 0f,
     ) {
         var deleteDialog by remember { mutableStateOf(false) }
 
@@ -1889,6 +1890,7 @@ object ExtensionsScreen : Screen {
                 .focusProperties {
                     end = buttonFocusRequester
                 },
+            dragShadowElevation = dragShadowElevation,
             title = repository.info.name,
             subcomponent = {
                 Column(

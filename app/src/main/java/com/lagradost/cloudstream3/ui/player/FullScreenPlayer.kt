@@ -239,6 +239,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     /** Moves a playing video into the in-app mini window before the player closes. */
     open fun minimizeToMiniPlayer() = Unit
 
+    open fun skipLinkForSession() = Unit
+
     /** Per screen, so a player that is closing cannot keep or remove the next one's handler. */
     protected val backCallbackId = "FullScreenPlayer@${System.identityHashCode(this)}"
 
@@ -1118,6 +1120,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerEpisodeFiller.isGone = isGone
             playerCenterMenu.isGone = isGone
             playerLock.isGone = !isShowing
+            playerSkipLinkBtt.isGone = isGone
             playerGoBackHolder.isGone = isGone
             playerSourcesBtt.isGone = isGone
             shadowOverlay.isGone = isGone
@@ -1608,6 +1611,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 onPlayerInteraction()
                 autoHide()
                 player.handleEvent(CSPlayerEvent.Restart)
+            }
+
+            playerSkipLinkBtt.setOnClickListener {
+                onPlayerInteraction()
+                autoHide()
+                skipLinkForSession()
             }
 
             playerLock.setOnClickListener {

@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,12 +48,13 @@ fun BasePreferenceWidget(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     widget: @Composable (() -> Unit)? = null,
+    dragShadowElevation: Float = 0f,
 ) {
     val highlighted = LocalPreferenceHighlighted.current
     val minHeight = LocalPreferenceMinHeight.current
     Row(
         modifier = modifier
-            .highlightBackground(highlighted)
+            .highlightBackground(highlighted, dragShadowElevation)
             .focusOutline()
             .sizeIn(minHeight = minHeight)
             .combinedClickable(enabled = onClick != null, onLongClick = onLongClick, onClick = { onClick?.invoke() })
@@ -92,7 +94,10 @@ fun BasePreferenceWidget(
 }
 
 @Composable
-internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
+internal fun Modifier.highlightBackground(
+    highlighted: Boolean,
+    dragShadowElevation: Float = 0f,
+): Modifier {
     var highlightFlag by remember { mutableStateOf(false) }
     LaunchedEffect(highlighted) {
         if (highlighted) {
@@ -126,6 +131,11 @@ internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
     )
     return this
         .padding(horizontal = 16.dp, vertical = 4.dp)
+        .graphicsLayer {
+            shadowElevation = dragShadowElevation
+            shape = RoundedCornerShape(24.dp)
+            clip = true
+        }
         .clip(RoundedCornerShape(24.dp))
         .background(color = highlight)
 }

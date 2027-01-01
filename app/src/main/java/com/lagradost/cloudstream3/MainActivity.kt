@@ -629,21 +629,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 recycler != null
             }
             R.id.navigation_library -> {
-                val viewPager = binding?.root?.findViewById<ViewPager2?>(R.id.viewpager)
-                    ?: return false
+                val navController =
+                    (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                        ?.navController ?: return false
+                if (navController.currentDestination?.id == R.id.navigation_downloads) {
+                    return true
+                }
                 try {
-                    val children = (viewPager[0] as? RecyclerView)?.children ?: return false
-                    for (child in children) {
-                        child.findViewById<RecyclerView?>(R.id.page_recyclerview)
-                            ?.smoothScrollToPosition(0)
-                    }
-                } catch (_: IndexOutOfBoundsException) {
-                    return false
+                    val options = NavOptions.Builder()
+                        .setLaunchSingleTop(true)
+                        .build()
+                    navController.navigate(R.id.navigation_downloads, null, options)
+                    true
                 } catch (t: Throwable) {
                     logError(t)
-                    return false
+                    false
                 }
-                true
             }
             R.id.navigation_search -> {
                 lastSearchLongPressMs = android.os.SystemClock.elapsedRealtime()

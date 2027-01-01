@@ -457,10 +457,108 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
+    private val sessionExcludedKeys = mutableSetOf<String>()
+
+    private fun isSessionExcluded(link: VideoLink?): Boolean {
+        val ext = link?.first ?: return false
+        val url = ext.url
+        if (url.isNotBlank() && url in sessionExcludedKeys) return true
+        val dedupe = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.canonicalDedupeKey(ext)
+        return dedupe.isNotBlank() && dedupe in sessionExcludedKeys
+    }
+
+    private fun excludeLinkForSession(link: VideoLink?) {
+        val ext = link?.first ?: return
+        if (ext.url.isNotBlank()) sessionExcludedKeys.add(ext.url)
+        val dedupe = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.canonicalDedupeKey(ext)
+        if (dedupe.isNotBlank()) sessionExcludedKeys.add(dedupe)
+    }
+
     private fun isLinkStalledInSession(link: com.lagradost.cloudstream3.utils.ExtractorLink?): Boolean {
         val cdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(link?.url)
         val family = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.stallFamilyKey(link)
         return (cdn.isNotBlank() && cdn in sessionStalledCdns) || (family != null && family in sessionStalledCdns)
+    }
+
+    override fun skipLinkForSession() {
+        val ctx = context ?: return
+        val active = currentSelectedLink ?: return
+        if (!isAdded || !::viewModel.isInitialized) return
+
+        excludeLinkForSession(active)
+        viewModel.modifyState { addError(active) }
+        viewModel.resumeBackgroundLinkLoading()
+        showToast("Skipped link for this session — switching stream", Toast.LENGTH_SHORT)
+
+        val apiName = viewModel.currentApiName()
+        val bucket = viewModel.currentContentBucket()
+        val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+
+        val instantRunnerUp = popVerifiedRunnerUp(ctx, apiName, exclude = active)
+        if (instantRunnerUp != null) {
+            loadLink(instantRunnerUp, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+            return
+        }
+
+        smartRaceJob?.cancel()
+        smartRaceJob = lifecycleScope.launch {
+            while (isAdded && isPlayerActive.get() && currentSelectedLink == active) {
+                val candidates = viewModel.state.links.filter {
+                    it != active &&
+                        it !in viewModel.state.erroredLinks &&
+                        !isSessionExcluded(it)
+                }
+                val stillLoading = viewModel.state.loading is Resource.Loading
+                if (candidates.isEmpty()) {
+                    if (stillLoading) {
+                        viewModel.releasePriorityGate()
+                        kotlinx.coroutines.delay(1_000L)
+                        continue
+                    }
+                    val fallbackNext = getNextLink()?.link
+                    if (fallbackNext != null && fallbackNext != active && !isSessionExcluded(fallbackNext)) {
+                        loadLink(fallbackNext, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                    } else {
+                        showToast("No other links available right now", Toast.LENGTH_SHORT)
+                    }
+                    return@launch
+                }
+                val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
+                    context = ctx,
+                    apiName = apiName,
+                    candidates = candidates,
+                    erroredLinks = viewModel.state.erroredLinks + active,
+                    mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
+                        .takeUnless { it == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL }
+                        ?: com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
+                    contentBucket = bucket,
+                    showKey = viewModel.currentShowKey(),
+                    audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx),
+                    stalledCdns = sessionStalledCdns.toSet(),
+                    allowNon4kFallback = true,
+                )
+                verifiedRunnerUps.clear()
+                verifiedRunnerUps.addAll(race.runnerUps.filterNot { isSessionExcluded(it) })
+                val winner = race.winner
+                if (!isAdded || !isPlayerActive.get() || currentSelectedLink != active) return@launch
+                if (winner != null && !isSessionExcluded(winner)) {
+                    loadLink(winner, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                    return@launch
+                } else if (viewModel.state.loading is Resource.Loading) {
+                    viewModel.releasePriorityGate()
+                    kotlinx.coroutines.delay(1_000L)
+                    continue
+                } else {
+                    val fallbackNext = getNextLink()?.link
+                    if (fallbackNext != null && fallbackNext != active && !isSessionExcluded(fallbackNext)) {
+                        loadLink(fallbackNext, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                    } else {
+                        showToast("No other playable links found", Toast.LENGTH_SHORT)
+                    }
+                    return@launch
+                }
+            }
+        }
     }
 
     private fun scheduleHedgedSwapTimer(activeLink: VideoLink, startPos: Long?, retryAttempt: Int = 0) {
@@ -482,7 +580,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 exclude = activeLink,
                 erroredLinks = errored,
                 stalledCdns = sessionStalledCdns,
-            )
+            )?.takeUnless { isSessionExcluded(it) }
             if (swapTarget == null) {
                 val waitedSinceTap = if (playTapElapsedMs > 0L) {
                     android.os.SystemClock.elapsedRealtime() - playTapElapsedMs
@@ -525,14 +623,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             exclude = exclude,
             erroredLinks = errored,
             stalledCdns = sessionStalledCdns,
-        )?.let { return it }
+        )?.takeUnless { isSessionExcluded(it) }?.let { return it }
 
         val iter = verifiedRunnerUps.iterator()
         var fallback: VideoLink? = null
         while (iter.hasNext()) {
             val cand = iter.next()
             val link = cand.first
-            if (cand == exclude || cand in errored ||
+            if (cand == exclude || cand in errored || isSessionExcluded(cand) ||
                 com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(context, apiName, link)
             ) {
                 iter.remove()
@@ -613,6 +711,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 var candidates = viewModel.state.links.filter {
                     it != active &&
                         it !in viewModel.state.erroredLinks &&
+                        !isSessionExcluded(it) &&
                         it.first?.url !in attemptedStallFailoverUrls
                 }
                 val stillLoading = viewModel.state.loading is Resource.Loading
@@ -628,7 +727,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         continue
                     }
                     val retryable = viewModel.state.links.filter {
-                        it != active && it !in viewModel.state.erroredLinks
+                        it != active && it !in viewModel.state.erroredLinks && !isSessionExcluded(it)
                     }
                     if (retryable.isNotEmpty() && !attemptedPatientStallRetry) {
                         attemptedPatientStallRetry = true
@@ -1621,14 +1720,45 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val subtitleList = binding.sortSubtitles
                 val subtitleOptionList = binding.sortSubtitlesOptions
 
+                @SuppressLint("ClickableViewAccessibility")
+                fun attachNestedListScrollFix(listView: android.widget.ListView) {
+                    var startY = 0f
+                    listView.setOnTouchListener { v, event ->
+                        when (event.actionMasked) {
+                            android.view.MotionEvent.ACTION_DOWN -> {
+                                startY = event.y
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            android.view.MotionEvent.ACTION_MOVE -> {
+                                val draggingDown = event.y > startY
+                                val atTop = !listView.canScrollVertically(-1)
+                                // Only allow parent BottomSheet to intercept when pulling down from the very top.
+                                v.parent?.requestDisallowInterceptTouchEvent(!(draggingDown && atTop))
+                            }
+                            android.view.MotionEvent.ACTION_UP,
+                            android.view.MotionEvent.ACTION_CANCEL -> {
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                        }
+                        false
+                    }
+                }
+                attachNestedListScrollFix(providerList)
+                attachNestedListScrollFix(subtitleList)
+                attachNestedListScrollFix(subtitleOptionList)
+
+                val subtitleFooterActions = mutableListOf<() -> Unit>()
+
                 val loadFromFileFooter: TextView =
                     layoutInflater.inflate(R.layout.sort_bottom_footer_add_choice, null) as TextView
 
                 loadFromFileFooter.text = ctx.getString(R.string.player_load_subtitles)
-                loadFromFileFooter.setOnClickListener {
+                loadFromFileFooter.isClickable = false
+                loadFromFileFooter.isFocusable = false
+                subtitleFooterActions.add {
                     openSubPicker()
                 }
-                subtitleList.addFooterView(loadFromFileFooter)
+                subtitleList.addFooterView(loadFromFileFooter, null, true)
 
                 var shouldDismiss = true
 
@@ -1658,16 +1788,17 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                     loadFromOpenSubsFooter.text =
                         ctx.getString(R.string.player_load_subtitles_online)
-
-                    loadFromOpenSubsFooter.setOnClickListener {
+                    loadFromOpenSubsFooter.isClickable = false
+                    loadFromOpenSubsFooter.isFocusable = false
+                    subtitleFooterActions.add {
                         shouldDismiss = false
                         sourceDialog.dismissSafe(activity)
                         selectSourceDialog = null
-                        openOnlineSubPicker(it.context, currentLoadResponse) {
+                        openOnlineSubPicker(ctx, currentLoadResponse) {
                             dismiss()
                         }
                     }
-                    subtitleList.addFooterView(loadFromOpenSubsFooter)
+                    subtitleList.addFooterView(loadFromOpenSubsFooter, null, true)
 
                     // subs from 1 button here
                     val metadata = getMetaData()
@@ -1680,8 +1811,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                         loadFromFirstSubsFooter.text =
                             ctx.getString(R.string.player_load_one_subtitle_online)
-
-                        loadFromFirstSubsFooter.setOnClickListener {
+                        loadFromFirstSubsFooter.isClickable = false
+                        loadFromFirstSubsFooter.isFocusable = false
+                        subtitleFooterActions.add {
                             sourceDialog.dismissSafe(activity)
                             selectSourceDialog = null
                             showToast(R.string.loading)
@@ -1699,7 +1831,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 )
                             )
                         }
-                        subtitleList.addFooterView(loadFromFirstSubsFooter)
+                        subtitleList.addFooterView(loadFromFirstSubsFooter, null, true)
                     }
                 }
 
@@ -1875,15 +2007,8 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 subtitleList.setOnItemClickListener { _, _, which, _ ->
                     if (which > subtitlesGrouped.size) {
-                        // Since android TV is funky the setOnItemClickListener will be triggered
-                        // instead of setOnClickListener when selecting. To override this we programmatically
-                        // click the view when selecting an item outside the list.
-
-                        // Cheeky way of getting the view at that position to click it
-                        // to avoid keeping track of the various footers.
-                        // getChildAt() gives null :(
-                        val child = subtitleList.adapter.getView(which, null, subtitleList)
-                        child?.performClick()
+                        val footerIndex = which - (subtitlesGrouped.size + 1)
+                        subtitleFooterActions.getOrNull(footerIndex)?.invoke()
                     } else {
                         if (subtitleGroupIndex != which) {
                             subtitleGroupIndex = which
@@ -2324,10 +2449,14 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val links = viewModel.state.sortLinks(apiName)
         val preferredCachedLink = lastPlayedUrl?.let { targetUrl ->
-            links.firstOrNull { it.link.first?.url == targetUrl && it.shouldUseLink }?.link
+            links.firstOrNull {
+                it.link.first?.url == targetUrl && it.shouldUseLink && !isSessionExcluded(it.link)
+            }?.link
         }
         val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
-        val firstAvailableLink = preferredCachedLink ?: links.firstOrNull { it.shouldUseLink }?.link
+        val firstAvailableLink = preferredCachedLink ?: links.firstOrNull {
+            it.shouldUseLink && !isSessionExcluded(it.link)
+        }?.link
         if (firstAvailableLink == null) {
             if (viewModel.state.loading is Resource.Loading) {
                 viewModel.releasePriorityGate()
@@ -2353,6 +2482,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val shouldRefreshCached = ctx != null && preferredCachedLink != null && (isNearExpiry || isTokenExpired || networkChanged)
         val usableCandidates = viewModel.state.links.filter {
             it !in viewModel.state.erroredLinks &&
+                !isSessionExcluded(it) &&
                 !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(ctx, apiName, it.first)
         }
         val wants4kUpgrade = mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY &&
@@ -2360,6 +2490,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             viewModel.state.links.any {
                 val ext = it.first ?: return@any false
                 it !in viewModel.state.erroredLinks &&
+                    !isSessionExcluded(it) &&
                     !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(ctx, apiName, ext) &&
                     ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
             }
@@ -2384,9 +2515,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     handleAllProbesFailedOnStart(firstAvailableLink)
                     return@launch
                 }
-                val chosen = race.winner ?: firstAvailableLink
+                val chosen = race.winner?.takeUnless { isSessionExcluded(it) } ?: firstAvailableLink
                 verifiedRunnerUps.clear()
-                verifiedRunnerUps.addAll(race.runnerUps)
+                verifiedRunnerUps.addAll(race.runnerUps.filterNot { isSessionExcluded(it) })
                 if (!isPlayerActive.compareAndSet(false, true)) return@launch
                 binding?.overlayLoadingSkipButton?.isVisible = false
                 viewModel.releasePriorityGate()
@@ -2482,7 +2613,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             .filter {
                 it.shouldUseLink &&
                     it.link != currentSelectedLink &&
-                    it.link !in errored
+                    it.link !in errored &&
+                    !isSessionExcluded(it.link)
             }
         return links.firstOrNull {
             !isLinkStalledInSession(it.link.first)
@@ -2493,6 +2625,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         return verifiedRunnerUps.any {
             it != currentSelectedLink &&
                 it !in viewModel.state.erroredLinks &&
+                !isSessionExcluded(it) &&
                 !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
                     .isLinkBlocked(context, viewModel.currentApiName(), it.first)
         } || getNextLink() != null
@@ -3348,6 +3481,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
         verifiedRunnerUps.clear()
         sessionStalledCdns.clear()
+        sessionExcludedKeys.clear()
         playTapElapsedMs = 0L
         attemptedPatientStallRetry = false
         notifiedStillSearching = false
@@ -3680,6 +3814,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         observe(viewModel.currentLinks) { (_, instance) ->
             if (instance != viewModel.state.instance) return@observe // Outdated observe
+            if (isPlayerActive.get() && !pendingBackgroundRefresh) return@observe
 
             val apiName = viewModel.currentApiName()
             val sortedLinks = viewModel.state.sortLinks(apiName)

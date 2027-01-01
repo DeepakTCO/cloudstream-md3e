@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -977,12 +978,16 @@ object SourcesSelectionScreen : Screen {
                                 } else {
                                     0f
                                 }
-                                shadowElevation = if (isDragging) 12f else 0f
+                                shadowElevation = if (isDragging) 14f else 0f
+                                shape = RoundedCornerShape(24.dp)
+                                clip = true
                             }
                             .clip(RoundedCornerShape(24.dp))
                             .background(
                                 if (item.isPinned) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                        .copy(alpha = 0.30f)
+                                        .compositeOver(MaterialTheme.colorScheme.surface)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 }
@@ -1328,13 +1333,17 @@ object SourcesSelectionScreen : Screen {
                                 } else {
                                     0f
                                 }
-                                shadowElevation = if (isDragging) 12f else 0f
+                                shadowElevation = if (isDragging) 14f else 0f
+                                shape = RoundedCornerShape(22.dp)
+                                clip = true
                             }
                             .clip(RoundedCornerShape(22.dp))
                             .background(
                                 when {
                                     isBlocked -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    isTop3 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                                    isTop3 -> MaterialTheme.colorScheme.primaryContainer
+                                        .copy(alpha = 0.50f)
+                                        .compositeOver(MaterialTheme.colorScheme.surface)
                                     else -> MaterialTheme.colorScheme.surfaceContainerLow
                                 }
                             )
@@ -1616,12 +1625,16 @@ object SourcesSelectionScreen : Screen {
                                 scaleX = scale
                                 scaleY = scale
                                 translationY = if (isDragging) activeTranslationY else 0f
-                                shadowElevation = if (isDragging) 12f else 0f
+                                shadowElevation = if (isDragging) 14f else 0f
+                                shape = RoundedCornerShape(22.dp)
+                                clip = true
                             }
                             .clip(RoundedCornerShape(22.dp))
                             .background(
                                 if (index == 0) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                        .copy(alpha = 0.65f)
+                                        .compositeOver(MaterialTheme.colorScheme.surface)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                 }

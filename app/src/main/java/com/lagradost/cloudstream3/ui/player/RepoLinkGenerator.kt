@@ -13,6 +13,8 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.SourceTargetContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -160,11 +162,13 @@ class RepoLinkGenerator(
         }
 
         val loaded = try {
+            val activeJob = currentCoroutineContext()[Job]
             val runLoad: suspend () -> Boolean = {
                 result.loadLinks(
                     current.data,
                     isCasting = isCasting,
                     subtitleCallback = { file ->
+                        if (activeJob?.isActive == false) return@loadLinks
                         Log.d(TAG, "Loaded SubtitleFile: $file")
                         val correctFile = PlayerSubtitleHelper.getSubtitleData(file)
                         if (correctFile.url.isBlank() || !currentSubsUrls.add(correctFile.url)) {
@@ -188,6 +192,7 @@ class RepoLinkGenerator(
                         }
                     },
                     callback = { link ->
+                        if (activeJob?.isActive == false) return@loadLinks
                         Log.d(TAG, "Loaded ExtractorLink: $link")
                         SourceSelectionStore.recordSource(appCtx, current.apiName, link)
                         coordinator?.onDirectLink(link)
