@@ -23,10 +23,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,25 +41,24 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * Option A: Parallel hedged background pre-fetcher ("Happy Eyeballs" for playback).
  *
- * While ExoPlayer loads Stream #1, this warms up 1–2 distinct backup CDN hosts in the background:
+ * While ExoPlayer loads Stream #1, this walks all eligible unique backup mirrors in sets of 2:
  * - Strictly honors quality rules:
  *   - Auto modes (`INSTANT` / `BALANCED`): backups are **1080p+** only (never 720p/480p if 1080p+ exists).
- *   - `BEST_QUALITY`: backups are **2160p (4K)** only (capped at 1 backup to protect 4K bandwidth).
- * - Staggers 300ms after Stream #1 starts so fast streams finish cleanly with zero wasted data.
- * - Skips Pixeldrain (saves daily quota), blocked sources, expired URLs/JWTs, and stalled CDNs.
+ *   - `BEST_QUALITY`: backups are **2160p (4K)** first (opening to `1080p+` when no 4K backups exist or on fallback).
+ * - Processes **2 backups at a time** (for both `1080p+` and `4K`), with **no 6-backup cap**.
+ * - **Stops immediately** once **1 backup is warmed**, once Stream #1 renders its first frame, or
+ *   once all unique eligible mirrors have been tried once.
+ * - Skips Pixeldrain (saves daily quota), blocked sources, expired URLs/JWTs, and stalled CDN families.
  * - Writes opening bytes into ExoPlayer's shared [SimpleCache] (when range-safe) or warms OkHttp's
  *   connection pool + HLS manifest/first segment.
- * - Cancels **immediately** when Stream #1 renders its first frame or the player switches/closes.
  */
 @UnstableApi
 object StreamPrefetcher {
     private const val TAG = "StreamPrefetcher"
     private const val STAGGER_DELAY_MS = 100L
-    private const val MAX_BACKUP_QUEUE = 6
-    private const val MAX_CONCURRENT_1080P = 2
-    private const val MAX_CONCURRENT_4K = 1
-    private const val PREFETCH_BYTES_1080P = 393_216L // 384 KB per rolling backup
-    private const val PREFETCH_BYTES_4K = 196_608L    // 192 KB per rolling backup (protects 4K bandwidth)
+    private const val BATCH_SIZE = 2
+    private const val PREFETCH_BYTES_1080P = 393_216L // 384 KB per backup
+    private const val PREFETCH_BYTES_4K = 196_608L    // 192 KB per backup (protects 4K bandwidth)
     private const val CONNECT_TIMEOUT_MS = 1_500L
     private const val READ_TIMEOUT_MS = 2_000L
     private const val CALL_TIMEOUT_MS = 2_800L
@@ -82,10 +82,10 @@ object StreamPrefetcher {
     }
 
     /**
-     * Selects a rolling queue of up to 6 backup candidates (preferring distinct CDN hosts and
-     * host families first, then filling remaining slots with unique mirrors) obeying strict rules:
+     * Selects all unique eligible backup candidates (preferring distinct CDN hosts and host
+     * families first, then filling remaining positions with other unique mirrors) with no hard cap:
      * - `BEST_QUALITY`: **2160p (4K)** first (opens to `1080p+` only if no 4K backups exist or [allow1080pFallback] is true).
-     * - `INSTANT` / `BALANCED`: **1080p+** only (2 active at a time).
+     * - `INSTANT` / `BALANCED`: **1080p+** only.
      */
     fun selectBackupCandidates(
         context: Context?,
@@ -122,7 +122,7 @@ object StreamPrefetcher {
         if (eligible.isEmpty()) return emptyList()
 
         // Prefer strictly 4K in BEST_QUALITY, but allow 1080p+ safety-net backups if no 4K backups exist
-        // or the hard startup budget is tight so playback never hangs past 5 seconds.
+        // or the fast startup budget has elapsed.
         val qualityMatched = if (mode == SmartSourceMode.BEST_QUALITY && !allow1080pFallback) {
             val only4k = eligible.filter { (it.first?.quality ?: 0) >= Qualities.P2160.value }
             only4k.ifEmpty {
@@ -173,7 +173,6 @@ object StreamPrefetcher {
 
         // Pass 1: pick distinct CDN hosts first (different family from active first).
         for (item in ranked) {
-            if (chosen.size >= MAX_BACKUP_QUEUE) break
             val link = item.first ?: continue
             val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
             val canon = StreamProber.canonicalDedupeKey(link)
@@ -182,24 +181,21 @@ object StreamPrefetcher {
             usedCanonical.add(canon)
             chosen.add(item)
         }
-        // Pass 2: fill remaining rolling slots with other unique mirrors so we still get up to 6 backups.
-        if (chosen.size < MAX_BACKUP_QUEUE) {
-            for (item in ranked) {
-                if (chosen.size >= MAX_BACKUP_QUEUE) break
-                val link = item.first ?: continue
-                val canon = StreamProber.canonicalDedupeKey(link)
-                if (item !in chosen && usedCanonical.add(canon)) {
-                    chosen.add(item)
-                }
+        // Pass 2: append remaining unique mirrors with no hard cap so sets of 2 keep walking.
+        for (item in ranked) {
+            val link = item.first ?: continue
+            val canon = StreamProber.canonicalDedupeKey(link)
+            if (item !in chosen && usedCanonical.add(canon)) {
+                chosen.add(item)
             }
         }
         return chosen
     }
 
     /**
-     * Starts a staggered rolling pre-fetch queue of up to 6 backups (2 active at once for `1080p+`,
-     * 1 active at a time for 4K `BEST_QUALITY`). As soon as one backup finishes or fails, the next
-     * queued backup starts immediately.
+     * Walks [backups] in sequential pairs of 2 (for both `1080p+` and `4K` `BEST_QUALITY`).
+     * Stops immediately as soon as **1 backup finishes warming** (cancelling its in-flight sibling
+     * to save bandwidth and battery), or when all unique backups have been tried once.
      */
     fun startPrefetch(
         context: Context?,
@@ -216,39 +212,54 @@ object StreamPrefetcher {
         hedgedSwapFired.set(false)
         warmedLinks.clear()
         val byteBudget = if (mode == SmartSourceMode.BEST_QUALITY) PREFETCH_BYTES_4K else PREFETCH_BYTES_1080P
-        val maxConcurrent = if (mode == SmartSourceMode.BEST_QUALITY) MAX_CONCURRENT_4K else MAX_CONCURRENT_1080P
-        val semaphore = Semaphore(maxConcurrent)
 
         val coordinatorJob = scope.launch {
             delay(STAGGER_DELAY_MS)
             if (activeSessionToken.get() != sessionId) return@launch
 
-            backups.take(MAX_BACKUP_QUEUE).forEach { backup ->
-                val child = launch {
-                    semaphore.withPermit {
-                        if (activeSessionToken.get() != sessionId) return@withPermit
-                        val ext = backup.first ?: return@withPermit
-                        val ok = runCatching {
-                            warmLink(context, ext, sharedCache, byteBudget)
-                        }.getOrElse { t ->
-                            if (t is CancellationException) throw t
-                            Log.d(TAG, "Prefetch skipped for ${ext.url}: ${t.message}")
-                            false
-                        }
-                        if (ok && activeSessionToken.get() == sessionId) {
-                            warmedLinks.addIfAbsent(backup)
-                            Log.i(TAG, "Rolling backup warmed (${warmedLinks.size}/$MAX_BACKUP_QUEUE, ${ext.quality}p): ${ext.source}")
-                            onBackupWarmed(backup)
+            val pairs = backups.chunked(BATCH_SIZE)
+            for ((pairIdx, pair) in pairs.withIndex()) {
+                if (activeSessionToken.get() != sessionId || warmedLinks.isNotEmpty()) break
+                val foundInPair = AtomicBoolean(false)
+                coroutineScope {
+                    val pairJobs = CopyOnWriteArrayList<Job>()
+                    val jobs = pair.map { backup ->
+                        async {
+                            if (activeSessionToken.get() != sessionId || foundInPair.get()) return@async
+                            val ext = backup.first ?: return@async
+                            val ok = runCatching {
+                                warmLink(context, ext, sharedCache, byteBudget)
+                            }.getOrElse { t ->
+                                if (t is CancellationException) throw t
+                                Log.d(TAG, "Prefetch skipped for ${ext.url}: ${t.message}")
+                                false
+                            }
+                            if (ok && activeSessionToken.get() == sessionId && foundInPair.compareAndSet(false, true)) {
+                                warmedLinks.addIfAbsent(backup)
+                                Log.i(
+                                    TAG,
+                                    "Backup warmed in pair ${pairIdx + 1}/${pairs.size} (${ext.quality}p): ${ext.source}"
+                                )
+                                onBackupWarmed(backup)
+                                // Cancel only the sibling in this pair once 1 backup is ready.
+                                val selfJob = coroutineContext[Job]
+                                pairJobs.forEach { if (it !== selfJob) it.cancel() }
+                            }
+                        }.also { job ->
+                            pairJobs.add(job)
+                            activeJobs.add(job)
                         }
                     }
+                    runCatching { jobs.awaitAll() }
+                    activeJobs.removeAll(jobs.toSet())
                 }
-                activeJobs.add(child)
+                if (foundInPair.get() || warmedLinks.isNotEmpty()) break
             }
         }
         activeJobs.add(coordinatorJob)
     }
 
-    /** Pops the first already-warmed backup (if any) excluding [exclude] and blocked/stalled links. */
+    /** Pops the first already-warmed backup (if any) excluding [exclude] and blocked/stalled links/families. */
     fun popWarmedBackup(
         context: Context?,
         apiName: String?,
@@ -261,7 +272,8 @@ object StreamPrefetcher {
             if (cand == exclude || cand in erroredLinks || link == null) continue
             if (SourceSelectionStore.isLinkBlocked(context, apiName, link)) continue
             val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
-            if (cdn in stalledCdns) continue
+            val family = SourceHealthStore.stallFamilyKey(link)
+            if (cdn in stalledCdns || (family != null && family in stalledCdns)) continue
             warmedLinks.remove(cand)
             return cand
         }

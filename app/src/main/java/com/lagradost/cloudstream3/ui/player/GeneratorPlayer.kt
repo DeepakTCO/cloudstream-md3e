@@ -1069,8 +1069,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 preview = true,
                 autoPlay = explicitAutoPlay,
             )
-            // Option A: warm up a rolling queue of distinct backup CDN hosts/families in the background
-            // (1080p+ in Auto, 2160p first in Best) and swap at ~1.8s if Stream #1 still has no rendered frame.
+            // Option A: walk all eligible backup mirrors in sets of 2 (1080p+ in Auto, 2160p first
+            // in Best), stopping once 1 backup is warmed, and swap at ~1.8s if Stream #1 still has no frame.
             if (!isTorrent && url != null && ::viewModel.isInitialized && (explicitAutoPlay != false)) {
                 val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
                 val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
