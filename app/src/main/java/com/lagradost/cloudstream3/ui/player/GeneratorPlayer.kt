@@ -641,7 +641,24 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private fun scheduleHedgedSwapTimer(activeLink: VideoLink, startPos: Long?, retryAttempt: Int = 0) {
         cancelHedgedSwapTimer()
-        val delayMs = if (retryAttempt == 0) 1_800L else 400L
+        val is4k = (activeLink.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
+        val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(context)
+        val initialDelayMs = when {
+            strict4k -> 6_500L
+            is4k -> 4_500L
+            else -> 1_800L
+        }
+        val retryDelayMs = when {
+            strict4k -> 1_000L
+            is4k -> 800L
+            else -> 400L
+        }
+        val runnerUpWaitMs = when {
+            strict4k -> 8_000L
+            is4k -> 5_500L
+            else -> 2_400L
+        }
+        val delayMs = if (retryAttempt == 0) initialDelayMs else retryDelayMs
         val runnable = Runnable {
             hedgedSwapRunnable = null
             val ctx = context ?: return@Runnable
@@ -663,9 +680,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 val waitedSinceTap = if (playTapElapsedMs > 0L) {
                     android.os.SystemClock.elapsedRealtime() - playTapElapsedMs
                 } else {
-                    1_800L + retryAttempt * 400L
+                    initialDelayMs + retryAttempt * retryDelayMs
                 }
-                if (waitedSinceTap >= 2_400L || retryAttempt >= 2) {
+                if (waitedSinceTap >= runnerUpWaitMs || retryAttempt >= 2) {
                     swapTarget = popVerifiedRunnerUp(ctx, apiName, exclude = activeLink)
                 }
             }

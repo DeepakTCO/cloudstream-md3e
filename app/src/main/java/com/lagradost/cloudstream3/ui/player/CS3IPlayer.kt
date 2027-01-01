@@ -182,17 +182,50 @@ class CS3IPlayer : IPlayer {
     private var lastBandwidthSampleMs = 0L
     private val stallHandler = Handler(Looper.getMainLooper())
     private var stallFiredForCurrentLoad = false
-    private val stallRunnable = Runnable {
-        if (!stallFiredForCurrentLoad && hasStartedPlaying && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
-            stallFiredForCurrentLoad = true
-            onSustainedStall?.invoke()
+    private var reloadingForSameLink = false
+    private var lastBufferedPosAtArmMs = 0L
+    private var stallProgressExtensions = 0
+
+    private fun isCurrentLink4k(): Boolean =
+        (currentLink?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
+
+    private fun isStrict4kActive(): Boolean =
+        com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(
+            com.lagradost.cloudstream3.CloudStreamApp.context
+        )
+
+    private fun tryExtendForActiveBuffering(runnable: Runnable, extendMs: Long): Boolean {
+        val is4kOrReload = isCurrentLink4k() || isStrict4kActive() || reloadingForSameLink
+        if (!is4kOrReload || stallProgressExtensions >= 2) return false
+        val buffered = exoPlayer?.bufferedPosition ?: 0L
+        if (buffered > lastBufferedPosAtArmMs + 256L) {
+            stallProgressExtensions++
+            val delta = buffered - lastBufferedPosAtArmMs
+            lastBufferedPosAtArmMs = buffered
+            Log.i(TAG, "Extending stall watchdog by ${extendMs}ms; buffer advanced +${delta}ms (ext=$stallProgressExtensions)")
+            stallHandler.postDelayed(runnable, extendMs)
+            return true
+        }
+        return false
+    }
+
+    private val stallRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!stallFiredForCurrentLoad && (hasStartedPlaying || reloadingForSameLink) && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+                if (tryExtendForActiveBuffering(this, 8_000L)) return
+                stallFiredForCurrentLoad = true
+                onSustainedStall?.invoke()
+            }
         }
     }
-    private val startupWatchdogRunnable = Runnable {
-        if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
-            stallFiredForCurrentLoad = true
-            Log.w(TAG, "First-frame startup watchdog fired (>2.8s with no rendered frame); switching server")
-            onSustainedStall?.invoke()
+    private val startupWatchdogRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && !reloadingForSameLink && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+                if (tryExtendForActiveBuffering(this, 5_000L)) return
+                stallFiredForCurrentLoad = true
+                Log.w(TAG, "First-frame startup watchdog fired; switching server")
+                onSustainedStall?.invoke()
+            }
         }
     }
 
@@ -206,10 +239,24 @@ class CS3IPlayer : IPlayer {
         if (stallFiredForCurrentLoad || !isPlaying || userExplicitlyPaused || isPausedForBackground) return
         val link = currentLink ?: return
         if (link.type == ExtractorLinkType.MAGNET || link.type == ExtractorLinkType.TORRENT) return
-        if (!hasUsedFirstRender && !hasStartedPlaying) {
-            stallHandler.postDelayed(startupWatchdogRunnable, STARTUP_WATCHDOG_MS)
-        } else if (hasStartedPlaying) {
-            stallHandler.postDelayed(stallRunnable, SUSTAINED_STALL_MS)
+        lastBufferedPosAtArmMs = exoPlayer?.bufferedPosition ?: 0L
+        val is4k = isCurrentLink4k()
+        val strict4k = isStrict4kActive()
+        if (!hasUsedFirstRender && !hasStartedPlaying && !reloadingForSameLink) {
+            val delayMs = when {
+                strict4k -> STARTUP_WATCHDOG_STRICT_4K_MS
+                is4k -> STARTUP_WATCHDOG_4K_MS
+                else -> STARTUP_WATCHDOG_MS
+            }
+            stallHandler.postDelayed(startupWatchdogRunnable, delayMs)
+        } else if (hasStartedPlaying || reloadingForSameLink) {
+            val delayMs = when {
+                strict4k -> SUSTAINED_STALL_STRICT_4K_MS
+                is4k -> SUSTAINED_STALL_4K_MS
+                reloadingForSameLink -> RELOAD_STALL_MS
+                else -> SUSTAINED_STALL_MS
+            }
+            stallHandler.postDelayed(stallRunnable, delayMs)
         }
     }
 
@@ -416,6 +463,8 @@ class CS3IPlayer : IPlayer {
         isPausedForBackground = false
         hasStartedPlaying = false
         resumeOnReturn = false
+        reloadingForSameLink = false
+        stallProgressExtensions = 0
 
         pendingPreview = null
         if (link != null) {
@@ -795,6 +844,10 @@ class CS3IPlayer : IPlayer {
         Log.i(TAG, "releasePlayer")
         cancelStallTimer()
         stallFiredForCurrentLoad = false
+        stallProgressExtensions = 0
+        if (saveTime) {
+            reloadingForSameLink = false
+        }
         appliedEnglishTrackForLoad = false
         firedNonEnglishOnlyForLoad = false
         eventLooperIndex += 1
@@ -894,7 +947,12 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val STARTUP_WATCHDOG_MS = 2_800L
+        private const val STARTUP_WATCHDOG_4K_MS = 7_500L
+        private const val STARTUP_WATCHDOG_STRICT_4K_MS = 10_000L
         private const val SUSTAINED_STALL_MS = 7_500L
+        private const val SUSTAINED_STALL_4K_MS = 16_000L
+        private const val SUSTAINED_STALL_STRICT_4K_MS = 22_000L
+        private const val RELOAD_STALL_MS = 12_000L
         private const val CRONET_TIMEOUT_MS = 4_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
         private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
@@ -2500,6 +2558,8 @@ class CS3IPlayer : IPlayer {
                     when (playbackState) {
                         Player.STATE_READY -> {
                             cancelStallTimer()
+                            reloadingForSameLink = false
+                            stallProgressExtensions = 0
                             val nowMs = System.currentTimeMillis()
                             if (nowMs - lastBandwidthSampleMs >= 15_000L) {
                                 lastBandwidthSampleMs = nowMs
@@ -2586,6 +2646,8 @@ class CS3IPlayer : IPlayer {
         }
         Log.i(TAG, "Rendered first frame")
         hasUsedFirstRender = true
+        reloadingForSameLink = false
+        stallProgressExtensions = 0
         cancelStallTimer()
         onFirstFrameRendered?.invoke()
         pendingPreview?.invoke()
@@ -2938,7 +3000,7 @@ class CS3IPlayer : IPlayer {
 
     override fun reloadPlayer(context: Context) {
         Log.i(TAG, "reloadPlayer")
-
+        reloadingForSameLink = true
         releasePlayer(false)
         currentLink?.let {
             loadOnlinePlayer(context, it)
