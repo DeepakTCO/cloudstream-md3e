@@ -194,8 +194,15 @@ class CS3IPlayer : IPlayer {
             com.lagradost.cloudstream3.CloudStreamApp.context
         )
 
+    private fun isStrict4kPatientTimersEnabled(): Boolean =
+        com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kPatientTimersEnabled(
+            com.lagradost.cloudstream3.CloudStreamApp.context
+        )
+
     private fun tryExtendForActiveBuffering(runnable: Runnable, extendMs: Long): Boolean {
-        val is4kOrReload = isCurrentLink4k() || isStrict4kActive() || reloadingForSameLink
+        val strict4k = isStrict4kActive()
+        if (strict4k && !isStrict4kPatientTimersEnabled()) return false
+        val is4kOrReload = isCurrentLink4k() || strict4k || reloadingForSameLink
         if (!is4kOrReload || stallProgressExtensions >= 2) return false
         val buffered = exoPlayer?.bufferedPosition ?: 0L
         if (buffered > lastBufferedPosAtArmMs + 256L) {
@@ -211,7 +218,8 @@ class CS3IPlayer : IPlayer {
 
     private val stallRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!stallFiredForCurrentLoad && (hasStartedPlaying || reloadingForSameLink) && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+            val useReloadGrace = reloadingForSameLink && !(isStrict4kActive() && !isStrict4kPatientTimersEnabled())
+            if (!stallFiredForCurrentLoad && (hasStartedPlaying || useReloadGrace) && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
                 if (tryExtendForActiveBuffering(this, 8_000L)) return
                 stallFiredForCurrentLoad = true
                 onSustainedStall?.invoke()
@@ -220,7 +228,8 @@ class CS3IPlayer : IPlayer {
     }
     private val startupWatchdogRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && !reloadingForSameLink && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
+            val useReloadGrace = reloadingForSameLink && !(isStrict4kActive() && !isStrict4kPatientTimersEnabled())
+            if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && !useReloadGrace && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
                 if (tryExtendForActiveBuffering(this, 5_000L)) return
                 stallFiredForCurrentLoad = true
                 Log.w(TAG, "First-frame startup watchdog fired; switching server")
@@ -242,18 +251,22 @@ class CS3IPlayer : IPlayer {
         lastBufferedPosAtArmMs = exoPlayer?.bufferedPosition ?: 0L
         val is4k = isCurrentLink4k()
         val strict4k = isStrict4kActive()
-        if (!hasUsedFirstRender && !hasStartedPlaying && !reloadingForSameLink) {
+        val legacyStrict4kTimers = strict4k && !isStrict4kPatientTimersEnabled()
+        val useReloadGrace = reloadingForSameLink && !legacyStrict4kTimers
+        if (!hasUsedFirstRender && !hasStartedPlaying && !useReloadGrace) {
             val delayMs = when {
+                legacyStrict4kTimers -> STARTUP_WATCHDOG_MS
                 strict4k -> STARTUP_WATCHDOG_STRICT_4K_MS
                 is4k -> STARTUP_WATCHDOG_4K_MS
                 else -> STARTUP_WATCHDOG_MS
             }
             stallHandler.postDelayed(startupWatchdogRunnable, delayMs)
-        } else if (hasStartedPlaying || reloadingForSameLink) {
+        } else if (hasStartedPlaying || useReloadGrace) {
             val delayMs = when {
+                legacyStrict4kTimers -> SUSTAINED_STALL_MS
                 strict4k -> SUSTAINED_STALL_STRICT_4K_MS
                 is4k -> SUSTAINED_STALL_4K_MS
-                reloadingForSameLink -> RELOAD_STALL_MS
+                useReloadGrace -> RELOAD_STALL_MS
                 else -> SUSTAINED_STALL_MS
             }
             stallHandler.postDelayed(stallRunnable, delayMs)

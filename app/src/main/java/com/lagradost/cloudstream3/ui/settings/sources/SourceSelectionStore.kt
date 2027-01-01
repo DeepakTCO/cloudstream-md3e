@@ -81,6 +81,7 @@ object SourceSelectionStore {
         val pinnedExtensions: List<String> = emptyList(),
         val smartMode: String = SmartSourceMode.BALANCED.id,
         val bestQualityBehavior: String = BestQualityBehavior.FALLBACK_1080P.id,
+        val strict4kPatientTimers: Boolean = true,
         val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
@@ -860,6 +861,23 @@ object SourceSelectionStore {
     fun isStrict4kEnabled(context: Context?): Boolean =
         getSmartMode(context) == SmartSourceMode.BEST_QUALITY &&
             getBestQualityBehavior(context) == BestQualityBehavior.STRICT_4K
+
+    fun isStrict4kPatientTimersEnabled(context: Context?): Boolean =
+        ensureLoaded(context).strict4kPatientTimers
+
+    fun setStrict4kPatientTimersEnabled(context: Context?, enabled: Boolean) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.strict4kPatientTimers == enabled) return
+            current.copy(strict4kPatientTimers = enabled).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
 
     fun getAudioLanguageMode(context: Context?): AudioLanguageMode =
         AudioLanguageMode.fromId(ensureLoaded(context).audioLanguageMode)

@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -120,6 +121,7 @@ object SourcesSelectionScreen : Screen {
         val bestQualityBehavior = remember(config.bestQualityBehavior) {
             BestQualityBehavior.fromId(config.bestQualityBehavior)
         }
+        val strict4kPatientTimers = config.strict4kPatientTimers
         val audioLanguageMode = remember(config.audioLanguageMode) {
             AudioLanguageMode.fromId(config.audioLanguageMode)
         }
@@ -248,6 +250,11 @@ object SourcesSelectionScreen : Screen {
                             onBestQualityBehaviorChange = { newBehavior ->
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setBestQualityBehavior(context, newBehavior)
+                            },
+                            strict4kPatientTimers = strict4kPatientTimers,
+                            onStrict4kPatientTimersChange = { enabled ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setStrict4kPatientTimersEnabled(context, enabled)
                             },
                             audioLanguageMode = audioLanguageMode,
                             onAudioLanguageModeChange = { newMode ->
@@ -427,6 +434,8 @@ object SourcesSelectionScreen : Screen {
         onSmartModeChange: (SmartSourceMode) -> Unit,
         bestQualityBehavior: BestQualityBehavior,
         onBestQualityBehaviorChange: (BestQualityBehavior) -> Unit,
+        strict4kPatientTimers: Boolean,
+        onStrict4kPatientTimersChange: (Boolean) -> Unit,
         audioLanguageMode: AudioLanguageMode,
         onAudioLanguageModeChange: (AudioLanguageMode) -> Unit,
         lastDecision: SourceHealthStore.SelectionDecision?,
@@ -757,6 +766,47 @@ object SourcesSelectionScreen : Screen {
                                                 maxLines = 1,
                                             )
                                         }
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = bestQualityBehavior == BestQualityBehavior.STRICT_4K,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .clickable { onStrict4kPatientTimersChange(!strict4kPatientTimers) }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "Patient 4K Buffering",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = if (strict4kPatientTimers) {
+                                                    "Longer stall/swap timers, subtitle-reload grace, and active-buffer extensions"
+                                                } else {
+                                                    "Uses the original fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Switch(
+                                            checked = strict4kPatientTimers,
+                                            onCheckedChange = onStrict4kPatientTimersChange,
+                                        )
                                     }
                                 }
                             }

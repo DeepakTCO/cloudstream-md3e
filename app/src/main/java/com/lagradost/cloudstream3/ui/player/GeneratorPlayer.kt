@@ -643,18 +643,24 @@ class GeneratorPlayer : FullScreenPlayer() {
         cancelHedgedSwapTimer()
         val is4k = (activeLink.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
         val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(context)
+        val patientStrict4k = strict4k &&
+            com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kPatientTimersEnabled(context)
+        val legacyStrict4kTimers = strict4k && !patientStrict4k
         val initialDelayMs = when {
-            strict4k -> 6_500L
+            legacyStrict4kTimers -> 1_800L
+            patientStrict4k -> 6_500L
             is4k -> 4_500L
             else -> 1_800L
         }
         val retryDelayMs = when {
-            strict4k -> 1_000L
+            legacyStrict4kTimers -> 400L
+            patientStrict4k -> 1_000L
             is4k -> 800L
             else -> 400L
         }
         val runnerUpWaitMs = when {
-            strict4k -> 8_000L
+            legacyStrict4kTimers -> 2_400L
+            patientStrict4k -> 8_000L
             is4k -> 5_500L
             else -> 2_400L
         }
