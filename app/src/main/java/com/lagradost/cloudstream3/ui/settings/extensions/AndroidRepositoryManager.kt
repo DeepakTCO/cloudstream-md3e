@@ -14,8 +14,10 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginManager.deletePlugin
 import com.lagradost.cloudstream3.plugins.PluginManager.getPluginPath
 import com.lagradost.cloudstream3.plugins.PluginManager.unloadPlugin
+import com.lagradost.cloudstream3.plugins.RepositoryManager.NO_CACHE_HEADERS
 import com.lagradost.cloudstream3.plugins.RepositoryManager.PREBUILT_REPOSITORIES
 import com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository
+import com.lagradost.cloudstream3.plugins.RepositoryManager.bustCacheUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.convertRawGitUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepoUrl
 import com.lagradost.cloudstream3.plugins.RepositoryManager.removeRepository
@@ -79,8 +81,8 @@ object AndroidRepositoryManager : RepositoryManager {
             }
 
             val parsedRepository = app.get(
-                url = RepositoryManager.bustCacheUrl(url.trim()),
-                headers = RepositoryManager.NO_CACHE_HEADERS,
+                url = bustCacheUrl(url.trim()),
+                headers = NO_CACHE_HEADERS,
                 cacheTime = 0,
             ).parsed<com.lagradost.cloudstream3.plugins.Repository>()
 
@@ -105,8 +107,8 @@ object AndroidRepositoryManager : RepositoryManager {
             val plugins = parsedRepository.pluginLists.cmap { pluginListUrl ->
                 /** This should really be a list of size ~ 1 */
                 app.get(
-                    url = RepositoryManager.bustCacheUrl(pluginListUrl.trim()),
-                    headers = RepositoryManager.NO_CACHE_HEADERS,
+                    url = bustCacheUrl(pluginListUrl.trim()),
+                    headers = NO_CACHE_HEADERS,
                     cacheTime = 0,
                 ).parsed<Array<SitePlugin>>()
             }.flatMap { plugins ->
@@ -188,8 +190,8 @@ object AndroidRepositoryManager : RepositoryManager {
 
         tempFile.outputStream().use { writeStream ->
             app.get(
-                url = RepositoryManager.bustCacheUrl(source.pluginUrl.trim()),
-                headers = RepositoryManager.NO_CACHE_HEADERS,
+                url = bustCacheUrl(source.pluginUrl.trim()),
+                headers = NO_CACHE_HEADERS,
                 cacheTime = 0,
             ).body.use { body ->
                 val readStream = body.byteStream()
