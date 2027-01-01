@@ -767,7 +767,8 @@
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
-                                <HorizontalScrollView
+                                <com.lagradost.cloudstream3.widget.NestedHorizontalScrollView
+                                    android:id="@+id/result_filters_scroll"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
@@ -891,7 +892,7 @@
                                             android:textStyle="bold"
                                             tools:text="10 Episodes" />
                                     </LinearLayout>
-                                </HorizontalScrollView>
+                                </com.lagradost.cloudstream3.widget.NestedHorizontalScrollView>
 
                                 <ImageView
                                     android:id="@+id/result_batch_download_button"
