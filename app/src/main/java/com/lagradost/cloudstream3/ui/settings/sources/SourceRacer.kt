@@ -62,6 +62,7 @@ object SourceRacer {
         skippedReasons: MutableList<String>? = null,
         stalledCdns: Set<String> = emptySet(),
         allowNon4kFallback: Boolean = false,
+        strict4k: Boolean = (mode == SmartSourceMode.BEST_QUALITY && SourceSelectionStore.getBestQualityBehavior(context) == BestQualityBehavior.STRICT_4K),
     ): List<VideoLink> {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val usable = candidates.filter { item ->
@@ -108,9 +109,20 @@ object SourceRacer {
         }
         if (langFiltered.isEmpty()) return emptyList()
 
-        // In BEST_QUALITY, prefer 4K streams when non-stalled 4K exists and the hard 5s budget
-        // hasn't forced fast >=1080p fallback. In all other smart modes, enforce >=1080p floor.
-        val qualityFiltered = if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
+        // In Strict 4K, only ever target 4K (>=2160p) streams with zero 1080p fallback.
+        // In regular BEST_QUALITY, prefer 4K streams when non-stalled 4K exists and the fast budget
+        // hasn't forced >=1080p fallback. In all other smart modes, enforce >=1080p floor.
+        val qualityFiltered = if (strict4k) {
+            val only4k = langFiltered.filter { item ->
+                (item.first?.quality ?: 0) >= Qualities.P2160.value
+            }
+            if (skippedReasons != null && only4k.size < langFiltered.size) {
+                val dropped = langFiltered.size - only4k.size
+                skippedReasons.add("$dropped non-4K link(s) skipped (Strict 4K)")
+            }
+            if (only4k.isEmpty()) return emptyList()
+            only4k
+        } else if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
             val only4k = langFiltered.filter { item ->
                 (item.first?.quality ?: 0) >= Qualities.P2160.value
             }
@@ -308,7 +320,9 @@ object SourceRacer {
         stalledCdns: Set<String> = emptySet(),
         allowNon4kFallback: Boolean = false,
         patient: Boolean = false,
+        strict4k: Boolean = (mode == SmartSourceMode.BEST_QUALITY && SourceSelectionStore.getBestQualityBehavior(context) == BestQualityBehavior.STRICT_4K),
     ): RaceResult {
+        val effectiveAllowNon4kFallback = !strict4k && allowNon4kFallback
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val skipped = mutableListOf<String>()
         val ranked = rankCandidates(
@@ -323,7 +337,8 @@ object SourceRacer {
             audioMode = resolvedLangMode,
             skippedReasons = skipped,
             stalledCdns = stalledCdns,
-            allowNon4kFallback = allowNon4kFallback,
+            allowNon4kFallback = effectiveAllowNon4kFallback,
+            strict4k = strict4k,
         )
         if (ranked.isEmpty()) {
             return RaceResult(null, null, emptyList(), emptyList(), allProbesFailed = false)
@@ -365,8 +380,9 @@ object SourceRacer {
             return RaceResult(first, null, emptyList(), emptyList(), decision, runnerUps = ranked.drop(1))
         }
 
-        // Prepare the >=1080p pool so wave 2+ widens automatically if 4K links are slow/dead.
-        val broader1080Pool = if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
+        // Prepare the >=1080p pool so wave 2+ widens automatically if 4K links are slow/dead
+        // (disabled completely when Strict 4K is enabled).
+        val broader1080Pool = if (!strict4k && mode == SmartSourceMode.BEST_QUALITY && !effectiveAllowNon4kFallback) {
             rankCandidates(
                 context = context,
                 apiName = apiName,
@@ -379,6 +395,7 @@ object SourceRacer {
                 audioMode = resolvedLangMode,
                 stalledCdns = stalledCdns,
                 allowNon4kFallback = true,
+                strict4k = false,
             ).filter { StreamProber.isProbableHttpLink(it.first) }
         } else {
             emptyList()
@@ -396,11 +413,11 @@ object SourceRacer {
         val raceStartMs = System.currentTimeMillis()
         val fastCapMs = when {
             patient -> PATIENT_RACE_TIMEOUT_MS
-            allowNon4kFallback -> 1_400L
+            effectiveAllowNon4kFallback -> 1_400L
             else -> OVERALL_RACE_TIMEOUT_MS
         }
         val windowMs = when {
-            allowNon4kFallback || patient -> 0L
+            effectiveAllowNon4kFallback || patient -> 0L
             mode == SmartSourceMode.INSTANT -> 0L
             mode == SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
             mode == SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
@@ -494,7 +511,8 @@ object SourceRacer {
 
                             val is4k = next.link.quality >= Qualities.P2160.value
                             val stopEarly = when {
-                                usePatientProbe || allowNon4kFallback -> isGoodLang && isAtLeast1080
+                                strict4k -> isGoodLang && is4k
+                                usePatientProbe || effectiveAllowNon4kFallback -> isGoodLang && isAtLeast1080
                                 mode == SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
                                 mode == SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
                                 mode == SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
@@ -525,7 +543,7 @@ object SourceRacer {
             maxWaves = if (patient) PATIENT_MAX_WAVES else MAX_WAVES,
             capMs = fastCapMs,
             usePatientProbe = patient,
-            allowWidenPool = patient,
+            allowWidenPool = !strict4k && patient,
             retryTimedOut = false,
         )
 
@@ -539,7 +557,7 @@ object SourceRacer {
                     maxWaves = PATIENT_MAX_WAVES,
                     capMs = PATIENT_RACE_TIMEOUT_MS,
                     usePatientProbe = true,
-                    allowWidenPool = true,
+                    allowWidenPool = !strict4k,
                     retryTimedOut = false,
                 )
             }
@@ -548,13 +566,14 @@ object SourceRacer {
                     maxWaves = 2,
                     capMs = PATIENT_RACE_TIMEOUT_MS,
                     usePatientProbe = true,
-                    allowWidenPool = true,
+                    allowWidenPool = !strict4k,
                     retryTimedOut = true,
                 )
             }
         }
 
-        val usedEmergencyFallback = allowNon4kFallback || (!patient && (System.currentTimeMillis() - raceStartMs) >= fastCapMs)
+        val usedEmergencyFallback = !strict4k &&
+            (effectiveAllowNon4kFallback || (!patient && (System.currentTimeMillis() - raceStartMs) >= fastCapMs))
         if (verified.isNotEmpty()) {
             val rankedVerified = verified.sortedByDescending { probe ->
                 scoreVerifiedProbe(

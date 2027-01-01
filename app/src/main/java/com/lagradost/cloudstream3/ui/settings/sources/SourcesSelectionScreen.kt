@@ -2,9 +2,12 @@ package com.lagradost.cloudstream3.ui.settings.sources
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -113,6 +116,9 @@ object SourcesSelectionScreen : Screen {
         val healthVersion by SourceHealthStore.versionFlow.collectAsState()
         val smartMode = remember(config.smartMode) {
             SmartSourceMode.fromId(config.smartMode)
+        }
+        val bestQualityBehavior = remember(config.bestQualityBehavior) {
+            BestQualityBehavior.fromId(config.bestQualityBehavior)
         }
         val audioLanguageMode = remember(config.audioLanguageMode) {
             AudioLanguageMode.fromId(config.audioLanguageMode)
@@ -237,6 +243,11 @@ object SourcesSelectionScreen : Screen {
                             onSmartModeChange = { newMode ->
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setSmartMode(context, newMode)
+                            },
+                            bestQualityBehavior = bestQualityBehavior,
+                            onBestQualityBehaviorChange = { newBehavior ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setBestQualityBehavior(context, newBehavior)
                             },
                             audioLanguageMode = audioLanguageMode,
                             onAudioLanguageModeChange = { newMode ->
@@ -414,6 +425,8 @@ object SourcesSelectionScreen : Screen {
         qualitySummary: String,
         smartMode: SmartSourceMode,
         onSmartModeChange: (SmartSourceMode) -> Unit,
+        bestQualityBehavior: BestQualityBehavior,
+        onBestQualityBehaviorChange: (BestQualityBehavior) -> Unit,
         audioLanguageMode: AudioLanguageMode,
         onAudioLanguageModeChange: (AudioLanguageMode) -> Unit,
         lastDecision: SourceHealthStore.SelectionDecision?,
@@ -642,7 +655,13 @@ object SourcesSelectionScreen : Screen {
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = smartMode.description,
+                                text = if (smartMode == SmartSourceMode.BEST_QUALITY &&
+                                    bestQualityBehavior == BestQualityBehavior.STRICT_4K
+                                ) {
+                                    "Strictly targets and plays 4K (2160p) streams only"
+                                } else {
+                                    smartMode.description
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -677,6 +696,68 @@ object SourcesSelectionScreen : Screen {
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = smartMode == SmartSourceMode.BEST_QUALITY,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "4K Behavior",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = bestQualityBehavior.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    BestQualityBehavior.entries.forEach { behavior ->
+                                        val selected = behavior == bestQualityBehavior
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primary
+                                                    else androidx.compose.ui.graphics.Color.Transparent
+                                                )
+                                                .clickable { onBestQualityBehaviorChange(behavior) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = behavior.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

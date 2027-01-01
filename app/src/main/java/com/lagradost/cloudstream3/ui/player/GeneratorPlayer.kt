@@ -595,6 +595,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                     return@launch
                 }
+                val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(ctx)
                 val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
                     context = ctx,
                     apiName = apiName,
@@ -607,7 +608,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                     showKey = viewModel.currentShowKey(),
                     audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx),
                     stalledCdns = sessionStalledCdns.toSet(),
-                    allowNon4kFallback = true,
+                    allowNon4kFallback = !strict4k,
+                    strict4k = strict4k,
                 )
                 verifiedRunnerUps.clear()
                 verifiedRunnerUps.addAll(race.runnerUps.filterNot { isSessionExcluded(it) })
@@ -622,10 +624,14 @@ class GeneratorPlayer : FullScreenPlayer() {
                     continue
                 } else {
                     val fallbackNext = getNextLink()?.link
-                    if (fallbackNext != null && fallbackNext != active && !isSessionExcluded(fallbackNext)) {
+                    val meetsQuality = !strict4k || (fallbackNext?.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
+                    if (fallbackNext != null && fallbackNext != active && !isSessionExcluded(fallbackNext) && meetsQuality) {
                         loadLink(fallbackNext, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
                     } else {
-                        showToast("No other playable links found", Toast.LENGTH_SHORT)
+                        showToast(
+                            if (strict4k) "No other 4K streams found (Strict 4K)" else "No other playable links found",
+                            Toast.LENGTH_SHORT,
+                        )
                     }
                     return@launch
                 }
@@ -697,12 +703,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             stalledCdns = sessionStalledCdns,
         )?.takeUnless { isSessionExcluded(it) }?.let { return it }
 
+        val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(context)
         val iter = verifiedRunnerUps.iterator()
         var fallback: VideoLink? = null
         while (iter.hasNext()) {
             val cand = iter.next()
             val link = cand.first
             if (cand == exclude || cand in errored || isSessionExcluded(cand) ||
+                (strict4k && (link?.quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P2160.value) ||
                 com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(context, apiName, link)
             ) {
                 iter.remove()
@@ -734,6 +742,11 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
             viewModel.releasePriorityGate()
             scheduleAutoStart(tier = 2, delayMs = 1_200L)
+            return
+        }
+        val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(context)
+        if (strict4k && (fallbackLink.first?.quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P2160.value) {
+            showToast("No 4K stream found (Strict 4K is enabled)", Toast.LENGTH_LONG)
             return
         }
         // Scrapers finished and probes didn't confirm a fast winner: try the best un-errored link
@@ -814,16 +827,22 @@ class GeneratorPlayer : FullScreenPlayer() {
                         return@launch
                     }
                 }
+                val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(ctx)
                 val race = com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.raceBestLink(
                     context = ctx,
                     apiName = apiName,
                     candidates = candidates,
                     erroredLinks = viewModel.state.erroredLinks + active,
-                    mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
+                    mode = if (strict4k) {
+                        com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY
+                    } else {
+                        com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT
+                    },
                     contentBucket = bucket,
                     stalledCdns = sessionStalledCdns.toSet(),
-                    allowNon4kFallback = true,
+                    allowNon4kFallback = !strict4k,
                     patient = usePatient,
+                    strict4k = strict4k,
                 )
                 verifiedRunnerUps.clear()
                 verifiedRunnerUps.addAll(race.runnerUps)
@@ -1258,6 +1277,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             // in Best), stopping once 1 backup is warmed, and swap at ~1.8s if Stream #1 still has no frame.
             if (!isTorrent && url != null && ::viewModel.isInitialized && (explicitAutoPlay != false)) {
                 val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
+                val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(ctx)
                 val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
                 val apiName = viewModel.currentApiName()
                 val bucket = viewModel.currentContentBucket()
@@ -1271,7 +1291,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                     mode = mode,
                     audioMode = audioMode,
                     contentBucket = bucket,
-                    allow1080pFallback = isPastFastBudget(),
+                    allow1080pFallback = !strict4k && isPastFastBudget(),
+                    strict4k = strict4k,
                 )
                 if (backups.isNotEmpty()) {
                     com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.startPrefetch(
@@ -2530,22 +2551,35 @@ class GeneratorPlayer : FullScreenPlayer() {
         val lastPlayedUrl = cachedEntry?.lastPlayedUrl
 
         val links = viewModel.state.sortLinks(apiName)
+        val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
+        val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(ctx)
         val preferredCachedLink = lastPlayedUrl?.let { targetUrl ->
             links.firstOrNull {
-                it.link.first?.url == targetUrl && it.shouldUseLink && !isSessionExcluded(it.link)
+                it.link.first?.url == targetUrl &&
+                    it.shouldUseLink &&
+                    !isSessionExcluded(it.link) &&
+                    (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value)
             }?.link
         }
-        val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
         val firstAvailableLink = preferredCachedLink ?: links.firstOrNull {
-            it.shouldUseLink && !isSessionExcluded(it.link)
+            it.shouldUseLink &&
+                !isSessionExcluded(it.link) &&
+                (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value)
         }?.link
         if (firstAvailableLink == null) {
             if (viewModel.state.loading is Resource.Loading) {
                 viewModel.releasePriorityGate()
                 if (!notifiedStillSearching) {
                     notifiedStillSearching = true
-                    showToast("Still searching for a fast stream…", Toast.LENGTH_SHORT)
+                    showToast(
+                        if (strict4k) "Searching for a 4K stream…" else "Still searching for a fast stream…",
+                        Toast.LENGTH_SHORT,
+                    )
                 }
+                return
+            }
+            if (strict4k && links.any { it.shouldUseLink && !isSessionExcluded(it.link) }) {
+                showToast("No 4K stream found (Strict 4K is enabled)", Toast.LENGTH_LONG)
                 return
             }
             noLinksFound()
@@ -2565,6 +2599,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val usableCandidates = viewModel.state.links.filter {
             it !in viewModel.state.erroredLinks &&
                 !isSessionExcluded(it) &&
+                (!strict4k || (it.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value) &&
                 !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(ctx, apiName, it.first)
         }
         val wants4kUpgrade = mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY &&
@@ -2590,7 +2625,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     ctx,
                     preferredUrl = lastPlayedUrl,
                     stalledCdns = sessionStalledCdns.toSet(),
-                    allowNon4kFallback = isPastFastBudget(),
+                    allowNon4kFallback = !strict4k && isPastFastBudget(),
                 )
                 if (!isAdded || isPlayerActive.get()) return@launch
                 if (race.allProbesFailed) {
@@ -2598,6 +2633,10 @@ class GeneratorPlayer : FullScreenPlayer() {
                     return@launch
                 }
                 val chosen = race.winner?.takeUnless { isSessionExcluded(it) } ?: firstAvailableLink
+                if (strict4k && (chosen.first?.quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P2160.value) {
+                    showToast("No 4K stream found (Strict 4K is enabled)", Toast.LENGTH_LONG)
+                    return@launch
+                }
                 verifiedRunnerUps.clear()
                 verifiedRunnerUps.addAll(race.runnerUps.filterNot { isSessionExcluded(it) })
                 if (!isPlayerActive.compareAndSet(false, true)) return@launch
@@ -4614,6 +4653,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 }
                             }
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY -> {
+                                val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(ctx)
                                 val waitedMs = if (playTapElapsedMs > 0L) {
                                     android.os.SystemClock.elapsedRealtime() - playTapElapsedMs
                                 } else {
@@ -4621,6 +4661,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 }
                                 when {
                                     hasHealthy4k -> scheduleAutoStart(tier = 0, delayMs = 200L)
+                                    strict4k && isStillLoading -> cancelAutoStart()
                                     isStillLoading && waitedMs < 1_800L -> {
                                         // Wait up to 1.8s for a 4K stream while scrapers are searching,
                                         // then fall back to fast 1080p+ to honor the <=5s startup budget.

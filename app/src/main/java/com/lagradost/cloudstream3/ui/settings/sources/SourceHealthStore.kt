@@ -45,6 +45,24 @@ enum class SmartSourceMode(val id: String, val label: String, val description: S
     }
 }
 
+enum class BestQualityBehavior(val id: String, val label: String, val description: String) {
+    FALLBACK_1080P(
+        id = "fallback_1080p",
+        label = "Allow 1080p",
+        description = "Targets 4K first, then switches to 1080p if no fast 4K server is available",
+    ),
+    STRICT_4K(
+        id = "strict_4k",
+        label = "Strict 4K",
+        description = "Only targets and plays 4K (2160p) streams — never falls back to 1080p",
+    );
+
+    companion object {
+        fun fromId(raw: String?): BestQualityBehavior =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: FALLBACK_1080P
+    }
+}
+
 enum class ContentBucket(val id: String) {
     MOVIE("movie"),
     SERIES("series"),
