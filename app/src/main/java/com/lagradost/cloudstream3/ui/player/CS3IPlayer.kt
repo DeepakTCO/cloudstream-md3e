@@ -252,7 +252,7 @@ class CS3IPlayer : IPlayer {
      * unmodified (no custom AudioProcessor, no custom AudioSink at all).
      */
     var compressor: DynamicRangeCompressor? = null
-        private set
+        internal set
 
     private var lastMuteVolume: Float = 1.0f
 

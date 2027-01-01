@@ -44,7 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import com.lagradost.cloudstream4.haptics.HapticEvent
-import com.lagradost.cloudstream4.haptics.LocalHaptics
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
@@ -612,7 +612,7 @@ object ExtensionsScreen : Screen {
         }
 
         val repoCtx = LocalContext.current
-        val haptics = LocalHaptics.current
+        val haptics = rememberAppHaptics()
         LaunchedEffect(repoCtx) { RepositoryOrderStore.ensureLoaded(repoCtx) }
         val pinnedUrls by RepositoryOrderStore.pinnedUrlsFlow.collectAsState()
         val orderedRepos = remember(state.repositories.sorted, state.repositories, pinnedUrls) {

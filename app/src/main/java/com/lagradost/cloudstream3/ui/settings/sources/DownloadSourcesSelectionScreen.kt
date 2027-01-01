@@ -49,19 +49,19 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream4.compose.DockInsets
-import com.lagradost.cloudstream4.compose.LocalBackPress
 import com.lagradost.cloudstream4.compose.Screen
 import com.lagradost.cloudstream4.haptics.HapticEvent
-import com.lagradost.cloudstream4.haptics.LocalHaptics
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import com.mihon.material.AppBar
 import com.mihon.material.Scaffold
+import com.mihon.presentation.LocalBackPress
 
 object DownloadSourcesSelectionScreen : Screen {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     override fun Content() {
         val context = LocalContext.current
-        val haptics = LocalHaptics.current
+        val haptics = rememberAppHaptics()
         val handleBack = LocalBackPress.current
         val dockObstruction = with(LocalDensity.current) { DockInsets.heightPx.toDp() }
 
