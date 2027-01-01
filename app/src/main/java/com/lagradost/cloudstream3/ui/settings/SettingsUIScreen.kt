@@ -80,6 +80,10 @@ object SettingsUIScreen : SearchableSettings {
             SplashPreferences.KEY_MATERIAL_YOU,
             true,
         )
+        val carouselHeroBanner = androidStore.getBoolean(
+            HorizontalCarouselPrefs.KEY_HERO_BANNER,
+            true,
+        )
         val carouselContinueWatching = androidStore.getBoolean(
             HorizontalCarouselPrefs.KEY_HOME_CONTINUE_WATCHING,
             true,
@@ -185,6 +189,12 @@ object SettingsUIScreen : SearchableSettings {
             Preference.PreferenceGroup(
                 title = "Horizontal carousel",
                 preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = carouselHeroBanner,
+                        icon = painterResource(R.drawable.baseline_theaters_24),
+                        title = "Hero banner",
+                        subtitle = "Contract and fade the hero banner smoothly while swiping",
+                    ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = carouselContinueWatching,
                         icon = painterResource(R.drawable.ic_baseline_play_arrow_24),

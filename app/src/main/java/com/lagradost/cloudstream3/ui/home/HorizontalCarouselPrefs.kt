@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
  * so scroll frames perform a single lock-free map/boolean lookup with zero disk I/O.
  */
 object HorizontalCarouselPrefs {
+    const val KEY_HERO_BANNER = "carousel_hero_banner"
     const val KEY_HOME_CONTINUE_WATCHING = "carousel_home_continue_watching"
     const val KEY_HOME_BOOKMARKS = "carousel_home_bookmarks"
     const val KEY_HOME_ROWS = "carousel_home_rows"
@@ -19,6 +20,7 @@ object HorizontalCarouselPrefs {
     const val KEY_RESULT_CAST = "carousel_result_cast"
 
     private val allKeys = arrayOf(
+        KEY_HERO_BANNER,
         KEY_HOME_CONTINUE_WATCHING,
         KEY_HOME_BOOKMARKS,
         KEY_HOME_ROWS,

@@ -11,22 +11,23 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Applies a Metrolist-style Material 3 Expressive horizontal carousel mask & caption fade
- * to any horizontal [RecyclerView] without altering full-size poster widths or heights.
+ * High-refresh (120Hz) Metrolist-style Material 3 Expressive horizontal carousel effect
+ * for horizontal [RecyclerView] rows without altering full-size poster widths or heights.
  *
- * How it works:
- * - Cards fully inside the viewport remain 100% untouched (exact original size, radius, alpha).
- * - Cards entering the trailing edge zone smoothly contract into narrower rounded-rectangle /
- *   pill masks (keeping full height and unscaled centered artwork), packed tightly with the
- *   exact same spacing as resting items.
- * - Captions/titles fade using Metrolist's CarouselCaption formula:
- *   `alpha = ((visibleWidth / itemWidth - 0.5f) * 2f).coerceIn(0f, 1f)`.
- * - As the user scrolls to the very end of a row, contracted items smoothly bloom back to
- *   full width so the final item is always fully readable.
- * - Performs zero layout-param mutations and zero per-frame allocations during scroll.
+ * Performance guarantees for locked 120Hz scrolling:
+ * - Zero `requestLayout()`, zero `layoutParams` mutations, zero per-frame allocations.
+ * - Eliminates Skia `saveLayerAlpha` offscreen passes by disabling overlapping rendering on
+ *   leaf caption/shadow views and skipping invisible children.
+ * - Uses exact 1px-stepped `inset + visInt` outline bounds synced directly with `translationX`
+ *   so there is zero 2px rounding jitter or horizontal micro-shutter.
+ * - Uses O(1) end-of-list detection (`findViewByPosition(itemCount - 1)`) instead of traversing
+ *   all items with `computeHorizontalScrollRange/Extent/Offset` on every scroll tick.
+ * - Disables redundant nested scrolling and `ItemAnimator` overhead on carousel rows.
+ * - Applies transforms synchronously on child attach during flings (no 1-frame `post()` lag).
  */
 object HorizontalCarouselEffect {
 
@@ -41,6 +42,8 @@ object HorizontalCarouselEffect {
     // Matches Metrolist's HorizontalMultiBrowseCarousel visual rhythm (2 full + 1 medium + 1 pill).
     private const val MEDIUM_RATIO = 0.64f
     private const val SMALL_RATIO = 0.36f
+    private const val ALPHA_EPSILON = 0.004f
+    private const val RADIUS_EPSILON = 0.25f
 
     /**
      * Attaches (or updates) the carousel controller on [recyclerView] for the given [prefKey].
@@ -92,10 +95,15 @@ object HorizontalCarouselEffect {
         val mode: CardMode,
     ) {
         var isModified = false
+        var lastShiftX = Float.NaN
+        var lastAlpha = 1f
         var lastInset = -1
-        var lastMaskW = -1
+        var lastRight = -1
         var lastRadius = -1f
-        var lastClipW = -1
+        var lastSecInset = -1
+        var lastSecRight = -1
+        var lastClipInset = -1
+        var lastClipRight = -1
 
         val clipRect = Rect()
         val maskOutline = PillOutlineProvider()
@@ -118,13 +126,13 @@ object HorizontalCarouselEffect {
                 itemView.findViewById(R.id.text_rating),
                 itemView.findViewById(R.id.text_flag),
                 itemView.findViewById(R.id.watchProgress),
-            ).toTypedArray()
+            ).onEach(::disableOverlappingLayerIfSafe).toTypedArray()
         } else {
             listOfNotNull<View>(
                 itemView.findViewById(R.id.actor_name),
                 itemView.findViewById(R.id.voice_actor_name),
                 itemView.findViewById(R.id.actor_extra),
-            ).toTypedArray()
+            ).onEach(::disableOverlappingLayerIfSafe).toTypedArray()
         }
 
         // Cast mode references
@@ -144,35 +152,45 @@ object HorizontalCarouselEffect {
         val originalSecondaryOutline: ViewOutlineProvider? = castSecondaryHolder?.outlineProvider
         val originalSecondaryClip: Boolean = castSecondaryHolder?.clipToOutline ?: false
 
-        fun applyContracted(visibleWidth: Float, fullWidth: Float, shiftX: Float) {
-            val safeRatio = (visibleWidth / fullWidth).coerceIn(0f, 1f)
-            val visInt = visibleWidth.roundToInt().coerceIn(0, fullWidth.roundToInt())
+        private fun disableOverlappingLayerIfSafe(view: View) {
+            // Avoid expensive offscreen saveLayerAlpha passes on leaf views without backgrounds.
+            if (view.background == null && view !is ViewGroup) {
+                view.forceHasOverlappingRendering(false)
+            }
+        }
+
+        fun applyContracted(
+            visInt: Int,
+            inset: Int,
+            right: Int,
+            safeRatio: Float,
+            shiftX: Float,
+        ) {
             val alpha = captionAlpha(safeRatio)
 
-            itemView.translationX = shiftX
+            if (shiftX != lastShiftX) {
+                itemView.translationX = shiftX
+                lastShiftX = shiftX
+            }
 
             if (mode == CardMode.POSTER) {
                 val card = backgroundCard ?: return
-                val cardW = card.width
                 val cardH = card.height
-                if (cardW <= 0 || cardH <= 0) return
+                if (cardH <= 0) return
 
-                val inset = ((cardW - visInt) / 2).coerceIn(0, cardW / 2)
-                val right = (cardW - inset).coerceAtLeast(inset)
-                val radius = posterCornerRadius.coerceAtMost((right - inset) * 0.5f)
-
+                val radius = posterCornerRadius.coerceAtMost(visInt * 0.5f)
                 if (!isModified || card.outlineProvider !== maskOutline) {
                     card.outlineProvider = maskOutline
                     card.clipToOutline = true
                 }
-                if (inset != lastInset || right != lastMaskW || radius != lastRadius) {
+                if (inset != lastInset || right != lastRight || abs(radius - lastRadius) > RADIUS_EPSILON) {
                     maskOutline.left = inset
                     maskOutline.right = right
                     maskOutline.height = cardH
                     maskOutline.cornerRadius = radius
                     card.invalidateOutline()
                     lastInset = inset
-                    lastMaskW = right
+                    lastRight = right
                     lastRadius = radius
                 }
 
@@ -181,41 +199,40 @@ object HorizontalCarouselEffect {
                 if (!posterMaskIsRoot) {
                     val outerW = itemView.width
                     val outerH = itemView.height
-                    val outerInset = ((outerW - visInt) / 2).coerceIn(0, outerW / 2)
-                    val outerRight = (outerW - outerInset).coerceAtLeast(outerInset)
-                    if (outerRight != lastClipW) {
-                        clipRect.set(outerInset, 0, outerRight, outerH)
-                        itemView.clipBounds = clipRect
-                        lastClipW = outerRight
+                    if (outerW > 0 && outerH > 0) {
+                        val oInset = inset.coerceIn(0, outerW)
+                        val oRight = right.coerceIn(oInset, outerW)
+                        if (oInset != lastClipInset || oRight != lastClipRight) {
+                            clipRect.set(oInset, 0, oRight, outerH)
+                            itemView.clipBounds = clipRect
+                            lastClipInset = oInset
+                            lastClipRight = oRight
+                        }
                     }
                 }
-
-                for (v in captionViews) {
-                    if (v.alpha != alpha) v.alpha = alpha
-                }
             } else {
-                // CAST mode: shrink circular avatar smoothly into a vertical rounded pill.
+                // CAST mode: morph circular avatar smoothly into a vertical rounded pill.
                 val primary = castPrimaryHolder
                 if (primary != null && primary.width > 0 && primary.height > 0) {
                     val pw = primary.width
                     val ph = primary.height
                     val pVis = (pw * safeRatio).roundToInt().coerceIn(0, pw)
-                    val pInset = ((pw - pVis) / 2).coerceIn(0, pw / 2)
-                    val pRight = (pw - pInset).coerceAtLeast(pInset)
+                    val pInset = ((pw - pVis) / 2).coerceIn(0, pw)
+                    val pRight = (pInset + pVis).coerceIn(pInset, pw)
                     val pRadius = ph * 0.5f
 
                     if (!isModified || primary.outlineProvider !== maskOutline) {
                         primary.outlineProvider = maskOutline
                         primary.clipToOutline = true
                     }
-                    if (pInset != lastInset || pRight != lastMaskW || pRadius != lastRadius) {
+                    if (pInset != lastInset || pRight != lastRight || pRadius != lastRadius) {
                         maskOutline.left = pInset
                         maskOutline.right = pRight
                         maskOutline.height = ph
                         maskOutline.cornerRadius = pRadius
                         primary.invalidateOutline()
                         lastInset = pInset
-                        lastMaskW = pRight
+                        lastRight = pRight
                         lastRadius = pRadius
                     }
                 }
@@ -225,22 +242,32 @@ object HorizontalCarouselEffect {
                     val sw = secondary.width
                     val sh = secondary.height
                     val sVis = (sw * safeRatio).roundToInt().coerceIn(0, sw)
-                    val sInset = ((sw - sVis) / 2).coerceIn(0, sw / 2)
-                    val sRight = (sw - sInset).coerceAtLeast(sInset)
+                    val sInset = ((sw - sVis) / 2).coerceIn(0, sw)
+                    val sRight = (sInset + sVis).coerceIn(sInset, sw)
                     if (!isModified || secondary.outlineProvider !== secondaryMaskOutline) {
                         secondary.outlineProvider = secondaryMaskOutline
                         secondary.clipToOutline = true
                     }
-                    secondaryMaskOutline.left = sInset
-                    secondaryMaskOutline.right = sRight
-                    secondaryMaskOutline.height = sh
-                    secondaryMaskOutline.cornerRadius = sh * 0.5f
-                    secondary.invalidateOutline()
+                    if (sInset != lastSecInset || sRight != lastSecRight) {
+                        secondaryMaskOutline.left = sInset
+                        secondaryMaskOutline.right = sRight
+                        secondaryMaskOutline.height = sh
+                        secondaryMaskOutline.cornerRadius = sh * 0.5f
+                        secondary.invalidateOutline()
+                        lastSecInset = sInset
+                        lastSecRight = sRight
+                    }
                 }
+            }
 
+            // Skip invisible children and sub-epsilon changes to minimize RenderNode dirty writes.
+            if (abs(alpha - lastAlpha) > ALPHA_EPSILON || (!isModified && alpha < 1f)) {
                 for (v in captionViews) {
-                    if (v.alpha != alpha) v.alpha = alpha
+                    if (v.visibility == View.VISIBLE) {
+                        v.alpha = alpha
+                    }
                 }
+                lastAlpha = alpha
             }
 
             isModified = true
@@ -249,7 +276,9 @@ object HorizontalCarouselEffect {
         fun reset() {
             if (!isModified) return
             itemView.translationX = 0f
-            itemView.clipBounds = null
+            if (!posterMaskIsRoot || lastClipRight != -1) {
+                itemView.clipBounds = null
+            }
 
             if (mode == CardMode.POSTER) {
                 backgroundCard?.let { card ->
@@ -270,14 +299,21 @@ object HorizontalCarouselEffect {
                 }
             }
 
-            for (v in captionViews) {
-                if (v.alpha != 1f) v.alpha = 1f
+            if (lastAlpha < 1f) {
+                for (v in captionViews) {
+                    if (v.alpha != 1f) v.alpha = 1f
+                }
             }
 
+            lastShiftX = Float.NaN
+            lastAlpha = 1f
             lastInset = -1
-            lastMaskW = -1
+            lastRight = -1
             lastRadius = -1f
-            lastClipW = -1
+            lastSecInset = -1
+            lastSecRight = -1
+            lastClipInset = -1
+            lastClipRight = -1
             isModified = false
         }
     }
@@ -326,6 +362,9 @@ object HorizontalCarouselEffect {
         fun install() {
             if (installed) return
             installed = true
+            // Eliminate nested-scroll parent dispatch & ItemAnimator overhead during 120Hz flings.
+            recyclerView.isNestedScrollingEnabled = false
+            recyclerView.itemAnimator = null
             recyclerView.addOnScrollListener(this)
             recyclerView.addOnChildAttachStateChangeListener(this)
             recyclerView.addOnLayoutChangeListener(this)
@@ -350,7 +389,12 @@ object HorizontalCarouselEffect {
         }
 
         override fun onChildViewAttachedToWindow(view: View) {
-            scheduleApply()
+            // Apply synchronously when already laid out to avoid 1-frame fling pop-in.
+            if (recyclerView.width > 0 && view.width > 0) {
+                applyCarouselTransforms()
+            } else {
+                scheduleApply()
+            }
         }
 
         override fun onChildViewDetachedFromWindow(view: View) {
@@ -402,6 +446,35 @@ object HorizontalCarouselEffect {
             }
         }
 
+        /**
+         * O(1) end-of-list blend factor:
+         * - 1f while scrolling through the list (last item not laid out yet)
+         * - smoothsteps 1f -> 0f as the final card arrives inside the trailing viewport edge
+         * - 0f when the entire list fits on screen without scrolling
+         */
+        private fun computeEffectStrength(
+            lm: LinearLayoutManager,
+            isRtl: Boolean,
+            viewportStart: Float,
+            viewportEnd: Float,
+            slot: Float,
+            halfGap: Float,
+        ): Float {
+            val itemCount = lm.itemCount
+            if (itemCount <= 0) return 0f
+
+            val lastChild = lm.findViewByPosition(itemCount - 1) ?: return 1f
+            val remaining = if (!isRtl) {
+                (lastChild.right.toFloat() + halfGap) - viewportEnd
+            } else {
+                viewportStart - (lastChild.left.toFloat() - halfGap)
+            }
+
+            if (remaining <= 0f) return 0f
+            val raw = (remaining / slot).coerceIn(0f, 1f)
+            return raw * raw * (3f - 2f * raw)
+        }
+
         private fun applyCarouselTransforms() {
             val childCount = recyclerView.childCount
             if (childCount == 0) return
@@ -424,7 +497,6 @@ object HorizontalCarouselEffect {
             val viewportWidth = viewportEnd - viewportStart
             if (viewportWidth <= 0f) return
 
-            // Sample first laid-out item to get exact native card width & spacing.
             val sampleChild = recyclerView.getChildAt(0) ?: return
             val itemW = sampleChild.width.toFloat()
             if (itemW <= 0f) return
@@ -437,47 +509,39 @@ object HorizontalCarouselEffect {
             // Keep peeking pill cards pre-laid-out just past the trailing edge (no pop-in).
             updateExtraLayoutSpace((slot * 1.45f).roundToInt())
 
-            // Non-scrollable lists keep every card at 100% full width.
-            val scrollRange = recyclerView.computeHorizontalScrollRange()
-            val scrollExtent = recyclerView.computeHorizontalScrollExtent()
-            val maxScroll = (scrollRange - scrollExtent).coerceAtLeast(0)
-            if (maxScroll <= 0) {
-                resetAllChildren()
-                return
-            }
-
-            val scrollOffset = recyclerView.computeHorizontalScrollOffset().coerceIn(0, maxScroll)
-            val remainingScroll = (maxScroll - scrollOffset).coerceAtLeast(0)
-
-            // Smoothly bloom the final cards back to 100% full width when reaching the row end.
-            val rawEndBlend = (remainingScroll.toFloat() / slot).coerceIn(0f, 1f)
-            val effectStrength = rawEndBlend * rawEndBlend * (3f - 2f * rawEndBlend)
+            val effectStrength = computeEffectStrength(
+                lm = lm,
+                isRtl = isRtl,
+                viewportStart = viewportStart,
+                viewportEnd = viewportEnd,
+                slot = slot,
+                halfGap = gap * 0.5f,
+            )
             if (effectStrength <= 0.001f) {
                 resetAllChildren()
                 return
             }
 
-            // Use 2-stage contraction (full -> medium -> small pill) whenever at least ~2.5 slots
-            // fit in the viewport; otherwise fall back to a clean 1-stage trailing pill contraction
-            // so even huge landscape cards never shrink the leading card.
             val useTwoStage = viewportWidth >= slot * 2.5f
             val anchor = if (useTwoStage) {
                 viewportEnd - 2f * slot
             } else {
                 viewportEnd - slot
             }
+            val anchorRtl = viewportStart + (viewportEnd - anchor)
 
             for (i in 0 until childCount) {
                 val child = recyclerView.getChildAt(i) ?: continue
-                val childW = child.width.toFloat()
-                if (childW <= 0f) continue
+                val childWInt = child.width
+                if (childWInt <= 0) continue
+                val childW = childWInt.toFloat()
 
                 val state = getOrCreateState(child)
 
                 val d = if (!isRtl) {
                     child.left.toFloat() - anchor
                 } else {
-                    (viewportStart + (viewportEnd - anchor)) - child.right.toFloat()
+                    anchorRtl - child.right.toFloat()
                 }
 
                 if (d <= 0.5f) {
@@ -494,7 +558,7 @@ object HorizontalCarouselEffect {
                             // Stage 1: Full (100%) -> Medium (64%)
                             val t = d / slot
                             targetWidth = lerp(childW, childW * MEDIUM_RATIO, t)
-                            targetPackedLeading = if (!isRtl) anchor + d else (viewportStart + (viewportEnd - anchor)) - d
+                            targetPackedLeading = if (!isRtl) anchor + d else anchorRtl - d
                         }
 
                         d <= 2f * slot -> {
@@ -504,7 +568,7 @@ object HorizontalCarouselEffect {
                             val sW = childW * SMALL_RATIO
                             targetWidth = lerp(mW, sW, t)
                             val leadOffset = slot + t * (mW + gap)
-                            targetPackedLeading = if (!isRtl) anchor + leadOffset else (viewportStart + (viewportEnd - anchor)) - leadOffset
+                            targetPackedLeading = if (!isRtl) anchor + leadOffset else anchorRtl - leadOffset
                         }
 
                         else -> {
@@ -515,14 +579,14 @@ object HorizontalCarouselEffect {
                             val leadOffset = slot + (mW + gap) + t * (sW + gap)
                             val edgeDist = (2f * slot) - leadOffset
                             targetWidth = edgeDist.coerceIn(0f, sW)
-                            targetPackedLeading = if (!isRtl) anchor + leadOffset else (viewportStart + (viewportEnd - anchor)) - leadOffset
+                            targetPackedLeading = if (!isRtl) anchor + leadOffset else anchorRtl - leadOffset
                         }
                     }
                 } else {
                     // Single-stage fallback for very wide landscape cards on narrow screens.
                     val t = (d / slot).coerceIn(0f, 2f)
                     if (t <= 1f) {
-                        targetPackedLeading = if (!isRtl) anchor + d else (viewportStart + (viewportEnd - anchor)) - d
+                        targetPackedLeading = if (!isRtl) anchor + d else anchorRtl - d
                         val edgeDist = if (!isRtl) {
                             viewportEnd - targetPackedLeading
                         } else {
@@ -533,7 +597,7 @@ object HorizontalCarouselEffect {
                         val t2 = (t - 1f).coerceIn(0f, 1.5f)
                         val mW = childW * MEDIUM_RATIO
                         val leadOffset = slot + t2 * (mW + gap)
-                        targetPackedLeading = if (!isRtl) anchor + leadOffset else (viewportStart + (viewportEnd - anchor)) - leadOffset
+                        targetPackedLeading = if (!isRtl) anchor + leadOffset else anchorRtl - leadOffset
                         val edgeDist = if (!isRtl) {
                             viewportEnd - targetPackedLeading
                         } else {
@@ -545,23 +609,28 @@ object HorizontalCarouselEffect {
 
                 // Affine blend keeps the inter-card gap exact even while blooming at row end.
                 val finalWidth = lerp(childW, targetWidth, effectStrength).coerceIn(0f, childW)
-                if (finalWidth >= childW - 0.5f) {
+                val visInt = finalWidth.roundToInt().coerceIn(0, childWInt)
+                if (visInt >= childWInt) {
                     state.reset()
                     continue
                 }
 
-                // Because the rounded pill outline is CENTERED inside the view (keeping artwork
-                // dead-center & unscaled with zero image translation!), compensate by `centerInset`.
-                val centerInset = (childW - finalWidth) * 0.5f
+                // Exact 1px-stepped centered mask bounds (fixes 2px truncation jump!).
+                val inset = ((childWInt - visInt) / 2).coerceIn(0, childWInt)
+                val right = (inset + visInt).coerceIn(inset, childWInt)
+
+                // Anchor shiftX to the exact mask edge (`inset` / `childWInt - right`) so
+                // float translation and integer outline clip never drift relative to each other.
                 val shiftX = if (!isRtl) {
                     val finalLeft = lerp(child.left.toFloat(), targetPackedLeading, effectStrength)
-                    (finalLeft - child.left.toFloat()) - centerInset
+                    (finalLeft - child.left.toFloat()) - inset.toFloat()
                 } else {
                     val finalRight = lerp(child.right.toFloat(), targetPackedLeading, effectStrength)
-                    (finalRight - child.right.toFloat()) + centerInset
+                    (finalRight - child.right.toFloat()) + (childWInt - right).toFloat()
                 }
 
-                state.applyContracted(finalWidth, childW, shiftX)
+                val safeRatio = (finalWidth / childW).coerceIn(0f, 1f)
+                state.applyContracted(visInt, inset, right, safeRatio, shiftX)
             }
         }
     }

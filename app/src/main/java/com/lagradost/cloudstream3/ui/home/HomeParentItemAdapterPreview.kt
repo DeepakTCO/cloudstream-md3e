@@ -540,6 +540,11 @@ class HomeParentItemAdapterPreview(
 
         init {
             previewViewpager.setPageTransformer(HomeScrollTransformer())
+            previewViewpager.offscreenPageLimit = 1
+            (previewViewpager.getChildAt(0) as? RecyclerView)?.apply {
+                isNestedScrollingEnabled = false
+                itemAnimator = null
+            }
 
             previewViewpager.adapter = previewAdapter
             resumeRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
