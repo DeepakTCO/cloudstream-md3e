@@ -1685,7 +1685,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     setContent {
                         com.lagradost.cloudstream3.ui.splash.AnimatedSplashOverlay(
                             palette = splashPalette,
-                            initialElapsedMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 520f else 0f,
                             isContentReady = { homePreDrawn },
                             onRevealStarted = { applyNavigationSystemBarAppearance() },
                             onFinished = { root.post { root.removeView(this@apply) } },

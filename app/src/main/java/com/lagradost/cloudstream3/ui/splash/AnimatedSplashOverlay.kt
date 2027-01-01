@@ -77,12 +77,11 @@ private fun easeOutBack(t: Float): Float {
 @Composable
 fun AnimatedSplashOverlay(
     palette: SplashPreferences.SplashPalette,
-    initialElapsedMs: Float = 0f,
     isContentReady: () -> Boolean,
     onRevealStarted: () -> Unit,
     onFinished: () -> Unit,
 ) {
-    val elapsedMs = remember { mutableFloatStateOf(initialElapsedMs) }
+    val elapsedMs = remember { mutableFloatStateOf(0f) }
     val exitStartMs = remember { mutableFloatStateOf(-1f) }
     val isExiting = remember { androidx.compose.runtime.mutableStateOf(false) }
 
@@ -108,13 +107,12 @@ fun AnimatedSplashOverlay(
     LaunchedEffect(Unit) {
         val firstFrameNanos = withFrameNanos { it }
         while (true) {
-            val deltaMs = withFrameNanos { (it - firstFrameNanos) / 1_000_000f }
-            val nowMs = initialElapsedMs + deltaMs
+            val nowMs = withFrameNanos { (it - firstFrameNanos) / 1_000_000f }
             elapsedMs.floatValue = nowMs
 
             if (exitStartMs.floatValue < 0f) {
                 val ready = isContentReady()
-                if ((nowMs >= MIN_SPLASH_MS && ready) || deltaMs >= MAX_WAIT_MS) {
+                if ((nowMs >= MIN_SPLASH_MS && ready) || nowMs >= MAX_WAIT_MS) {
                     exitStartMs.floatValue = nowMs
                     if (!isExiting.value) {
                         isExiting.value = true
@@ -203,7 +201,7 @@ fun AnimatedSplashOverlay(
             }
         }
 
-        // Layer 2: Cloud icon centered at exact (0.5w, 0.5h) to match native Android 12+ splash AVD.
+        // Layer 2: Cloud icon dead-centered at (0.5w, 0.5h) matching static splash_background.xml.
         Canvas(
             modifier = Modifier
                 .size(116.dp)
@@ -236,7 +234,7 @@ fun AnimatedSplashOverlay(
         ) {
             val t = elapsedMs.floatValue
             val maxDim = max(cloudBounds.width, cloudBounds.height).coerceAtLeast(1f)
-            val targetScale = (min(size.width, size.height) * 0.92f) / maxDim
+            val targetScale = (min(size.width, size.height) * 0.88f) / maxDim
 
             withTransform({
                 translate(left = size.width * 0.5f, top = size.height * 0.5f)
@@ -274,7 +272,7 @@ fun AnimatedSplashOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(y = 74.dp)
+                .offset(y = 66.dp)
                 .graphicsLayer {
                     val t = elapsedMs.floatValue
                     val exitStart = exitStartMs.floatValue
@@ -299,41 +297,41 @@ fun AnimatedSplashOverlay(
                     .width(72.dp)
                     .height(8.dp),
             ) {
-                    val t = elapsedMs.floatValue
-                    val dotH = 6.dp.toPx()
-                    val gap = 6.dp.toPx()
-                    val corner = androidx.compose.ui.geometry.CornerRadius(dotH * 0.5f, dotH * 0.5f)
-                    val w0 = lerpF(6f, 18f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f)).dp.toPx()
-                    val w1 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f)).dp.toPx()
-                    val w2 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f)).dp.toPx()
-                    val a0 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f))
-                    val a1 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f))
-                    val a2 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f))
-                    val totalW = w0 + w1 + w2 + gap * 2f
-                    var x = (size.width - totalW) * 0.5f
-                    val y = (size.height - dotH) * 0.5f
+                val t = elapsedMs.floatValue
+                val dotH = 6.dp.toPx()
+                val gap = 6.dp.toPx()
+                val corner = androidx.compose.ui.geometry.CornerRadius(dotH * 0.5f, dotH * 0.5f)
+                val w0 = lerpF(6f, 18f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val w1 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val w2 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val a0 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f))
+                val a1 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f))
+                val a2 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f))
+                val totalW = w0 + w1 + w2 + gap * 2f
+                var x = (size.width - totalW) * 0.5f
+                val y = (size.height - dotH) * 0.5f
 
-                    drawRoundRect(
-                        color = palette.primary.copy(alpha = a0),
-                        topLeft = Offset(x, y),
-                        size = Size(w0, dotH),
-                        cornerRadius = corner,
-                    )
-                    x += w0 + gap
-                    drawRoundRect(
-                        color = palette.primary.copy(alpha = a1),
-                        topLeft = Offset(x, y),
-                        size = Size(w1, dotH),
-                        cornerRadius = corner,
-                    )
-                    x += w1 + gap
-                    drawRoundRect(
-                        color = palette.primary.copy(alpha = a2),
-                        topLeft = Offset(x, y),
-                        size = Size(w2, dotH),
-                        cornerRadius = corner,
-                    )
-                }
+                drawRoundRect(
+                    color = palette.primary.copy(alpha = a0),
+                    topLeft = Offset(x, y),
+                    size = Size(w0, dotH),
+                    cornerRadius = corner,
+                )
+                x += w0 + gap
+                drawRoundRect(
+                    color = palette.primary.copy(alpha = a1),
+                    topLeft = Offset(x, y),
+                    size = Size(w1, dotH),
+                    cornerRadius = corner,
+                )
+                x += w1 + gap
+                drawRoundRect(
+                    color = palette.primary.copy(alpha = a2),
+                    topLeft = Offset(x, y),
+                    size = Size(w2, dotH),
+                    cornerRadius = corner,
+                )
+            }
         }
     }
 }
