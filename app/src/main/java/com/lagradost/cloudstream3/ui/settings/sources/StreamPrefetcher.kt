@@ -98,6 +98,7 @@ object StreamPrefetcher {
         audioMode: AudioLanguageMode,
         contentBucket: ContentBucket,
         allow1080pFallback: Boolean = false,
+        strict4k: Boolean = (mode == SmartSourceMode.BEST_QUALITY && SourceSelectionStore.getBestQualityBehavior(context) == BestQualityBehavior.STRICT_4K),
     ): List<VideoLink> {
         if (mode == SmartSourceMode.MANUAL) return emptyList()
         val activeUrl = activeLink.first?.url?.trim().orEmpty()
@@ -121,9 +122,11 @@ object StreamPrefetcher {
         }
         if (eligible.isEmpty()) return emptyList()
 
-        // Prefer strictly 4K in BEST_QUALITY, but allow 1080p+ safety-net backups if no 4K backups exist
-        // or the fast startup budget has elapsed.
-        val qualityMatched = if (mode == SmartSourceMode.BEST_QUALITY && !allow1080pFallback) {
+        // In Strict 4K, only ever prefetch 4K (2160p) backups. Otherwise allow 1080p+ safety-net backups
+        // if no 4K backups exist or the fast startup budget has elapsed.
+        val qualityMatched = if (strict4k) {
+            eligible.filter { (it.first?.quality ?: 0) >= Qualities.P2160.value }
+        } else if (mode == SmartSourceMode.BEST_QUALITY && !allow1080pFallback) {
             val only4k = eligible.filter { (it.first?.quality ?: 0) >= Qualities.P2160.value }
             only4k.ifEmpty {
                 eligible.filter {
@@ -158,7 +161,8 @@ object StreamPrefetcher {
                 score -= 25.0
             }
             // Prefer fast 1080p backups for quickest possible swap in Auto/fallback.
-            if ((mode != SmartSourceMode.BEST_QUALITY || allow1080pFallback) &&
+            if (!strict4k &&
+                (mode != SmartSourceMode.BEST_QUALITY || allow1080pFallback) &&
                 link.quality in Qualities.P1080.value until Qualities.P2160.value
             ) {
                 score += 12.0
@@ -267,9 +271,11 @@ object StreamPrefetcher {
         erroredLinks: Set<VideoLink>,
         stalledCdns: Set<String>,
     ): VideoLink? {
+        val strict4k = SourceSelectionStore.isStrict4kEnabled(context)
         for (cand in warmedLinks) {
             val link = cand.first
             if (cand == exclude || cand in erroredLinks || link == null) continue
+            if (strict4k && link.quality < Qualities.P2160.value) continue
             if (SourceSelectionStore.isLinkBlocked(context, apiName, link)) continue
             val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
             val family = SourceHealthStore.stallFamilyKey(link)

@@ -110,6 +110,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             0L
         }
 
+    protected open fun onManualSubtitleOffsetApplied(offsetMs: Long) = Unit
+
     private var isShowingEpisodeOverlay: Boolean = false
     private var previousPlayStatus: Boolean = false
 
@@ -651,12 +653,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             applyBtt.setOnClickListener {
                 selectSubtitlesDialog = null
                 subtitleDelay = currentOffset
+                onManualSubtitleOffsetApplied(currentOffset)
                 dialog.dismissSafe(activity)
                 player.seekTime(1L)
             }
             resetBtt.setOnClickListener {
                 selectSubtitlesDialog = null
                 subtitleDelay = 0
+                onManualSubtitleOffsetApplied(0L)
                 dialog.dismissSafe(activity)
                 player.seekTime(1L)
             }

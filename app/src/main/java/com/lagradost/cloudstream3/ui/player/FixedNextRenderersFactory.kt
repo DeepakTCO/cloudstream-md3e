@@ -25,6 +25,7 @@ open class CustomRenderersFactory(
     private val compressor: DynamicRangeCompressor? = null,
     private val videoDecoding : @ExtensionRendererMode Int,
     private val audioDecoding : @ExtensionRendererMode Int,
+    private val speechProcessor: SpeechEnergyAudioProcessor? = null,
 ) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: Context,
@@ -82,10 +83,9 @@ open class CustomRenderersFactory(
     }
 
     /**
-     * Only builds a custom [DefaultAudioSink] when a compressor is actually supplied.
-     * When [compressor] is null (the setting is off, or unsupported on this device) we
-     * fall through to the completely unmodified default sink from the parent factory,
-     * so playback behaves exactly as it did before this feature existed.
+     * Only builds a custom [DefaultAudioSink] when at least one processor is supplied.
+     * When both [compressor] and [speechProcessor] are null we fall through to the
+     * completely unmodified default sink from the parent factory.
      */
     @OptIn(UnstableApi::class)
     override fun buildAudioSink(
@@ -93,17 +93,19 @@ open class CustomRenderersFactory(
         enableFloatOutput: Boolean,
         enableAudioTrackPlaybackParams: Boolean
     ): AudioSink? {
-        val activeCompressor = compressor
-            ?: return super.buildAudioSink(
+        val processors = listOfNotNull<AudioProcessor>(compressor, speechProcessor)
+        if (processors.isEmpty()) {
+            return super.buildAudioSink(
                 context,
                 enableFloatOutput,
                 enableAudioTrackPlaybackParams
             )
+        }
 
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))
+            .setAudioProcessors(processors.toTypedArray())
             .build()
     }
 
