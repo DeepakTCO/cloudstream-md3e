@@ -190,6 +190,22 @@ object SourceHealthStore {
         }
     }
 
+    /**
+     * Groups mirror labels that commonly share the same backend farm (notably Hub-Cloud / V-Cloud)
+     * so a stall on one immediately jumps to a genuinely different host family (e.g. Pixeldrain).
+     */
+    fun stallFamilyKey(link: ExtractorLink?): String? {
+        if (link == null) return null
+        val combined = "${link.source} ${link.name} ${link.url}".lowercase()
+        return when {
+            combined.contains("hub-cloud") || combined.contains("hubcloud") ||
+                combined.contains("v-cloud") || combined.contains("vcloud") -> "family:hub_vcloud"
+            combined.contains("pixeldrain") -> "family:pixeldrain"
+            combined.contains("fsl") || combined.contains("fastdl") -> "family:fsl"
+            else -> null
+        }
+    }
+
     fun detectNetworkKind(context: Context?): NetworkKind {
         val ctx = resolveContext(context) ?: return NetworkKind.OTHER
         return try {

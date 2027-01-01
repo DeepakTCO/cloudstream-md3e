@@ -18,11 +18,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * concurrently and logs why the winner was picked.
  */
 object SourceRacer {
-    private const val WAVE_SIZE = 4
+    private const val WAVE_SIZE = 5
     private const val MAX_WAVES = 2
-    private const val BALANCED_WINDOW_MS = 650L
-    private const val BEST_QUALITY_WINDOW_MS = 1_200L
-    private const val OVERALL_RACE_TIMEOUT_MS = 4_500L
+    private const val BALANCED_WINDOW_MS = 350L
+    private const val BEST_QUALITY_WINDOW_MS = 650L
+    private const val OVERALL_RACE_TIMEOUT_MS = 2_000L
     private const val PROBED_4K_RECOMMENDED_MBPS = 10.0
 
     data class RaceResult(
@@ -34,6 +34,14 @@ object SourceRacer {
         val runnerUps: List<VideoLink> = emptyList(),
         val allProbesFailed: Boolean = false,
     )
+
+    private fun isLinkStalled(link: com.lagradost.cloudstream3.utils.ExtractorLink?, stalledCdns: Set<String>): Boolean {
+        if (link == null || stalledCdns.isEmpty()) return false
+        val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
+        if (cdn in stalledCdns) return true
+        val family = SourceHealthStore.stallFamilyKey(link)
+        return family != null && family in stalledCdns
+    }
 
     /**
      * Deduplicates, filters blocked sources & language, and sorts candidate links by smart composite
@@ -51,6 +59,7 @@ object SourceRacer {
         audioMode: AudioLanguageMode? = null,
         skippedReasons: MutableList<String>? = null,
         stalledCdns: Set<String> = emptySet(),
+        allowNon4kFallback: Boolean = false,
     ): List<VideoLink> {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val usable = candidates.filter { item ->
@@ -97,13 +106,14 @@ object SourceRacer {
         }
         if (langFiltered.isEmpty()) return emptyList()
 
-        // In BEST_QUALITY, target strictly 4K streams whenever any 4K candidate exists.
-        // In all other smart modes, enforce the >=1080p minimum floor.
-        val qualityFiltered = if (mode == SmartSourceMode.BEST_QUALITY) {
+        // In BEST_QUALITY, prefer 4K streams when non-stalled 4K exists and the hard 5s budget
+        // hasn't forced fast >=1080p fallback. In all other smart modes, enforce >=1080p floor.
+        val qualityFiltered = if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
             val only4k = langFiltered.filter { item ->
                 (item.first?.quality ?: 0) >= Qualities.P2160.value
             }
-            if (only4k.isNotEmpty()) {
+            val hasUnstalled4k = only4k.any { !isLinkStalled(it.first, stalledCdns) }
+            if (only4k.isNotEmpty() && hasUnstalled4k) {
                 if (skippedReasons != null && only4k.size < langFiltered.size) {
                     val dropped = langFiltered.size - only4k.size
                     skippedReasons.add("$dropped non-4K link(s) skipped (Best = 4K)")
@@ -149,10 +159,7 @@ object SourceRacer {
 
         return qualityFiltered.sortedWith(
             compareBy<VideoLink>(
-                { item ->
-                    val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
-                    if (cdn in stalledCdns) 1 else 0
-                },
+                { item -> if (isLinkStalled(item.first, stalledCdns)) 1 else 0 },
                 { item ->
                     val link = item.first
                     if (link == null) return@compareBy -50.0
@@ -169,7 +176,7 @@ object SourceRacer {
                         audioMode = resolvedLangMode,
                     )
                     if (preferredUrl != null && link.url == preferredUrl &&
-                        SourceHealthStore.normalizeCdnGroup(link.url) !in stalledCdns &&
+                        !isLinkStalled(link, stalledCdns) &&
                         !SourceHealthStore.isCoolingDown(context, apiName, link, contentBucket) &&
                         !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) &&
                         (link.quality <= 0 || link.quality >= Qualities.P1080.value)
@@ -192,28 +199,34 @@ object SourceRacer {
         val remaining = ranked.filter { it !in alreadyTried }
         if (remaining.isEmpty()) return emptyList()
         val chosen = mutableListOf<VideoLink>()
+        val seenFamilies = mutableSetOf<String>()
         val seenCdns = mutableSetOf<String>()
 
-        // Pass 1: distinct non-stalled CDN groups.
+        // Pass 1: distinct non-stalled host families/CDNs (ensures Pixeldrain, Hub-Cloud, FSL, etc. all race together).
         for (item in remaining) {
             if (chosen.size >= limit) break
-            val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
-            if (cdn in stalledCdns) continue
-            if (seenCdns.add(cdn)) {
+            val link = item.first
+            if (isLinkStalled(link, stalledCdns)) continue
+            val cdn = SourceHealthStore.normalizeCdnGroup(link?.url)
+            val family = SourceHealthStore.stallFamilyKey(link) ?: cdn
+            if (seenFamilies.add(family)) {
+                seenCdns.add(cdn)
                 chosen.add(item)
             }
         }
-        // Pass 2: remaining distinct CDN groups (including stalled if nothing else exists).
+        // Pass 2: remaining distinct non-stalled CDN groups.
         if (chosen.size < limit) {
             for (item in remaining) {
                 if (chosen.size >= limit) break
-                val cdn = SourceHealthStore.normalizeCdnGroup(item.first?.url)
+                val link = item.first
+                if (isLinkStalled(link, stalledCdns)) continue
+                val cdn = SourceHealthStore.normalizeCdnGroup(link?.url)
                 if (seenCdns.add(cdn)) {
                     chosen.add(item)
                 }
             }
         }
-        // Pass 3: fill any leftover slots by rank order.
+        // Pass 3: fill any leftover slots (including stalled families only if nothing else exists).
         if (chosen.size < limit) {
             for (item in remaining) {
                 if (chosen.size >= limit) break
@@ -232,6 +245,7 @@ object SourceRacer {
         resolvedLangMode: AudioLanguageMode,
         preferredUrl: String?,
         stalledCdns: Set<String>,
+        allowNon4kFallback: Boolean,
     ): Double {
         val qRank = SourceSelectionStore.getQualityRank(probe.link.quality)
         val mRank = SourceSelectionStore.getSourceRank(context, apiName, probe.link)
@@ -254,9 +268,22 @@ object SourceRacer {
             if (probe.link.quality >= Qualities.P2160.value && mbps < PROBED_4K_RECOMMENDED_MBPS) {
                 score -= 24.0
             }
+        } else if (com.lagradost.cloudstream3.ui.player.CS3IPlayer.isPixeldrainUrl(probe.link.url)) {
+            // Pixeldrain uses a lightweight 2-byte probe to protect daily quota; score it fairly
+            // from its TTFB instead of giving it 0 throughput points behind slower hosts.
+            score += when {
+                probe.ttfbMs <= 250L -> 22.0
+                probe.ttfbMs <= 450L -> 16.0
+                probe.ttfbMs <= 750L -> 10.0
+                else -> 4.0
+            }
         }
-        if (SourceHealthStore.normalizeCdnGroup(probe.link.url) in stalledCdns) {
-            score -= 40.0
+        if (allowNon4kFallback && probe.link.quality in Qualities.P1080.value until Qualities.P2160.value) {
+            // Under the 5s emergency fallback, prefer crisp fast 1080p over heavy slow 4K.
+            score += 18.0
+        }
+        if (isLinkStalled(probe.link, stalledCdns)) {
+            score -= 45.0
         }
         if (preferredUrl != null && probe.link.url == preferredUrl &&
             !(resolvedLangMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(probe.link))
@@ -277,6 +304,7 @@ object SourceRacer {
         showKey: String? = null,
         audioMode: AudioLanguageMode? = null,
         stalledCdns: Set<String> = emptySet(),
+        allowNon4kFallback: Boolean = false,
     ): RaceResult {
         val resolvedLangMode = audioMode ?: SourceSelectionStore.getAudioLanguageMode(context)
         val skipped = mutableListOf<String>()
@@ -292,6 +320,7 @@ object SourceRacer {
             audioMode = resolvedLangMode,
             skippedReasons = skipped,
             stalledCdns = stalledCdns,
+            allowNon4kFallback = allowNon4kFallback,
         )
         if (ranked.isEmpty()) {
             return RaceResult(null, null, emptyList(), emptyList(), allProbesFailed = false)
@@ -333,27 +362,54 @@ object SourceRacer {
             return RaceResult(first, null, emptyList(), emptyList(), decision, runnerUps = ranked.drop(1))
         }
 
+        // For wave 2 fallback when BEST_QUALITY 4K links all fail, also prepare the >=1080p pool.
+        val broader1080Pool = if (mode == SmartSourceMode.BEST_QUALITY && !allowNon4kFallback) {
+            rankCandidates(
+                context = context,
+                apiName = apiName,
+                candidates = candidates,
+                erroredLinks = erroredLinks,
+                mode = SmartSourceMode.INSTANT,
+                contentBucket = contentBucket,
+                preferredUrl = preferredUrl,
+                showKey = showKey,
+                audioMode = resolvedLangMode,
+                stalledCdns = stalledCdns,
+                allowNon4kFallback = true,
+            ).filter { StreamProber.isProbableHttpLink(it.first) }
+        } else {
+            emptyList()
+        }
+
         val httpRanked = ranked.filter { StreamProber.isProbableHttpLink(it.first) }
         if (httpRanked.isEmpty()) {
             return RaceResult(ranked.first(), null, emptyList(), emptyList(), runnerUps = ranked.drop(1))
         }
 
-        val probeMap = httpRanked.associateBy { it.first!! }
+        val probeMap = (httpRanked + broader1080Pool).associateBy { it.first!! }
         val verified = mutableListOf<StreamProber.ProbeResult>()
         val failed = mutableListOf<StreamProber.ProbeResult>()
         val tried = mutableSetOf<VideoLink>()
         val raceStartMs = System.currentTimeMillis()
-        val windowMs = when (mode) {
-            SmartSourceMode.INSTANT -> 0L
-            SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
-            SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
-            SmartSourceMode.MANUAL -> 0L
+        val raceCapMs = if (allowNon4kFallback) 1_400L else OVERALL_RACE_TIMEOUT_MS
+        val windowMs = when {
+            allowNon4kFallback -> 0L
+            mode == SmartSourceMode.INSTANT -> 0L
+            mode == SmartSourceMode.BALANCED -> BALANCED_WINDOW_MS
+            mode == SmartSourceMode.BEST_QUALITY -> BEST_QUALITY_WINDOW_MS
+            else -> 0L
         }
 
         for (waveIdx in 0 until MAX_WAVES) {
             val elapsedBeforeWave = System.currentTimeMillis() - raceStartMs
-            if (elapsedBeforeWave >= OVERALL_RACE_TIMEOUT_MS) break
-            val wavePool = selectDiverseCandidates(httpRanked, WAVE_SIZE, alreadyTried = tried, stalledCdns = stalledCdns)
+            if (elapsedBeforeWave >= raceCapMs) break
+            // If wave 1 failed on 4K-only, immediately widen wave 2 to >=1080p so we never miss the 5s budget.
+            val activePoolSource = if (waveIdx > 0 && verified.isEmpty() && broader1080Pool.isNotEmpty()) {
+                broader1080Pool
+            } else {
+                httpRanked
+            }
+            val wavePool = selectDiverseCandidates(activePoolSource, WAVE_SIZE, alreadyTried = tried, stalledCdns = stalledCdns)
             if (wavePool.isEmpty()) break
             tried.addAll(wavePool)
 
@@ -375,13 +431,13 @@ object SourceRacer {
                 while (received < wavePool.size) {
                     val now = System.currentTimeMillis()
                     val elapsedTotal = now - raceStartMs
-                    if (elapsedTotal >= OVERALL_RACE_TIMEOUT_MS) {
+                    if (elapsedTotal >= raceCapMs) {
                         shouldStopAllWaves = true
                         break
                     }
 
                     val waitMs = if (firstVerifiedAtMs == null) {
-                        (OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
+                        (raceCapMs - elapsedTotal).coerceAtLeast(50L)
                     } else {
                         val sinceFirst = now - firstVerifiedAtMs!!
                         val remainingWindow = windowMs - sinceFirst
@@ -389,11 +445,11 @@ object SourceRacer {
                             shouldStopAllWaves = true
                             break
                         }
-                        minOf(remainingWindow, OVERALL_RACE_TIMEOUT_MS - elapsedTotal).coerceAtLeast(50L)
+                        minOf(remainingWindow, raceCapMs - elapsedTotal).coerceAtLeast(50L)
                     }
 
                     val next = withTimeoutOrNull(waitMs) { resultChannel.receive() } ?: run {
-                        shouldStopAllWaves = firstVerifiedAtMs != null || (System.currentTimeMillis() - raceStartMs) >= OVERALL_RACE_TIMEOUT_MS
+                        shouldStopAllWaves = firstVerifiedAtMs != null || (System.currentTimeMillis() - raceStartMs) >= raceCapMs
                         break
                     }
                     received++
@@ -410,11 +466,12 @@ object SourceRacer {
                         val mRank = SourceSelectionStore.getSourceRank(context, apiName, next.link)
 
                         val is4k = next.link.quality >= Qualities.P2160.value
-                        val stopEarly = when (mode) {
-                            SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
-                            SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
-                            SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
-                            SmartSourceMode.MANUAL -> true
+                        val stopEarly = when {
+                            allowNon4kFallback -> isGoodLang && isAtLeast1080
+                            mode == SmartSourceMode.INSTANT -> isGoodLang && isAtLeast1080
+                            mode == SmartSourceMode.BALANCED -> isGoodLang && isTopQ && mRank in 0..1
+                            mode == SmartSourceMode.BEST_QUALITY -> isGoodLang && is4k
+                            else -> true
                         }
                         if (stopEarly) {
                             shouldStopAllWaves = true
@@ -446,6 +503,7 @@ object SourceRacer {
                     resolvedLangMode = resolvedLangMode,
                     preferredUrl = preferredUrl,
                     stalledCdns = stalledCdns,
+                    allowNon4kFallback = allowNon4kFallback,
                 )
             }
             val bestProbe = rankedVerified.first()

@@ -444,6 +444,7 @@ class PlayerGeneratorViewModel : ViewModel() {
         context: android.content.Context?,
         preferredUrl: String? = null,
         stalledCdns: Set<String> = emptySet(),
+        allowNon4kFallback: Boolean = false,
     ): com.lagradost.cloudstream3.ui.settings.sources.SourceRacer.RaceResult {
         val mode = SourceSelectionStore.getSmartMode(context)
         val audioMode = SourceSelectionStore.getAudioLanguageMode(context)
@@ -458,6 +459,7 @@ class PlayerGeneratorViewModel : ViewModel() {
             showKey = currentShowKey(),
             audioMode = audioMode,
             stalledCdns = stalledCdns,
+            allowNon4kFallback = allowNon4kFallback,
         )
     }
 

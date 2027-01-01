@@ -34,15 +34,15 @@ import java.util.concurrent.TimeUnit
  * ExoPlayer spends seconds connecting and retrying.
  */
 object StreamProber {
-    private const val PROBE_CONCURRENCY = 4
-    private const val CONNECT_TIMEOUT_MS = 1_400L
-    private const val READ_TIMEOUT_MS = 1_600L
-    private const val CALL_TIMEOUT_MS = 2_000L
+    private const val PROBE_CONCURRENCY = 5
+    private const val CONNECT_TIMEOUT_MS = 1_100L
+    private const val READ_TIMEOUT_MS = 1_200L
+    private const val CALL_TIMEOUT_MS = 1_600L
 
-    private const val SPEED_BURST_BYTES = 65_536 // 64 KB burst: fast startup while still catching stalled/crawling servers
+    private const val SPEED_BURST_BYTES = 49_152 // 48 KB burst: catches stalled/crawling servers inside ~1.6s
     private const val SPEED_BURST_MIN_SAMPLE_BYTES = 8_192 // 8 KB minimum before judging stall
-    private const val SPEED_BURST_MAX_MS = 850L
-    private const val MIN_ACCEPTABLE_MBPS = 0.6 // Reject links crawling below ~75 KB/s
+    private const val SPEED_BURST_MAX_MS = 650L
+    private const val MIN_ACCEPTABLE_MBPS = 1.0 // Reject links crawling below ~125 KB/s
 
     private const val HEALTHY_CACHE_TTL_MS = 90_000L
     private const val FAILED_CACHE_TTL_MS = 35_000L

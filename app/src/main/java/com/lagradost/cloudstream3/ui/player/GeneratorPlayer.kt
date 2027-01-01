@@ -439,35 +439,77 @@ class GeneratorPlayer : FullScreenPlayer() {
         hedgedSwapRunnable = null
     }
 
-    private fun scheduleHedgedSwapTimer(activeLink: VideoLink, startPos: Long?) {
+    private fun isPastFastBudget(): Boolean {
+        val started = playTapElapsedMs
+        return started > 0L && (android.os.SystemClock.elapsedRealtime() - started) >= 3_200L
+    }
+
+    private fun recordStalledLink(link: com.lagradost.cloudstream3.utils.ExtractorLink?) {
+        val slowUrl = link?.url
+        if (!slowUrl.isNullOrBlank()) {
+            attemptedStallFailoverUrls.add(slowUrl)
+            val slowCdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(slowUrl)
+            if (slowCdn.isNotBlank()) sessionStalledCdns.add(slowCdn)
+        }
+        val slowFamily = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.stallFamilyKey(link)
+        if (!slowFamily.isNullOrBlank()) {
+            sessionStalledCdns.add(slowFamily)
+        }
+    }
+
+    private fun isLinkStalledInSession(link: com.lagradost.cloudstream3.utils.ExtractorLink?): Boolean {
+        val cdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(link?.url)
+        val family = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.stallFamilyKey(link)
+        return (cdn.isNotBlank() && cdn in sessionStalledCdns) || (family != null && family in sessionStalledCdns)
+    }
+
+    private fun scheduleHedgedSwapTimer(activeLink: VideoLink, startPos: Long?, retryAttempt: Int = 0) {
         cancelHedgedSwapTimer()
+        val delayMs = if (retryAttempt == 0) 1_800L else 400L
         val runnable = Runnable {
             hedgedSwapRunnable = null
             val ctx = context ?: return@Runnable
             if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return@Runnable
             if (currentSelectedLink != activeLink) return@Runnable
             val cs3 = player as? CS3IPlayer ?: return@Runnable
-            if (cs3.hasRenderedFirstFrame()) return@Runnable
-            if (!com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.markHedgedSwapAllowed()) return@Runnable
-            val warmed = com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.popWarmedBackup(
-                context = ctx,
-                apiName = viewModel.currentApiName(),
-                exclude = activeLink,
-                erroredLinks = viewModel.state.erroredLinks,
-                stalledCdns = sessionStalledCdns,
-            ) ?: return@Runnable
+            if (cs3.hasRenderedFirstFrame() || !cs3.getIsPlaying()) return@Runnable
 
-            activeLink.first?.url?.let { slowUrl ->
-                attemptedStallFailoverUrls.add(slowUrl)
-                val slowCdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(slowUrl)
-                if (slowCdn.isNotBlank()) sessionStalledCdns.add(slowCdn)
+            val apiName = viewModel.currentApiName()
+            val errored = viewModel.state.erroredLinks
+            var swapTarget = com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.popWarmedBackup(
+                context = ctx,
+                apiName = apiName,
+                exclude = activeLink,
+                erroredLinks = errored,
+                stalledCdns = sessionStalledCdns,
+            )
+            if (swapTarget == null) {
+                val waitedSinceTap = if (playTapElapsedMs > 0L) {
+                    android.os.SystemClock.elapsedRealtime() - playTapElapsedMs
+                } else {
+                    1_800L + retryAttempt * 400L
+                }
+                if (waitedSinceTap >= 2_400L || retryAttempt >= 2) {
+                    swapTarget = popVerifiedRunnerUp(ctx, apiName, exclude = activeLink)
+                }
             }
+
+            if (swapTarget == null) {
+                // Don't burn hedgedSwapFired until a backup actually exists; retry briefly.
+                if (retryAttempt < 5 && currentSelectedLink == activeLink && !cs3.hasRenderedFirstFrame()) {
+                    scheduleHedgedSwapTimer(activeLink, startPos, retryAttempt + 1)
+                }
+                return@Runnable
+            }
+            if (!com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.markHedgedSwapAllowed()) return@Runnable
+
+            recordStalledLink(activeLink.first)
             val resumePos = (player.getPosition() ?: startPos ?: lastRecordedPosition).takeIf { it > 0L }
             showToast("Switched to faster server", Toast.LENGTH_SHORT)
-            loadLink(warmed, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+            loadLink(swapTarget, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
         }
         hedgedSwapRunnable = runnable
-        autoStartHandler.postDelayed(runnable, 2_800L)
+        autoStartHandler.postDelayed(runnable, delayMs)
     }
 
     private fun popVerifiedRunnerUp(
@@ -476,7 +518,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         exclude: VideoLink?,
     ): VideoLink? {
         val errored = if (::viewModel.isInitialized) viewModel.state.erroredLinks else emptySet()
-        // Prefer a pre-warmed backup first, then a pre-verified runner-up on a non-stalled host.
+        // Prefer a pre-warmed backup first, then a pre-verified runner-up on a non-stalled host/family.
         com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.popWarmedBackup(
             context = context,
             apiName = apiName,
@@ -496,8 +538,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 iter.remove()
                 continue
             }
-            val cdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(link?.url)
-            if (cdn !in sessionStalledCdns) {
+            if (!isLinkStalledInSession(link)) {
                 iter.remove()
                 return cand
             } else if (fallback == null) {
@@ -521,16 +562,13 @@ class GeneratorPlayer : FullScreenPlayer() {
         val active = currentSelectedLink ?: return
         val activeUrl = active.first?.url ?: return
         if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return
-        if (!attemptedStallFailoverUrls.add(activeUrl)) return
+        if (activeUrl in attemptedStallFailoverUrls) return
         val apiName = viewModel.currentApiName()
         val bucket = viewModel.currentContentBucket()
         val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
         if (mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
 
-        val stalledCdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.normalizeCdnGroup(activeUrl)
-        if (stalledCdn.isNotBlank()) {
-            sessionStalledCdns.add(stalledCdn)
-        }
+        recordStalledLink(active.first)
         com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.recordPlaybackFailure(
             context = ctx,
             apiName = apiName,
@@ -542,7 +580,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
         val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
 
-        // Instant 0ms failover to a pre-verified runner-up on a different CDN host when available.
+        // Instant 0ms failover to a pre-verified runner-up on a different CDN host/family when available.
         val instantRunnerUp = popVerifiedRunnerUp(ctx, apiName, exclude = active)
         if (instantRunnerUp != null) {
             showToast("Server slow — switching instantly", Toast.LENGTH_SHORT)
@@ -571,6 +609,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 mode = com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT,
                 contentBucket = bucket,
                 stalledCdns = sessionStalledCdns.toSet(),
+                allowNon4kFallback = true,
             )
             verifiedRunnerUps.clear()
             verifiedRunnerUps.addAll(race.runnerUps)
@@ -898,6 +937,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var retriedAutoMimeForUrl: String? = null
     private val verifiedRunnerUps = mutableListOf<VideoLink>()
     private val sessionStalledCdns = mutableSetOf<String>()
+    private var playTapElapsedMs: Long = 0L
 
     private fun loadLink(
         link: VideoLink?,
@@ -935,6 +975,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         (player as? CS3IPlayer)?.onNonEnglishOnlyStream = { handleNonEnglishOnlyStream() }
         (player as? CS3IPlayer)?.onFirstFrameRendered = {
             cancelHedgedSwapTimer()
+            playTapElapsedMs = 0L
             com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
         }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
@@ -968,8 +1009,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 preview = true,
                 autoPlay = explicitAutoPlay,
             )
-            // Option A: warm up 1–2 distinct backup CDN hosts in the background (1080p+ in Auto,
-            // 2160p only in Best) and swap at ~2.8s if Stream #1 still has no rendered frame.
+            // Option A: warm up a rolling queue of distinct backup CDN hosts/families in the background
+            // (1080p+ in Auto, 2160p first in Best) and swap at ~1.8s if Stream #1 still has no rendered frame.
             if (!isTorrent && url != null && ::viewModel.isInitialized && (explicitAutoPlay != false)) {
                 val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
                 val audioMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
@@ -985,6 +1026,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     mode = mode,
                     audioMode = audioMode,
                     contentBucket = bucket,
+                    allow1080pFallback = isPastFastBudget(),
                 )
                 if (backups.isNotEmpty()) {
                     com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.startPrefetch(
@@ -994,8 +1036,10 @@ class GeneratorPlayer : FullScreenPlayer() {
                         backups = backups,
                         sharedCache = CS3IPlayer.getSharedCache(),
                         mode = mode,
-                        onBackupWarmed = { /* Checked by hedgedSwapRunnable at 2.8s or on stall */ },
+                        onBackupWarmed = { /* Checked by hedgedSwapRunnable at 1.8s or on stall */ },
                     )
+                }
+                if (backups.isNotEmpty() || verifiedRunnerUps.isNotEmpty()) {
                     scheduleHedgedSwapTimer(link, startPos)
                 }
             }
@@ -2253,11 +2297,15 @@ class GeneratorPlayer : FullScreenPlayer() {
             (preferredCachedLink == null || wants4kUpgrade || isNearExpiry || isTokenExpired || networkChanged || isExpiring)
 
         if (shouldRace && smartRaceJob?.isActive != true) {
+            if (playTapElapsedMs == 0L) {
+                playTapElapsedMs = android.os.SystemClock.elapsedRealtime()
+            }
             smartRaceJob = lifecycleScope.launch {
                 val race = viewModel.raceAndPickLink(
                     ctx,
                     preferredUrl = lastPlayedUrl,
                     stalledCdns = sessionStalledCdns.toSet(),
+                    allowNon4kFallback = isPastFastBudget(),
                 )
                 if (!isAdded || isPlayerActive.get()) return@launch
                 if (race.allProbesFailed) {
@@ -2366,9 +2414,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     it.link !in errored
             }
         return links.firstOrNull {
-            val cdn = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore
-                .normalizeCdnGroup(it.link.first?.url)
-            cdn !in sessionStalledCdns
+            !isLinkStalledInSession(it.link.first)
         } ?: links.firstOrNull()
     }
 
@@ -3221,6 +3267,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
         verifiedRunnerUps.clear()
         sessionStalledCdns.clear()
+        playTapElapsedMs = 0L
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true
@@ -3527,6 +3574,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 is Resource.Loading -> {
                     if (!isPlayerActive.get()) {
                         releasePlayer()
+                        if (playTapElapsedMs == 0L) {
+                            playTapElapsedMs = android.os.SystemClock.elapsedRealtime()
+                        }
                     }
                 }
 
@@ -3643,13 +3693,23 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 }
                             }
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY -> {
+                                val waitedMs = if (playTapElapsedMs > 0L) {
+                                    android.os.SystemClock.elapsedRealtime() - playTapElapsedMs
+                                } else {
+                                    0L
+                                }
                                 when {
-                                    hasHealthy4k -> scheduleAutoStart(tier = 0, delayMs = 250L)
-                                    isStillLoading -> {
-                                        // Strictly wait for a 4K stream while scrapers are still searching.
-                                        cancelAutoStart()
+                                    hasHealthy4k -> scheduleAutoStart(tier = 0, delayMs = 200L)
+                                    isStillLoading && waitedMs < 1_800L -> {
+                                        // Wait up to 1.8s for a 4K stream while scrapers are searching,
+                                        // then fall back to fast 1080p+ to honor the <=5s startup budget.
+                                        if (atLeast1080Count >= 1) {
+                                            scheduleAutoStart(tier = 2, delayMs = (1_800L - waitedMs).coerceAtLeast(50L))
+                                        } else {
+                                            cancelAutoStart()
+                                        }
                                     }
-                                    else -> scheduleAutoStart(tier = 2, delayMs = 100L)
+                                    else -> scheduleAutoStart(tier = 1, delayMs = 50L)
                                 }
                             }
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL -> Unit

@@ -191,7 +191,7 @@ class CS3IPlayer : IPlayer {
     private val startupWatchdogRunnable = Runnable {
         if (!stallFiredForCurrentLoad && !hasUsedFirstRender && !hasStartedPlaying && isPlaying && !userExplicitlyPaused && !isPausedForBackground) {
             stallFiredForCurrentLoad = true
-            Log.w(TAG, "First-frame startup watchdog fired (>6s with no rendered frame); switching server")
+            Log.w(TAG, "First-frame startup watchdog fired (>2.8s with no rendered frame); switching server")
             onSustainedStall?.invoke()
         }
     }
@@ -883,9 +883,9 @@ class CS3IPlayer : IPlayer {
     }
 
     companion object {
-        private const val STARTUP_WATCHDOG_MS = 4_500L
-        private const val SUSTAINED_STALL_MS = 8_500L
-        private const val CRONET_TIMEOUT_MS = 6_000
+        private const val STARTUP_WATCHDOG_MS = 2_800L
+        private const val SUSTAINED_STALL_MS = 7_500L
+        private const val CRONET_TIMEOUT_MS = 4_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
         private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")
 
@@ -1121,8 +1121,8 @@ class CS3IPlayer : IPlayer {
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(9, TimeUnit.SECONDS)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
                 .apply {
                     if (forceHttp1) {
                         protocols(listOf(Protocol.HTTP_1_1))
@@ -1907,15 +1907,17 @@ class CS3IPlayer : IPlayer {
                             true
                         )
                         .setBufferDurationsMs(
-                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                            15_000,
                             if (videoBufferMs <= 0) {
-                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+                                40_000
                             } else {
                                 videoBufferMs.toInt()
                             },
-                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
-                        ).build()
+                            500,
+                            1_500
+                        )
+                        .setPrioritizeTimeOverSizeThresholds(true)
+                        .build()
                 )
 
         // Because "Java rules" the media3 team hates to do open classes so we have to copy paste the entire thing to add a custom extractor
@@ -2128,6 +2130,7 @@ class CS3IPlayer : IPlayer {
 
             event(PlayerAttachedEvent(exoPlayer))
             exoPlayer?.prepare()
+            armStallTimer()
 
             // For offline fragmented MP4s, FLAG_MERGE_FRAGMENTED_SIDX builds the SIDX seek map
             // incrementally as data is buffered. The initial seek resolves to the nearest merged
@@ -2408,7 +2411,11 @@ class CS3IPlayer : IPlayer {
                                         TransportMode.DEFAULT_HTTP_CLEAN,
                                     )
                                 }
-                                val nextMode = candidateModes.firstOrNull { it !in triedTransportModesForCurrentLink }
+                                val nextMode = if (isTimeout && !hasUsedFirstRender) {
+                                    null
+                                } else {
+                                    candidateModes.firstOrNull { it !in triedTransportModesForCurrentLink }
+                                }
 
                                 if (nextMode != null) {
                                     if (isReadPositionError) {

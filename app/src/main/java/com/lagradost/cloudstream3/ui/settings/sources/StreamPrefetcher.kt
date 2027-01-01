@@ -53,15 +53,15 @@ import java.util.concurrent.atomic.AtomicLong
 @UnstableApi
 object StreamPrefetcher {
     private const val TAG = "StreamPrefetcher"
-    private const val STAGGER_DELAY_MS = 300L
+    private const val STAGGER_DELAY_MS = 100L
     private const val MAX_BACKUP_QUEUE = 6
     private const val MAX_CONCURRENT_1080P = 2
     private const val MAX_CONCURRENT_4K = 1
-    private const val PREFETCH_BYTES_1080P = 524_288L // 512 KB per rolling backup
-    private const val PREFETCH_BYTES_4K = 262_144L    // 256 KB per rolling backup (protects 4K bandwidth)
-    private const val CONNECT_TIMEOUT_MS = 2_000L
-    private const val READ_TIMEOUT_MS = 3_000L
-    private const val CALL_TIMEOUT_MS = 4_000L
+    private const val PREFETCH_BYTES_1080P = 393_216L // 384 KB per rolling backup
+    private const val PREFETCH_BYTES_4K = 196_608L    // 192 KB per rolling backup (protects 4K bandwidth)
+    private const val CONNECT_TIMEOUT_MS = 1_500L
+    private const val READ_TIMEOUT_MS = 2_000L
+    private const val CALL_TIMEOUT_MS = 2_800L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = CopyOnWriteArrayList<Job>()
@@ -82,9 +82,9 @@ object StreamPrefetcher {
     }
 
     /**
-     * Selects a rolling queue of up to 6 backup candidates (preferring distinct CDN hosts first,
-     * then filling remaining slots with unique mirrors) obeying strict quality rules:
-     * - `BEST_QUALITY`: **2160p (4K)** only (1 active at a time to protect bandwidth).
+     * Selects a rolling queue of up to 6 backup candidates (preferring distinct CDN hosts and
+     * host families first, then filling remaining slots with unique mirrors) obeying strict rules:
+     * - `BEST_QUALITY`: **2160p (4K)** first (opens to `1080p+` only if no 4K backups exist or [allow1080pFallback] is true).
      * - `INSTANT` / `BALANCED`: **1080p+** only (2 active at a time).
      */
     fun selectBackupCandidates(
@@ -97,10 +97,12 @@ object StreamPrefetcher {
         mode: SmartSourceMode,
         audioMode: AudioLanguageMode,
         contentBucket: ContentBucket,
+        allow1080pFallback: Boolean = false,
     ): List<VideoLink> {
         if (mode == SmartSourceMode.MANUAL) return emptyList()
         val activeUrl = activeLink.first?.url?.trim().orEmpty()
         val activeCdn = SourceHealthStore.normalizeCdnGroup(activeUrl)
+        val activeFamily = SourceHealthStore.stallFamilyKey(activeLink.first)
         val activeCanonical = activeLink.first?.let { StreamProber.canonicalDedupeKey(it) }
 
         val eligible = candidates.filter { item ->
@@ -113,14 +115,22 @@ object StreamPrefetcher {
             if (activeCanonical != null && StreamProber.canonicalDedupeKey(link) == activeCanonical) return@filter false
             if (audioMode != AudioLanguageMode.ANY && SourceLanguage.isExplicitNonEnglish(link)) return@filter false
             val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
-            if (cdn == activeCdn || cdn in stalledCdns) return@filter false
+            val family = SourceHealthStore.stallFamilyKey(link)
+            if (cdn == activeCdn || cdn in stalledCdns || (family != null && family in stalledCdns)) return@filter false
             true
         }
         if (eligible.isEmpty()) return emptyList()
 
-        // Strict quality floor matching the user's selected mode.
-        val qualityMatched = if (mode == SmartSourceMode.BEST_QUALITY) {
-            eligible.filter { (it.first?.quality ?: 0) >= Qualities.P2160.value }
+        // Prefer strictly 4K in BEST_QUALITY, but allow 1080p+ safety-net backups if no 4K backups exist
+        // or the hard startup budget is tight so playback never hangs past 5 seconds.
+        val qualityMatched = if (mode == SmartSourceMode.BEST_QUALITY && !allow1080pFallback) {
+            val only4k = eligible.filter { (it.first?.quality ?: 0) >= Qualities.P2160.value }
+            only4k.ifEmpty {
+                eligible.filter {
+                    val q = it.first?.quality ?: 0
+                    q >= Qualities.P1080.value || q <= 0
+                }
+            }
         } else {
             eligible.filter {
                 val q = it.first?.quality ?: 0
@@ -142,8 +152,15 @@ object StreamPrefetcher {
                 contentBucket = contentBucket,
                 audioMode = audioMode,
             )
-            // In non-Best modes, prefer crisp 1080p backups first for the fastest possible hedged swap.
-            if (mode != SmartSourceMode.BEST_QUALITY && link.quality in Qualities.P1080.value until Qualities.P2160.value) {
+            // Prefer different host family from the active stream (avoid Hub-Cloud -> V-Cloud).
+            val family = SourceHealthStore.stallFamilyKey(link)
+            if (activeFamily != null && family == activeFamily) {
+                score -= 25.0
+            }
+            // Prefer fast 1080p backups for quickest possible swap in Auto/fallback.
+            if ((mode != SmartSourceMode.BEST_QUALITY || allow1080pFallback) &&
+                link.quality in Qualities.P1080.value until Qualities.P2160.value
+            ) {
                 score += 12.0
             }
             score
@@ -154,7 +171,7 @@ object StreamPrefetcher {
         val usedCanonical = mutableSetOf<String>()
         if (activeCanonical != null) usedCanonical.add(activeCanonical)
 
-        // Pass 1: pick distinct CDN hosts first.
+        // Pass 1: pick distinct CDN hosts first (different family from active first).
         for (item in ranked) {
             if (chosen.size >= MAX_BACKUP_QUEUE) break
             val link = item.first ?: continue
