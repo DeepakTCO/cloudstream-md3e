@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1281"
+    android:viewportHeight="1281">
+    <group
+        android:name="cloud_group"
+        android:pivotX="640.5"
+        android:pivotY="640.5"
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="135.5"
+        android:translateY="148">
+        <path
+            android:fillColor="@color/splash_cloud_color"
+            android:pathData="M270,682 A81,81 0 0 1 257,521 A112,112 0 0 1 406,394 A142,142 0 0 1 658,445 A90,90 0 0 1 745,520 A81,81 0 0 1 754,682 Z" />
+    </group>
+</vector>

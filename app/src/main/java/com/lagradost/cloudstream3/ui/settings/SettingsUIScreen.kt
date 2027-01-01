@@ -67,6 +67,15 @@ object SettingsUIScreen : SearchableSettings {
     @Composable
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
+        val androidStore = AndroidPreferenceStore(LocalContext.current)
+        val splashThemeMode = androidStore.getString(
+            SplashPreferences.KEY_THEME_MODE,
+            SplashPreferences.MODE_FOLLOW,
+        )
+        val splashMaterialYou = androidStore.getBoolean(
+            SplashPreferences.KEY_MATERIAL_YOU,
+            true,
+        )
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -124,6 +133,28 @@ object SettingsUIScreen : SearchableSettings {
                             }
                             return@ListPreference false
                         }),
+                )
+            ),
+
+            Preference.PreferenceGroup(
+                title = "Splash screen",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.ListPreference(
+                        preference = splashThemeMode,
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Splash theme",
+                        entries = mapOf(
+                            SplashPreferences.MODE_FOLLOW to "Follow app theme",
+                            SplashPreferences.MODE_DARK to "Dark only",
+                            SplashPreferences.MODE_LIGHT to "Light only",
+                        ).toPersistentMap(),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = splashMaterialYou,
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Material You splash",
+                        subtitle = "Use wallpaper colours for the splash screen (off uses default icon blue)",
+                    ),
                 )
             ),
 

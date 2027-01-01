@@ -1,11 +1,13 @@
 package com.lagradost.cloudstream3.ui.account
 
 import android.annotation.SuppressLint
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream3.CommonActivity
@@ -14,6 +16,7 @@ import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.splash.SplashPreferences
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.BiometricCallback
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.biometricPrompt
@@ -39,7 +42,12 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        // Immediately match window background to the user's splash preference for zero flash.
+        val splashPalette = SplashPreferences.resolvePalette(this)
+        window.setBackgroundDrawable(ColorDrawable(splashPalette.backgroundInt))
 
         // Are we editing and coming from MainActivity?
         val isEditingFromMainActivity = intent.getBooleanExtra(IS_EDITING_FROM_MAIN_ACTIVITY, false)
@@ -68,7 +76,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         CommonActivity.init(this)
         loadThemes(this)
         enableEdgeToEdgeCompat()
-        setNavigationBarColorCompat(R.attr.primaryBlackBackground)
+        window.setBackgroundDrawable(ColorDrawable(splashPalette.backgroundInt))
 
         /**
          * To avoid touching the UI layer, we use the raw state before the viewmodel is created
@@ -163,11 +171,14 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
     }
 
     @SuppressLint("UnsafeIntentLaunch")
+    @Suppress("DEPRECATION")
     private fun navigateToMainActivity() {
         hasLoggedIn = true
         // We want to propagate any intent we get here to MainActivity since this is just an intermediary
         openActivity(MainActivity::class.java, baseIntent = intent)
+        overridePendingTransition(0, 0)
         finish() // Finish the account selection activity
+        overridePendingTransition(0, 0)
     }
 
     override fun onAuthenticationSuccess() {

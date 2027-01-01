@@ -1546,6 +1546,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         updateLocale()
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeCompat()
+        val showAnimatedSplash = savedInstanceState == null &&
+            !com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash &&
+            !isLayout(TV)
+        val splashPalette = if (showAnimatedSplash) {
+            com.lagradost.cloudstream3.ui.splash.SplashPreferences.resolvePalette(this).also {
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(it.backgroundInt))
+            }
+        } else null
         window.decorView.post {
             try {
                 if (!isDestroyed && isCastApiAvailable()) {
@@ -1648,6 +1656,43 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                 }
             }
+
+            if (showAnimatedSplash && splashPalette != null) {
+                com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash = true
+                val root = homeRoot
+                var homePreDrawn = false
+                navHostFragment.viewTreeObserver.addOnPreDrawListener(
+                    object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (navHostFragment.viewTreeObserver.isAlive) {
+                                navHostFragment.viewTreeObserver.removeOnPreDrawListener(this)
+                            }
+                            homePreDrawn = true
+                            return true
+                        }
+                    }
+                )
+                androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !splashPalette.isDark
+                    isAppearanceLightNavigationBars = !splashPalette.isDark
+                }
+                val splashOverlay = androidx.compose.ui.platform.ComposeView(this@MainActivity).apply {
+                    elevation = 100f
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    setContent {
+                        com.lagradost.cloudstream3.ui.splash.AnimatedSplashOverlay(
+                            palette = splashPalette,
+                            isContentReady = { homePreDrawn },
+                            onRevealStarted = { applyNavigationSystemBarAppearance() },
+                            onFinished = { root.post { root.removeView(this@apply) } },
+                        )
+                    }
+                }
+                root.addView(splashOverlay)
+            }
         }
 
         // overscan
@@ -1655,7 +1700,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
-        applyNavigationSystemBarAppearance()
+        if (!showAnimatedSplash) {
+            applyNavigationSystemBarAppearance()
+        }
 
         /** Biometric stuff for users without accounts **/
         val noAccounts = settingsManager.getBoolean(

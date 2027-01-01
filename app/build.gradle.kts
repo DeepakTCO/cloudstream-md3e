@@ -243,6 +243,7 @@ dependencies {
 
     // Android Core & Lifecycle
     implementation(libs.core.ktx)
+    implementation(libs.core.splashscreen)
     implementation(libs.activity.ktx)
     implementation(libs.annotation)
     implementation(libs.appcompat)
