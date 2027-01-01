@@ -903,7 +903,7 @@ fun getAndUnpack(string: String): String {
 suspend fun unshortenLinkSafe(url: String): String {
     return try {
         if (ShortLink.isShortLink(url))
-            ShortLink.unshorten(url)
+            kotlinx.coroutines.withTimeoutOrNull(4_000L) { ShortLink.unshorten(url) } ?: url
         else url
     } catch (e: Exception) {
         logError(e)
@@ -945,10 +945,12 @@ suspend fun loadExtractor(
     suspend fun runMatchedExtractor(extractor: ExtractorApi): Boolean {
         if (targetCtx == null) {
             try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                kotlinx.coroutines.withTimeout(12_000L) {
+                    extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                }
             } catch (e: Exception) {
                 logError(e)
-                if (e is CancellationException) {
+                if (e is CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) {
                     throw e
                 }
             }
@@ -971,10 +973,12 @@ suspend fun loadExtractor(
             callback(link)
         }
         try {
-            extractor.getUrl(currentUrl, referer, subtitleCallback, wrappedCallback)
+            kotlinx.coroutines.withTimeout(12_000L) {
+                extractor.getUrl(currentUrl, referer, subtitleCallback, wrappedCallback)
+            }
         } catch (e: Exception) {
             logError(e)
-            if (e is CancellationException) {
+            if (e is CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) {
                 throw e
             }
         } finally {

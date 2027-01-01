@@ -316,87 +316,157 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    private fun load(api: MainAPI): Job = ioSafe {
-        repo = //if (api != null) {
-            APIRepository(api)
-        //} else {
-        //    autoloadRepo()
-        //}
+    private var previewJob: Job? = null
 
-        _apiName.postValue(repo?.name)
+    private fun populateExpandable(
+        pages: List<com.lagradost.cloudstream3.HomePageResponse?>,
+        replace: Boolean = false,
+    ): List<HomePageList> {
+        val addedLists = mutableListOf<HomePageList>()
+        synchronized(expandable) {
+            if (replace) expandable.clear()
+            pages.forEach { home ->
+                home?.items?.forEach { list ->
+                    val filteredList =
+                        context?.filterHomePageListByFilmQuality(list) ?: list
+                    expandable[list.name] =
+                        ExpandableHomepageList(
+                            filteredList.copy(
+                                list = CopyOnWriteArrayList(filteredList.list)
+                            ),
+                            1,
+                            home.hasNext,
+                        )
+                    addedLists.add(filteredList)
+                }
+            }
+        }
+        return addedLists
+    }
+
+    private fun snapshotExpandable(): Map<String, ExpandableHomepageList> =
+        synchronized(expandable) { LinkedHashMap(expandable) }
+
+    private fun launchPreviewAndPrefetch(items: List<HomePageList>) {
+        previewJob?.cancel()
+        // Silently prefetch top 3 cards in the first row so tapping them opens Details in 0ms.
+        items.firstOrNull()?.list?.take(3)?.forEach { card ->
+            APIRepository.prefetchCard(card)
+        }
+        previewResponses.clear()
+        previewResponsesAdded.clear()
+        if (items.isEmpty()) {
+            _preview.postValue(Resource.Failure(false, "No homepage responses"))
+            return
+        }
+        val currentList = items.shuffled().filter { it.list.isNotEmpty() }
+            .flatMap { it.list }
+            .distinctBy { it.url }
+            .toList()
+        if (currentList.isEmpty()) {
+            _preview.postValue(Resource.Failure(false, "No homepage responses"))
+            return
+        }
+        val randomItems = context?.filterSearchResultByFilmQuality(currentList.shuffled())
+            ?: currentList.shuffled()
+        _randomItems.postValue(randomItems)
+        currentShuffledList = randomItems
+
+        previewJob = ioSafe {
+            updatePreviewResponses(
+                previewResponses,
+                previewResponsesAdded,
+                randomItems,
+                3
+            )
+            if (previewResponses.isEmpty()) {
+                _preview.postValue(Resource.Failure(false, "No homepage responses"))
+            } else {
+                _preview.postValue(
+                    Resource.Success(
+                        (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
+                    )
+                )
+            }
+        }
+    }
+
+    private fun load(api: MainAPI): Job = ioSafe {
+        val currentRepo = APIRepository(api)
+        repo = currentRepo
+
+        _apiName.postValue(currentRepo.name)
         _randomItems.postValue(listOf())
 
-        if (repo?.hasMainPage != true) {
+        if (!currentRepo.hasMainPage) {
             _page.postValue(Resource.Success(emptyMap()))
             _preview.postValue(Resource.Failure(false, "No homepage"))
             return@ioSafe
         }
 
-
-        _page.postValue(Resource.Loading())
-        _preview.postValue(Resource.Loading())
-        // cancel the current preview expand as that is no longer relevant
+        // cancel previous preview work as that is no longer relevant
         addJob?.cancel()
+        previewJob?.cancel()
 
-        when (val data = repo?.getMainPage(1, null)) {
+        // 1. Instant stale-while-revalidate render from memory or persistent disk cache.
+        val cachedHome = APIRepository.getCachedHomePage(currentRepo.name)
+        val showedCached = if (cachedHome != null && cachedHome.pages.isNotEmpty()) {
+            val cachedItems = populateExpandable(cachedHome.pages, replace = true)
+            if (cachedItems.isNotEmpty()) {
+                _page.postValue(Resource.Success(snapshotExpandable()))
+                launchPreviewAndPrefetch(cachedItems)
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+
+        if (!showedCached) {
+            synchronized(expandable) { expandable.clear() }
+            _page.postValue(Resource.Loading())
+            _preview.postValue(Resource.Loading())
+        } else if (!cachedHome!!.isStale) {
+            // Fresh cache already displayed — no unnecessary network wait!
+            isCurrentlyLoadingName = null
+            return@ioSafe
+        }
+
+        // 2. Fetch fresh homepage with progressive row streaming so row 1 appears immediately.
+        var streamedAnyRow = false
+        val onRowLoaded: ((com.lagradost.cloudstream3.HomePageResponse) -> Unit)? = if (!showedCached) {
+            { row ->
+                if (row.items.isNotEmpty()) {
+                    streamedAnyRow = true
+                    populateExpandable(listOf(row), replace = false)
+                    _page.postValue(Resource.Success(snapshotExpandable()))
+                }
+            }
+        } else {
+            null
+        }
+
+        when (val data = currentRepo.getMainPage(
+            page = 1,
+            nameIndex = null,
+            forceRefresh = showedCached,
+            onRowLoaded = onRowLoaded,
+        )) {
             is Resource.Success -> {
                 try {
-                    expandable.clear()
-                    data.value.forEach { home ->
-                        home?.items?.forEach { list ->
-                            val filteredList =
-                                context?.filterHomePageListByFilmQuality(list) ?: list
-                            expandable[list.name] =
-                                ExpandableHomepageList(
-                                    filteredList.copy(
-                                        list = CopyOnWriteArrayList(
-                                            filteredList.list
-                                        )
-                                    ), 1, home.hasNext
-                                )
-                        }
-                    }
-
-                    val items = data.value.mapNotNull { it?.items }.flatten()
-
-
-                    previewResponses.clear()
-                    previewResponsesAdded.clear()
-
-                    //val home = data.value
-                    if (items.isNotEmpty()) {
-                        val currentList =
-                            items.shuffled().filter { it.list.isNotEmpty() }
-                                .flatMap { it.list }
-                                .distinctBy { it.url }.toList()
-
-                        if (currentList.isNotEmpty()) {
-                            val randomItems =
-                                context?.filterSearchResultByFilmQuality(currentList.shuffled())
-                                    ?: currentList.shuffled()
-
-                            updatePreviewResponses(
-                                previewResponses,
-                                previewResponsesAdded,
-                                randomItems,
-                                3
-                            )
-
-                            _randomItems.postValue(randomItems)
-                            currentShuffledList = randomItems
-                        }
-                    }
-                    if (previewResponses.isEmpty()) {
-                        _preview.postValue(
-                            Resource.Failure(
-                                false,
-                                "No homepage responses"
-                            )
-                        )
+                    val freshItems = if (data.value.any { it != null }) {
+                        populateExpandable(data.value, replace = true)
                     } else {
-                        _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+                        emptyList()
                     }
-                    _page.postValue(Resource.Success(expandable))
+                    if (freshItems.isNotEmpty()) {
+                        _page.postValue(Resource.Success(snapshotExpandable()))
+                        launchPreviewAndPrefetch(freshItems)
+                    } else if (!showedCached && !streamedAnyRow) {
+                        _page.postValue(Resource.Success(snapshotExpandable()))
+                        _preview.postValue(Resource.Failure(false, "No homepage responses"))
+                    }
                 } catch (e: Exception) {
                     _randomItems.postValue(emptyList())
                     logError(e)
@@ -404,10 +474,13 @@ class HomeViewModel : ViewModel() {
             }
 
             is Resource.Failure -> {
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _page.postValue(data!!)
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _preview.postValue(data!!)
+                // Keep cached/streamed rows on screen instead of blanking out on transient network errors.
+                if (!showedCached && !streamedAnyRow) {
+                    @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
+                    _page.postValue(data!!)
+                    @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
+                    _preview.postValue(data!!)
+                }
             }
 
             else -> Unit

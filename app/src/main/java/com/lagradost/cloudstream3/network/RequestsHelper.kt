@@ -8,6 +8,8 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.OkHttpClient
@@ -15,6 +17,7 @@ import org.conscrypt.Conscrypt
 import java.io.File
 import java.io.IOException
 import java.security.Security
+import java.util.concurrent.TimeUnit
 
 // Backwards compatible constructor, mark as deprecated later
 fun Requests.initClient(context: Context) {
@@ -38,6 +41,10 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
     
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
+    val dispatcher = Dispatcher().apply {
+        maxRequests = 128
+        maxRequestsPerHost = 16
+    }
     val baseClient = OkHttpClient.Builder()
         // Has to be the first interceptor, to see what the ones added after it throw, like an
         // extension's own. OkHttp passes an IOException on to the caller, but throws anything
@@ -51,6 +58,12 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
                 throw IOException(t)
             }
         }
+        .dispatcher(dispatcher)
+        .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {
@@ -63,7 +76,7 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
             // The server response dictates if and when stuff should be cached.
             Cache(
                 directory = File(context.cacheDir, "http_cache"),
-                maxSize = 50L * 1024L * 1024L // 50 MiB
+                maxSize = 100L * 1024L * 1024L // 100 MiB
             )
         ).apply {
             when (dns) {

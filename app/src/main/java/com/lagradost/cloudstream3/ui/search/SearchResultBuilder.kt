@@ -205,14 +205,37 @@ object SearchResultBuilder {
             true
         }
 
+        val prefetchRunnable = Runnable {
+            com.lagradost.cloudstream3.ui.APIRepository.prefetchCard(card)
+        }
+        val touchPrefetchListener = View.OnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.removeCallbacks(prefetchRunnable)
+                    v.postDelayed(prefetchRunnable, 70L)
+                }
+                android.view.MotionEvent.ACTION_MOVE,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(prefetchRunnable)
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    v.removeCallbacks(prefetchRunnable)
+                    com.lagradost.cloudstream3.ui.APIRepository.prefetchCard(card)
+                }
+            }
+            false
+        }
+
         bg.isFocusable = false
         bg.isFocusableInTouchMode = false
         if (!isLayout(TV)) {
             bg.setOnClickListener(clickListener)
             bg.setOnLongClickListener(longClickListener)
+            bg.setOnTouchListener(touchPrefetchListener)
         }
 
         itemView.setOnClickListener(clickListener)
+        itemView.setOnTouchListener(touchPrefetchListener)
         if (nextFocusUp != null) {
             itemView.nextFocusUpId = nextFocusUp
         }

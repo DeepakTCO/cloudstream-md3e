@@ -2638,9 +2638,6 @@ class ResultViewModel2 : ViewModel() {
         loadTrailers: Boolean = true,
     ) =
         ioSafe {
-            _page.postValue(Resource.Loading(url))
-            _episodes.postValue(Resource.Loading())
-
             preferDubStatus = dubStatus
             currentShowFillers = showFillers
 
@@ -2656,6 +2653,36 @@ class ResultViewModel2 : ViewModel() {
                 return@ioSafe
             }
 
+            // Fast-path: render cached details immediately (0ms) before network check.
+            val quickCached = APIRepository.getCachedLoad(api.name, url)
+            val showedInstantCache = if (quickCached != null) {
+                val repo = APIRepository(api)
+                currentRepo = repo
+                val cachedResp = quickCached.response
+                val loadResponse = ioWork {
+                    applyMeta(cachedResp, currentMeta, currentSync).first
+                }
+                if (!isActive) return@ioSafe
+                val mainId = loadResponse.getId()
+                preferDubStatus = getDub(mainId) ?: preferDubStatus
+                preferStartEpisode = getResultEpisode(mainId)
+                preferStartSeason = getResultSeason(mainId) ?: 1
+                if (loadTrailers) loadTrailers(cachedResp)
+                postSuccessful(
+                    cachedResp,
+                    mainId,
+                    updateEpisodes = true,
+                    updateFillers = showFillers,
+                    apiRepository = repo
+                )
+                handleAutoStart(activity, autostart)
+                if (!quickCached.isStale) return@ioSafe
+                true
+            } else {
+                _page.postValue(Resource.Loading(url))
+                _episodes.postValue(Resource.Loading())
+                false
+            }
 
             // validate url
             val validUrlResource = safeApiCall {
@@ -2666,7 +2693,7 @@ class ResultViewModel2 : ViewModel() {
             }
 
             if (validUrlResource !is Resource.Success) {
-                if (validUrlResource is Resource.Failure) {
+                if (!showedInstantCache && validUrlResource is Resource.Failure) {
                     _page.postValue(validUrlResource)
                 }
 
@@ -2677,9 +2704,11 @@ class ResultViewModel2 : ViewModel() {
             val repo = APIRepository(api)
             currentRepo = repo
 
-            when (val data = repo.load(validUrl)) {
+            when (val data = repo.load(validUrl, forceRefresh = showedInstantCache)) {
                 is Resource.Failure -> {
-                    _page.postValue(data)
+                    if (!showedInstantCache) {
+                        _page.postValue(data)
+                    }
                 }
 
                 is Resource.Success -> {
@@ -2717,7 +2746,9 @@ class ResultViewModel2 : ViewModel() {
                         apiRepository = repo
                     )
                     if (!isActive) return@ioSafe
-                    handleAutoStart(activity, autostart)
+                    if (!showedInstantCache) {
+                        handleAutoStart(activity, autostart)
+                    }
                 }
 
                 is Resource.Loading -> {
