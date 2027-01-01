@@ -70,11 +70,7 @@ object MainActivityScreen : Screen {
                 updater = ApkUpdater,
                 repository = GithubReleases,
             ).apply {
-                /** Only search once per session when not in safe mode */
-                if (!hasSearchedForUpdate && !PluginManager.isSafeMode()) {
-                    hasSearchedForUpdate = true
-                    onAction(AutoSearchForUpdate)
-                }
+                // Initialized without blocking frame 1; auto-update check runs from LaunchedEffect below.
             }
         }
     }
@@ -87,6 +83,13 @@ object MainActivityScreen : Screen {
     @Composable
     fun GithubView() {
         val updateViewModel = githubViewModel() ?: return
+        androidx.compose.runtime.LaunchedEffect(updateViewModel) {
+            if (!hasSearchedForUpdate && !PluginManager.isSafeMode()) {
+                hasSearchedForUpdate = true
+                kotlinx.coroutines.delay(3_000L)
+                updateViewModel.onAction(AutoSearchForUpdate)
+            }
+        }
         val state by updateViewModel.state.collectAsState()
         GithubState(state, updateViewModel::onAction)
     }

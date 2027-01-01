@@ -1693,7 +1693,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
-        ioSafe { SafeFile.check(this@MainActivity) }
+        ioSafe {
+            SafeFile.check(this@MainActivity)
+            com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.ensureLoaded(this@MainActivity)
+            com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.ensureLoaded(this@MainActivity)
+        }
 
         if (PluginManager.checkSafeModeFile()) {
             safe {
@@ -2022,11 +2026,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         val navController = navHostFragment.navController
 
+        val defaultNavPrefs = navigationPresentation.value
+            ?: CloudStreamNavigationPreferences.read(this@MainActivity).also {
+                navigationPresentation.value = it
+            }
+        var lastNavBarHeight = -1
+        var lastNavVisibleHeight = -1
+        var lastNavFloatingDock = false
+        var lastNavObstruction = Int.MIN_VALUE
+
         binding?.navigationComposeView?.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val preferences = navigationPresentation.value
-                    ?: CloudStreamNavigationPreferences.read(this@MainActivity)
+                val preferences = navigationPresentation.value ?: defaultNavPrefs
                 CloudStreamThemeAppSettings {
                     MaterialStreamNavigationOverlay(
                         visible = navigationBarVisible.value,
@@ -2070,13 +2082,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         },
                         onDestinationLongPress = ::handleNavigationItemLongClick,
                         onHeightChanged = { height ->
-                            binding?.navView?.let { placeholder ->
-                                val params = placeholder.layoutParams
-                                if (params.height != height) {
-                                    params.height = height
-                                    placeholder.layoutParams = params
-                                }
-                            }
                             val floatingDock =
                                 navigationBarVisible.value && preferences.placement != 0
                             // AsgardNavigationBar wraps the floating pill with floatingMargin on
@@ -2087,10 +2092,30 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             } else {
                                 height
                             }
-                            if (floatingDock) dockHeightPx = visibleHeight
-                            DockInsets.heightPx = if (floatingDock) visibleHeight else 0
                             val obstruction =
                                 if (navigationBarVisible.value && !floatingDock) -1 else 0
+
+                            if (height == lastNavBarHeight &&
+                                visibleHeight == lastNavVisibleHeight &&
+                                floatingDock == lastNavFloatingDock &&
+                                obstruction == lastNavObstruction
+                            ) {
+                                return@MaterialStreamNavigationOverlay
+                            }
+                            lastNavBarHeight = height
+                            lastNavVisibleHeight = visibleHeight
+                            lastNavFloatingDock = floatingDock
+                            lastNavObstruction = obstruction
+
+                            binding?.navView?.let { placeholder ->
+                                val params = placeholder.layoutParams
+                                if (params.height != height) {
+                                    params.height = height
+                                    placeholder.layoutParams = params
+                                }
+                            }
+                            if (floatingDock) dockHeightPx = visibleHeight
+                            DockInsets.heightPx = if (floatingDock) visibleHeight else 0
                             binding?.homeRoot?.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
                             window.decorView.setTag(R.id.edge_to_edge_nav_obstruction, obstruction)
                             binding?.navHostFragment?.let { ViewCompat.requestApplyInsets(it) }
@@ -2102,14 +2127,28 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         binding?.homeRoot?.let { root ->
-            // Runs after every layout so late content (pages, buttons) is covered too.
-            root.viewTreeObserver.addOnGlobalLayoutListener {
-                val page = binding?.navHostFragment ?: return@addOnGlobalLayoutListener
+            val rootLocation = IntArray(2)
+            var dockClearancePosted = false
+            var lastDockClearanceActive = false
+            val dockClearanceGap = 12.toPx
+            val applyDockClearance = Runnable {
+                dockClearancePosted = false
+                if (isDestroyed) return@Runnable
+                val page = binding?.navHostFragment ?: return@Runnable
                 val dock = DockInsets.heightPx
-                val location = IntArray(2)
-                root.getLocationInWindow(location)
-                val dockTop = if (dock > 0) location[1] + root.height - dock else Int.MAX_VALUE
-                DockClearance.apply(page, dockTop, 12.toPx)
+                if (dock <= 0 && !lastDockClearanceActive) return@Runnable
+                lastDockClearanceActive = dock > 0
+                root.getLocationInWindow(rootLocation)
+                val dockTop = if (dock > 0) rootLocation[1] + root.height - dock else Int.MAX_VALUE
+                DockClearance.apply(page, dockTop, dockClearanceGap)
+            }
+            // Coalesce burst layout passes during loading/tab switches to at most once per frame.
+            root.viewTreeObserver.addOnGlobalLayoutListener {
+                if (DockInsets.heightPx <= 0 && !lastDockClearanceActive) return@addOnGlobalLayoutListener
+                if (!dockClearancePosted) {
+                    dockClearancePosted = true
+                    root.post(applyDockClearance)
+                }
             }
         }
 

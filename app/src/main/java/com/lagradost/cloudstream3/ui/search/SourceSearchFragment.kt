@@ -129,11 +129,14 @@ class SourceSearchFragment : BaseComposeFragment() {
         val historyItemBg = remember(context) { context.resolveThemeColor(R.attr.popupItemColor) }
         val textColor = remember(context) { context.resolveThemeColor(R.attr.textColor) }
 
-        // Sets the poster size from the Home setting; cheap, so it runs on each composition.
-        HomeChildItemAdapter.updatePosterSize(context)
-        val posterRatio = HomeChildItemAdapter.minPosterSize.toFloat() /
+        val posterDims = remember(context, density) {
+            HomeChildItemAdapter.updatePosterSize(context)
+            val ratio = HomeChildItemAdapter.minPosterSize.toFloat() /
                 HomeChildItemAdapter.maxPosterSize.coerceAtLeast(1)
-        val cellWidth = (HomeChildItemAdapter.minPosterSize / density).dp
+            ratio to (HomeChildItemAdapter.minPosterSize / density).dp
+        }
+        val posterRatio = posterDims.first
+        val cellWidth = posterDims.second
 
         val apiName by homeViewModel.apiName.observeAsState()
         val providerName = apiName?.takeIf { it != noneApi.name }
