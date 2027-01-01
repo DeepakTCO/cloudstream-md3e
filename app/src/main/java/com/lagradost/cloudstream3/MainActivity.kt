@@ -1568,8 +1568,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 setKey("VERSION_NAME", BuildConfig.VERSION_NAME)
                 if (lastAppAutoBackup.isEmpty()) return@safe
 
-                safe {
-                    backup(this)
+                ioSafe {
+                    safe {
+                        backup(this@MainActivity)
+                    }
                 }
                 safe {
                     // Recompile oat on new version

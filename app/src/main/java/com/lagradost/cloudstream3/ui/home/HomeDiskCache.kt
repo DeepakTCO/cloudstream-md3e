@@ -6,14 +6,19 @@ import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LiveSearchResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mapper
 import com.lagradost.cloudstream3.mvvm.logError
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -151,6 +156,168 @@ object HomeDiskCache {
         }.onFailure {
             runCatching { entryFile(context.applicationContext, apiName).delete() }
         }.getOrNull()
+    }
+
+    data class CachedHeroItem(
+        val isSeries: Boolean,
+        val name: String,
+        val url: String,
+        val apiName: String,
+        val type: String,
+        val posterUrl: String? = null,
+        val backgroundPosterUrl: String? = null,
+        val logoUrl: String? = null,
+        val year: Int? = null,
+        val plot: String? = null,
+        val tags: List<String>? = null,
+        val duration: Int? = null,
+        val score10: Double? = null,
+        val contentRating: String? = null,
+        val posterHeaders: Map<String, String>? = null,
+    )
+
+    data class DiskHeroEntry(
+        val apiName: String,
+        val items: List<CachedHeroItem> = emptyList(),
+        val savedAtMs: Long = System.currentTimeMillis(),
+    )
+
+    data class LoadedHeroEntry(
+        val items: List<LoadResponse>,
+        val savedAtMs: Long,
+        val isStale: Boolean,
+    )
+
+    private fun heroFile(context: Context, apiName: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(apiName.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
+        return File(cacheDir(context), "hero_$digest.json")
+    }
+
+    fun saveHero(context: Context, apiName: String, items: List<LoadResponse>) {
+        if (apiName.isBlank() || items.isEmpty()) return
+        val appContext = context.applicationContext
+        val snapshot = DiskHeroEntry(
+            apiName = apiName,
+            items = items.take(5).map { item ->
+                CachedHeroItem(
+                    isSeries = item is TvSeriesLoadResponse,
+                    name = item.name,
+                    url = item.url,
+                    apiName = item.apiName,
+                    type = item.type.name,
+                    posterUrl = item.posterUrl,
+                    backgroundPosterUrl = item.backgroundPosterUrl,
+                    logoUrl = item.logoUrl,
+                    year = item.year,
+                    plot = item.plot,
+                    tags = item.tags,
+                    duration = item.duration,
+                    score10 = item.score?.toDouble(10),
+                    contentRating = item.contentRating,
+                    posterHeaders = item.posterHeaders,
+                )
+            },
+            savedAtMs = System.currentTimeMillis(),
+        )
+        writerExecutor.execute {
+            runCatching {
+                val dir = cacheDir(appContext)
+                if (!dir.exists()) dir.mkdirs()
+                val file = heroFile(appContext, apiName)
+                val tmp = File(dir, "${file.name}.tmp")
+                tmp.writeText(mapper.writeValueAsString(snapshot))
+                if (!tmp.renameTo(file)) {
+                    file.writeText(tmp.readText())
+                    tmp.delete()
+                }
+            }.onFailure { logError(it) }
+        }
+    }
+
+    fun loadHero(context: Context, apiName: String): LoadedHeroEntry? {
+        if (apiName.isBlank()) return null
+        return runCatching {
+            val file = heroFile(context.applicationContext, apiName)
+            if (!file.exists()) return null
+            val entry = mapper.readValue<DiskHeroEntry>(file.readText())
+            val ageMs = System.currentTimeMillis() - entry.savedAtMs
+            if (ageMs > MAX_DISK_AGE_MS || entry.items.isEmpty()) {
+                file.delete()
+                return null
+            }
+            @Suppress("DEPRECATION_ERROR")
+            val restored = entry.items.map { item ->
+                val tvType = runCatching { TvType.valueOf(item.type) }.getOrDefault(
+                    if (item.isSeries) TvType.TvSeries else TvType.Movie
+                )
+                val parsedScore = item.score10?.let { Score.from10(it) }
+                if (item.isSeries) {
+                    TvSeriesLoadResponse(
+                        name = item.name,
+                        url = item.url,
+                        apiName = item.apiName,
+                        type = tvType,
+                        episodes = emptyList(),
+                        posterUrl = item.posterUrl,
+                        year = item.year,
+                        plot = item.plot,
+                        score = parsedScore,
+                        tags = item.tags,
+                        duration = item.duration,
+                        posterHeaders = item.posterHeaders,
+                        backgroundPosterUrl = item.backgroundPosterUrl,
+                        logoUrl = item.logoUrl,
+                        contentRating = item.contentRating,
+                    )
+                } else {
+                    MovieLoadResponse(
+                        name = item.name,
+                        url = item.url,
+                        apiName = item.apiName,
+                        type = tvType,
+                        dataUrl = item.url,
+                        posterUrl = item.posterUrl,
+                        year = item.year,
+                        plot = item.plot,
+                        score = parsedScore,
+                        tags = item.tags,
+                        duration = item.duration,
+                        posterHeaders = item.posterHeaders,
+                        backgroundPosterUrl = item.backgroundPosterUrl,
+                        logoUrl = item.logoUrl,
+                        contentRating = item.contentRating,
+                    )
+                }
+            }
+            if (restored.isEmpty()) return null
+            LoadedHeroEntry(
+                items = restored,
+                savedAtMs = entry.savedAtMs,
+                isStale = ageMs >= STALE_AFTER_MS,
+            )
+        }.onFailure {
+            runCatching { heroFile(context.applicationContext, apiName).delete() }
+        }.getOrNull()
+    }
+
+    /** Warms Coil's image cache for the hero backdrop & logo so the first banner renders without blank pop-in. */
+    fun preloadHeroImage(context: Context?, item: LoadResponse?) {
+        val appContext = context?.applicationContext ?: return
+        if (item == null || !item.posterHeaders.isNullOrEmpty()) return
+        runCatching {
+            val loader = SingletonImageLoader.get(appContext)
+            val heroUrl = item.backgroundPosterUrl ?: item.posterUrl
+            if (!heroUrl.isNullOrBlank()) {
+                loader.enqueue(ImageRequest.Builder(appContext).data(heroUrl).build())
+            }
+            val logoUrl = item.logoUrl
+            if (!logoUrl.isNullOrBlank()) {
+                loader.enqueue(ImageRequest.Builder(appContext).data(logoUrl).build())
+            }
+        }
     }
 
     fun clearAll(context: Context) {

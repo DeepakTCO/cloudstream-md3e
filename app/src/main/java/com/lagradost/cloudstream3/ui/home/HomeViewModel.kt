@@ -53,6 +53,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.EnumSet
 import java.util.concurrent.CopyOnWriteArrayList
@@ -312,7 +313,11 @@ class HomeViewModel : ViewModel() {
     fun loadMoreHomeScrollResponses() {
         addJob = ioSafe {
             updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
-            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+            _preview.postValue(
+                Resource.Success(
+                    (previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()
+                )
+            )
         }
     }
 
@@ -347,51 +352,117 @@ class HomeViewModel : ViewModel() {
     private fun snapshotExpandable(): Map<String, ExpandableHomepageList> =
         synchronized(expandable) { LinkedHashMap(expandable) }
 
-    private fun launchPreviewAndPrefetch(items: List<HomePageList>) {
-        previewJob?.cancel()
-        // Silently prefetch top 3 cards in the first row so tapping them opens Details in 0ms.
-        items.firstOrNull()?.list?.take(3)?.forEach { card ->
-            APIRepository.prefetchCard(card)
-        }
+    private fun showCachedHeroIfAvailable(apiName: String): Boolean {
+        val ctx = context ?: return false
+        val cachedHero = HomeDiskCache.loadHero(ctx, apiName) ?: return false
+        if (cachedHero.items.isEmpty()) return false
         previewResponses.clear()
         previewResponsesAdded.clear()
+        previewResponses.addAll(cachedHero.items)
+        cachedHero.items.forEach { previewResponsesAdded.add(it.url) }
+        HomeDiskCache.preloadHeroImage(ctx, cachedHero.items.firstOrNull())
+        _preview.postValue(Resource.Success(true to cachedHero.items.toList()))
+        return !cachedHero.isStale
+    }
+
+    private fun launchPreviewAndPrefetch(items: List<HomePageList>, apiName: String) {
+        previewJob?.cancel()
+        // Silently prefetch top 3 cards in the first row so tapping them opens Details in 0ms.
+        val topRowCards = items.firstOrNull()?.list?.take(3).orEmpty()
+        topRowCards.forEach { card ->
+            APIRepository.prefetchCard(card)
+        }
         if (items.isEmpty()) {
+            previewResponses.clear()
+            previewResponsesAdded.clear()
             _preview.postValue(Resource.Failure(false, "No homepage responses"))
             return
         }
-        val currentList = items.shuffled().filter { it.list.isNotEmpty() }
+        val currentList = items.filter { it.list.isNotEmpty() }
             .flatMap { it.list }
             .distinctBy { it.url }
             .toList()
         if (currentList.isEmpty()) {
+            previewResponses.clear()
+            previewResponsesAdded.clear()
             _preview.postValue(Resource.Failure(false, "No homepage responses"))
             return
         }
-        val randomItems = context?.filterSearchResultByFilmQuality(currentList.shuffled())
-            ?: currentList.shuffled()
+        val filteredAll = context?.filterSearchResultByFilmQuality(currentList) ?: currentList
+        // Put already memory-cached items first so hero #1 can resolve in 0ms, then top-row cards, then shuffled rest.
+        val cachedUrls = filteredAll.filter { APIRepository.getCachedLoad(apiName, it.url) != null }
+        val topRowUrls = topRowCards.map { it.url }.toSet()
+        val cachedSet = cachedUrls.map { it.url }.toSet()
+        val prioritizedTop = filteredAll.filter { it.url in topRowUrls && it.url !in cachedSet }
+        val restShuffled = filteredAll.filter { it.url !in cachedSet && it.url !in topRowUrls }.shuffled()
+        val randomItems = cachedUrls + prioritizedTop + restShuffled
+
         _randomItems.postValue(randomItems)
         currentShuffledList = randomItems
 
+        // Render cached hero banner immediately on frame 1; skip network refetch if still fresh.
+        val heroIsFresh = if (previewResponses.isEmpty()) {
+            showCachedHeroIfAvailable(apiName)
+        } else {
+            val cachedHero = context?.let { HomeDiskCache.loadHero(it, apiName) }
+            cachedHero != null && !cachedHero.isStale
+        }
+        if (heroIsFresh) return
+
+        val activeRepo = repo ?: return
+        val targets = randomItems.take(3)
+        if (targets.isEmpty()) return
+
+        val keepExisting = previewResponses.isNotEmpty()
         previewJob = ioSafe {
-            updatePreviewResponses(
-                previewResponses,
-                previewResponsesAdded,
-                randomItems,
-                3
-            )
-            if (previewResponses.isEmpty()) {
+            val freshLoaded = CopyOnWriteArrayList<LoadResponse>()
+            val postedFirst = java.util.concurrent.atomic.AtomicBoolean(false)
+            kotlinx.coroutines.coroutineScope {
+                targets.forEach { card ->
+                    launch {
+                        val res = runCatching { activeRepo.load(card.url) }.getOrNull()
+                        val loaded = (res as? Resource.Success)?.value ?: return@launch
+                        freshLoaded.add(loaded)
+                        if (postedFirst.compareAndSet(false, true)) {
+                            HomeDiskCache.preloadHeroImage(context, loaded)
+                            // Replace placeholder/stale hero immediately as soon as the FIRST item arrives!
+                            previewResponses.clear()
+                            previewResponsesAdded.clear()
+                            previewResponses.add(loaded)
+                            previewResponsesAdded.add(loaded.url)
+                            _preview.postValue(
+                                Resource.Success(
+                                    (previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()
+                                )
+                            )
+                        } else {
+                            if (previewResponsesAdded.add(loaded.url)) {
+                                previewResponses.add(loaded)
+                                _preview.postValue(
+                                    Resource.Success(
+                                        (previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (freshLoaded.isNotEmpty()) {
+                context?.let { ctx ->
+                    HomeDiskCache.saveHero(ctx, apiName, freshLoaded.toList())
+                }
+            } else if (!keepExisting && previewResponses.isEmpty()) {
                 _preview.postValue(Resource.Failure(false, "No homepage responses"))
-            } else {
-                _preview.postValue(
-                    Resource.Success(
-                        (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                    )
-                )
             }
         }
     }
 
+    @Volatile
+    private var earlyDiskCacheApiName: String? = null
+
     private fun load(api: MainAPI): Job = ioSafe {
+        earlyDiskCacheApiName = null
         val currentRepo = APIRepository(api)
         repo = currentRepo
 
@@ -414,7 +485,7 @@ class HomeViewModel : ViewModel() {
             val cachedItems = populateExpandable(cachedHome.pages, replace = true)
             if (cachedItems.isNotEmpty()) {
                 _page.postValue(Resource.Success(snapshotExpandable()))
-                launchPreviewAndPrefetch(cachedItems)
+                launchPreviewAndPrefetch(cachedItems, currentRepo.name)
                 true
             } else {
                 false
@@ -425,8 +496,12 @@ class HomeViewModel : ViewModel() {
 
         if (!showedCached) {
             synchronized(expandable) { expandable.clear() }
+            previewResponses.clear()
+            previewResponsesAdded.clear()
             _page.postValue(Resource.Loading())
-            _preview.postValue(Resource.Loading())
+            if (!showCachedHeroIfAvailable(currentRepo.name)) {
+                _preview.postValue(Resource.Loading())
+            }
         } else if (!cachedHome!!.isStale) {
             // Fresh cache already displayed — no unnecessary network wait!
             isCurrentlyLoadingName = null
@@ -462,7 +537,7 @@ class HomeViewModel : ViewModel() {
                     }
                     if (freshItems.isNotEmpty()) {
                         _page.postValue(Resource.Success(snapshotExpandable()))
-                        launchPreviewAndPrefetch(freshItems)
+                        launchPreviewAndPrefetch(freshItems, currentRepo.name)
                     } else if (!showedCached && !streamedAnyRow) {
                         _page.postValue(Resource.Success(snapshotExpandable()))
                         _preview.postValue(Resource.Failure(false, "No homepage responses"))
@@ -585,7 +660,10 @@ class HomeViewModel : ViewModel() {
 
             // if we don't need to reload and we have a valid homepage or currently loading the same thing then return
             val currentLoading = isCurrentlyLoadingName
-            if (!forceReload && (currentPage is Resource.Success && currentPage.value.isNotEmpty() || (currentLoading != null && currentLoading == preferredApiName))) {
+            if (!forceReload &&
+                earlyDiskCacheApiName == null &&
+                (currentPage is Resource.Success && currentPage.value.isNotEmpty() || (currentLoading != null && currentLoading == preferredApiName))
+            ) {
                 return@ioSafe
             }
 
@@ -611,9 +689,34 @@ class HomeViewModel : ViewModel() {
                 if (PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()) {
                     loadAndCancel(noneApi)
                 } else {
-                    _page.postValue(Resource.Loading())
-                    if (preferredApiName != null)
-                        _apiName.postValue(preferredApiName)
+                    // Instant cold-start render: show cached Home rows & hero banner BEFORE plugin dex finishes loading!
+                    val cachedShown = if (!preferredApiName.isNullOrBlank()) {
+                        val cachedHome = APIRepository.getCachedHomePage(preferredApiName)
+                        val rowsOk = if (cachedHome != null && cachedHome.pages.isNotEmpty()) {
+                            val cachedItems = populateExpandable(cachedHome.pages, replace = true)
+                            if (cachedItems.isNotEmpty()) {
+                                earlyDiskCacheApiName = preferredApiName
+                                _apiName.postValue(preferredApiName)
+                                _page.postValue(Resource.Success(snapshotExpandable()))
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                        if (rowsOk) {
+                            showCachedHeroIfAvailable(preferredApiName)
+                        }
+                        rowsOk
+                    } else {
+                        false
+                    }
+                    if (!cachedShown) {
+                        _page.postValue(Resource.Loading())
+                        if (preferredApiName != null)
+                            _apiName.postValue(preferredApiName)
+                    }
                 }
             } else {
                 // if the api is found, then set it to it and save key

@@ -101,6 +101,10 @@ object SourceHealthStore {
         """\b(hdcam|camrip|hdts|telesync|telecine|dvdscr|cam|ts|tc)\b|theater\s*print|theatre\s*print|predvd""",
         RegexOption.IGNORE_CASE,
     )
+    private val THEATER_PRINT_URL_REGEX = Regex(
+        """\b(hdcam|camrip|hdts|telesync|telecine|dvdscr|predvd)\b|theater\s*print|theatre\s*print""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val lock = Any()
     private val writerExecutor = Executors.newSingleThreadExecutor()
@@ -695,8 +699,9 @@ object SourceHealthStore {
         val cooldownPenalty = if (cooldownMs > 0L) 120.0 else 0.0
 
         // Deprioritize obvious theater-print / CAM releases when clean digital mirrors exist
-        val theaterMeta = "${link.source} ${link.name} ${link.url}".lowercase()
-        val isTheaterPrint = THEATER_PRINT_REGEX.containsMatchIn(theaterMeta)
+        val isTheaterPrint = THEATER_PRINT_REGEX.containsMatchIn(link.source) ||
+            THEATER_PRINT_REGEX.containsMatchIn(link.name) ||
+            THEATER_PRINT_URL_REGEX.containsMatchIn(link.url)
         val theaterPenalty = if (isTheaterPrint) 32.0 else 0.0
 
         return qualityScore + langScore + stickyBoost + reliabilityScore + latencyScore + manualBoost - codecPenalty - cooldownPenalty - theaterPenalty

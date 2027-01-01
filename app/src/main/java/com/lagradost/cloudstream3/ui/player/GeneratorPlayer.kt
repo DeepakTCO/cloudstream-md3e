@@ -3817,8 +3817,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             if (isPlayerActive.get() && !pendingBackgroundRefresh) return@observe
 
             val apiName = viewModel.currentApiName()
-            val sortedLinks = viewModel.state.sortLinks(apiName)
             if (pendingBackgroundRefresh) {
+                val sortedLinks = viewModel.state.sortLinks(apiName)
                 val errored = viewModel.state.erroredLinks
                 val fresh = sortedLinks.firstOrNull {
                     it.shouldUseLink && it.link !in errored
@@ -3836,7 +3836,51 @@ class GeneratorPlayer : FullScreenPlayer() {
                     return@observe
                 }
             }
-            val usableLinks = sortedLinks.count { link -> link.shouldUseLink }
+
+            val ctx = context
+            val contentBucket = viewModel.currentContentBucket()
+            val audioLangMode = if (ctx != null) {
+                com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
+            } else {
+                com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ENGLISH_PRIORITY
+            }
+            val filterNonEnglish = audioLangMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY
+            val allLinks = viewModel.state.links
+
+            // Single O(N) pass with zero sorting or list allocations on the main thread.
+            var usableLinks = 0
+            var atLeast1080Count = 0
+            var hasHealthy4k = false
+            var hasHealthyTopQ = false
+            for (item in allLinks) {
+                val ext = item.first
+                if (ext == null) {
+                    usableLinks++
+                    continue
+                }
+                if (com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(ctx, apiName, ext)) {
+                    continue
+                }
+                usableLinks++
+                if (ctx == null) continue
+                val is1080Plus = ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value
+                if (!is1080Plus) continue
+                val is4k = ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P2160.value
+                val isTopQ = !hasHealthyTopQ &&
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isTopQuality(ctx, ext.quality)
+                val nonEng = filterNonEnglish &&
+                    com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext)
+                if (nonEng && !isTopQ) continue
+                val cooling = com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
+                    ctx, apiName, ext, contentBucket
+                )
+                if (cooling) continue
+                if (!nonEng) {
+                    atLeast1080Count++
+                    if (is4k) hasHealthy4k = true
+                }
+                if (isTopQ) hasHealthyTopQ = true
+            }
 
             val turnVisible = !isPlayerActive.get() && usableLinks > 0 && viewModel.generator?.canSkipLoading == true
             val wasGone = binding.overlayLoadingSkipButton.isGone
@@ -3853,45 +3897,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
             safe {
-                val ctx = context
                 if (!isPlayerActive.get() && ctx != null) {
                     val smartMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
                     val topSources = SourceSelectionStore.getTopSources(ctx, apiName, 3)
                     if (smartMode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL && usableLinks > 0) {
                         val isStillLoading = viewModel.state.loading is Resource.Loading
-                        val audioLangMode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getAudioLanguageMode(ctx)
-                        val atLeast1080Count = viewModel.state.links.count { item ->
-                            val ext = item.first ?: return@count false
-                            !SourceSelectionStore.isLinkBlocked(ctx, apiName, ext) &&
-                                (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
-                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
-                                    ctx, apiName, ext, viewModel.currentContentBucket()
-                                ) &&
-                                !(audioLangMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY &&
-                                    com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext))
-                        }
-                        val hasHealthy4k = viewModel.state.links.any { item ->
-                            val ext = item.first ?: return@any false
-                            !SourceSelectionStore.isLinkBlocked(ctx, apiName, ext) &&
-                                ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P2160.value &&
-                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
-                                    ctx, apiName, ext, viewModel.currentContentBucket()
-                                ) &&
-                                !(audioLangMode != com.lagradost.cloudstream3.ui.settings.sources.AudioLanguageMode.ANY &&
-                                    com.lagradost.cloudstream3.ui.settings.sources.SourceLanguage.isExplicitNonEnglish(ext))
-                        }
                         // Never auto-start early on <1080p while scrapers are still running.
                         if (atLeast1080Count == 0 && isStillLoading) {
                             return@safe
-                        }
-                        val hasHealthyTopQ = viewModel.state.links.any { item ->
-                            val ext = item.first ?: return@any false
-                            !SourceSelectionStore.isLinkBlocked(ctx, apiName, ext) &&
-                                SourceSelectionStore.isTopQuality(ctx, ext.quality) &&
-                                (ext.quality <= 0 || ext.quality >= com.lagradost.cloudstream3.utils.Qualities.P1080.value) &&
-                                !com.lagradost.cloudstream3.ui.settings.sources.SourceHealthStore.isCoolingDown(
-                                    ctx, apiName, ext, viewModel.currentContentBucket()
-                                )
                         }
                         when (smartMode) {
                             com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.INSTANT -> {

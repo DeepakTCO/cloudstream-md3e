@@ -193,7 +193,9 @@ class RepoLinkGenerator(
                     },
                     callback = { link ->
                         if (activeJob?.isActive == false) return@loadLinks
-                        Log.d(TAG, "Loaded ExtractorLink: $link")
+                        if (currentLinksUrls.size < 20) {
+                            Log.d(TAG, "Loaded ExtractorLink: $link")
+                        }
                         SourceSelectionStore.recordSource(appCtx, current.apiName, link)
                         coordinator?.onDirectLink(link)
                         if (link.url.isBlank() || !currentLinksUrls.add(link.url)) {
@@ -205,8 +207,6 @@ class RepoLinkGenerator(
                                 if (sourceTypes.contains(link.type)) {
                                     callback(Pair(link, null))
                                 }
-
-                                currentCache.linkCache.add(link)
                                 currentCache.lastCachedTimestamp = unixTime
                             }
                         }
