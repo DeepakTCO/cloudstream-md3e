@@ -1096,7 +1096,7 @@
                             android:id="@+id/player_subtitle_offset_btt"
                             style="@style/VideoButtonTV"
                             android:nextFocusLeft="@id/player_speed_btt"
-                            android:nextFocusRight="@id/player_sources_btt"
+                            android:nextFocusRight="@id/player_smart_subtitle_btt"
                             android:nextFocusUp="@id/player_pause_play"
                             android:nextFocusDown="@id/player_sources_btt"
                             android:text="@string/subtitle_offset"
@@ -1106,9 +1106,19 @@
                             tools:visibility="visible" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/player_sources_btt"
+                            android:id="@+id/player_smart_subtitle_btt"
                             style="@style/VideoButtonTV"
                             android:nextFocusLeft="@id/player_subtitle_offset_btt"
+                            android:nextFocusRight="@id/player_sources_btt"
+                            android:nextFocusUp="@id/player_pause_play"
+                            android:nextFocusDown="@id/player_sources_btt"
+                            android:text="@string/smart_subtitle_button"
+                            app:icon="@drawable/np_ic_smart_subtitle" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/player_sources_btt"
+                            style="@style/VideoButtonTV"
+                            android:nextFocusLeft="@id/player_smart_subtitle_btt"
                             android:nextFocusRight="@id/player_tracks_btt"
                             android:nextFocusUp="@id/player_pause_play"
                             android:nextFocusDown="@id/player_tracks_btt"

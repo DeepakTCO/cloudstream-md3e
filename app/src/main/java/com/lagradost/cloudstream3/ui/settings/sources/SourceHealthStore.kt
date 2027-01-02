@@ -63,6 +63,24 @@ enum class BestQualityBehavior(val id: String, val label: String, val descriptio
     }
 }
 
+enum class BalancedBehavior(val id: String, val label: String, val description: String) {
+    ALLOW_720P(
+        id = "allow_720p",
+        label = "Allow 720p",
+        description = "Prefers 1080p or higher, and drops lower only when nothing else is available",
+    ),
+    STRICT_1080P(
+        id = "strict_1080p",
+        label = "Strict 1080p",
+        description = "Only auto-plays 1080p or higher (4K included), never 720p",
+    );
+
+    companion object {
+        fun fromId(raw: String?): BalancedBehavior =
+            entries.firstOrNull { it.id.equals(raw?.trim(), ignoreCase = true) } ?: ALLOW_720P
+    }
+}
+
 enum class ContentBucket(val id: String) {
     MOVIE("movie"),
     SERIES("series"),

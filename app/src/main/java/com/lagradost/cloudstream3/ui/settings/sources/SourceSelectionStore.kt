@@ -82,6 +82,7 @@ object SourceSelectionStore {
         val smartMode: String = SmartSourceMode.BALANCED.id,
         val bestQualityBehavior: String = BestQualityBehavior.FALLBACK_1080P.id,
         val strict4kPatientTimers: Boolean = true,
+        val balancedBehavior: String = BalancedBehavior.ALLOW_720P.id,
         val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
@@ -857,6 +858,31 @@ object SourceSelectionStore {
         }
         persistAsync(ctx, snapshot)
     }
+
+    fun getBalancedBehavior(context: Context?): BalancedBehavior =
+        BalancedBehavior.fromId(ensureLoaded(context).balancedBehavior)
+
+    fun setBalancedBehavior(context: Context?, behavior: BalancedBehavior) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.balancedBehavior == behavior.id) return
+            current.copy(balancedBehavior = behavior.id).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    fun isStrict1080pEnabled(context: Context?): Boolean =
+        getSmartMode(context) == SmartSourceMode.BALANCED &&
+            getBalancedBehavior(context) == BalancedBehavior.STRICT_1080P
+
+    /** True when Strict 1080p rules this quality out of auto-selection. Unknown counts as out. */
+    fun isBelowStrict1080p(context: Context?, quality: Int?): Boolean =
+        isStrict1080pEnabled(context) && (quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P1080.value
 
     fun isStrict4kEnabled(context: Context?): Boolean =
         getSmartMode(context) == SmartSourceMode.BEST_QUALITY &&

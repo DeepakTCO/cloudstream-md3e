@@ -241,6 +241,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     /** Moves a playing video into the in-app mini window before the player closes. */
     open fun minimizeToMiniPlayer() = Unit
 
+    /** Runs the smart subtitle pick and auto sync again. */
+    open fun rerunSmartSubtitles() = Unit
+
     open fun skipLinkForSession() = Unit
 
     /** Per screen, so a player that is closing cannot keep or remove the next one's handler. */
@@ -1632,6 +1635,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerSubtitleOffsetBtt.setOnClickListener {
                 onPlayerInteraction()
                 showSubtitleOffsetDialog()
+            }
+
+            playerSmartSubtitleBtt.setOnClickListener {
+                onPlayerInteraction()
+                rerunSmartSubtitles()
             }
 
             playerGoBack.setOnClickListener {

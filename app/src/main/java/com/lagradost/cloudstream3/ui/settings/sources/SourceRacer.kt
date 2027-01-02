@@ -112,7 +112,16 @@ object SourceRacer {
         // In Strict 4K, only ever target 4K (>=2160p) streams with zero 1080p fallback.
         // In regular BEST_QUALITY, prefer 4K streams when non-stalled 4K exists and the fast budget
         // hasn't forced >=1080p fallback. In all other smart modes, enforce >=1080p floor.
-        val qualityFiltered = if (strict4k) {
+        val qualityFiltered = if (SourceSelectionStore.isStrict1080pEnabled(context)) {
+            val only1080 = langFiltered.filterNot {
+                SourceSelectionStore.isBelowStrict1080p(context, it.first?.quality)
+            }
+            if (skippedReasons != null && only1080.size < langFiltered.size) {
+                skippedReasons.add("${langFiltered.size - only1080.size} link(s) below 1080p skipped (Strict 1080p)")
+            }
+            if (only1080.isEmpty()) return emptyList()
+            only1080
+        } else if (strict4k) {
             val only4k = langFiltered.filter { item ->
                 (item.first?.quality ?: 0) >= Qualities.P2160.value
             }

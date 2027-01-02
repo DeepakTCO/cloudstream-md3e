@@ -140,9 +140,12 @@ object StreamPrefetcher {
                 q >= Qualities.P1080.value || q <= 0
             }
         }
-        if (qualityMatched.isEmpty()) return emptyList()
+        val allowed = qualityMatched.filterNot {
+            SourceSelectionStore.isBelowStrict1080p(context, it.first?.quality)
+        }
+        if (allowed.isEmpty()) return emptyList()
 
-        val ranked = qualityMatched.sortedByDescending { item ->
+        val ranked = allowed.sortedByDescending { item ->
             val link = item.first!!
             val qRank = SourceSelectionStore.getQualityRank(link.quality)
             val mRank = SourceSelectionStore.getSourceRank(context, apiName, link)
@@ -276,6 +279,7 @@ object StreamPrefetcher {
             val link = cand.first
             if (cand == exclude || cand in erroredLinks || link == null) continue
             if (strict4k && link.quality < Qualities.P2160.value) continue
+            if (SourceSelectionStore.isBelowStrict1080p(context, link.quality)) continue
             if (SourceSelectionStore.isLinkBlocked(context, apiName, link)) continue
             val cdn = SourceHealthStore.normalizeCdnGroup(link.url)
             val family = SourceHealthStore.stallFamilyKey(link)

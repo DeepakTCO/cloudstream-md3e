@@ -122,6 +122,7 @@ object SourcesSelectionScreen : Screen {
             BestQualityBehavior.fromId(config.bestQualityBehavior)
         }
         val strict4kPatientTimers = config.strict4kPatientTimers
+        val balancedBehavior = BalancedBehavior.fromId(config.balancedBehavior)
         val audioLanguageMode = remember(config.audioLanguageMode) {
             AudioLanguageMode.fromId(config.audioLanguageMode)
         }
@@ -246,6 +247,8 @@ object SourcesSelectionScreen : Screen {
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setSmartMode(context, newMode)
                             },
+                            balancedBehavior = balancedBehavior,
+                            onBalancedBehaviorChange = { SourceSelectionStore.setBalancedBehavior(context, it) },
                             bestQualityBehavior = bestQualityBehavior,
                             onBestQualityBehaviorChange = { newBehavior ->
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
@@ -432,6 +435,8 @@ object SourcesSelectionScreen : Screen {
         qualitySummary: String,
         smartMode: SmartSourceMode,
         onSmartModeChange: (SmartSourceMode) -> Unit,
+        balancedBehavior: BalancedBehavior,
+        onBalancedBehaviorChange: (BalancedBehavior) -> Unit,
         bestQualityBehavior: BestQualityBehavior,
         onBestQualityBehaviorChange: (BestQualityBehavior) -> Unit,
         strict4kPatientTimers: Boolean,
@@ -705,6 +710,68 @@ object SourcesSelectionScreen : Screen {
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = smartMode == SmartSourceMode.BALANCED,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "1080p Behavior",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = balancedBehavior.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    BalancedBehavior.entries.forEach { behavior ->
+                                        val selected = behavior == balancedBehavior
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primary
+                                                    else androidx.compose.ui.graphics.Color.Transparent
+                                                )
+                                                .clickable { onBalancedBehaviorChange(behavior) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = behavior.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

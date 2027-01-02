@@ -383,6 +383,7 @@ object MiniPlayer {
 
         val links = model.state.sortLinks(model.currentApiName())
             .filter { it.link !in failedLinks }
+            .filterNot { SourceSelectionStore.isBelowStrict1080p(host, it.link.first?.quality) }
         val episode = model.state.generatorState?.meta as? ResultEpisode
         val lastUrl = episode?.let {
             VideoLinksDiskCache.getLastPlayed(host, it.apiName, it.id)?.url

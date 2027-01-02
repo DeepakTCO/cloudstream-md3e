@@ -122,6 +122,15 @@ object SmartSubtitleStore {
         return entry.offsetMs
     }
 
+    /** Forgets this episode's offset. It is written to disk by the next save. */
+    fun clearOffset(context: Context?, episodeKey: String?) {
+        if (episodeKey.isNullOrBlank()) return
+        ensureLoaded(context)
+        synchronized(lock) {
+            snapshot = snapshot.copy(episodeOffsets = snapshot.episodeOffsets - episodeKey)
+        }
+    }
+
     fun saveOffset(context: Context?, episodeKey: String?, sub: SubtitleData?, offsetMs: Long) {
         val ctx = resolveContext(context) ?: return
         if (episodeKey.isNullOrBlank()) return

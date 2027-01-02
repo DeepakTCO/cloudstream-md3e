@@ -224,6 +224,9 @@ class GeneratorPlayer : FullScreenPlayer() {
     // Smart English-only subtitle auto-select & auto-sync state (cleared per episode / releasePlayer)
     private var manualSubtitleOverrideThisSession: Boolean = false
     private var autoSyncJob: Job? = null
+
+    /** Set by the player button, which runs smart subtitles even if they are off in settings. */
+    private var forceSmartSubtitles: Boolean = false
     private var subtitleVerifyJob: Job? = null
     private var onlineSubFallbackDone: Boolean = false
     private var autoSyncRetries: Int = 0
@@ -246,6 +249,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         (player as? CS3IPlayer)?.onSignificantSeek = null
         manualSubtitleOverrideThisSession = false
+        forceSmartSubtitles = false
         onlineSubFallbackDone = false
         autoSyncRetries = 0
         autoSyncConfidentDone = false
@@ -255,6 +259,29 @@ class GeneratorPlayer : FullScreenPlayer() {
         verifiedWorkingSubKeys.clear()
         parsedCueCache.clear()
         cachedAnchorCues = emptyList()
+    }
+
+    private fun smartSubtitlesOn(context: Context): Boolean =
+        forceSmartSubtitles || SmartSubtitleStore.isSmartAutoSubEnabled(context)
+
+    private fun autoSyncOn(context: Context): Boolean =
+        forceSmartSubtitles || SmartSubtitleStore.isAutoSyncEnabled(context)
+
+    override fun rerunSmartSubtitles() {
+        val ctx = context ?: return
+        if (!isPlayerActive.get() || !::viewModel.isInitialized) return
+        resetSmartSubtitleSession()
+        forceSmartSubtitles = true
+        // The reset unhooks the sync listeners, so hook them up again.
+        (player as? CS3IPlayer)?.onSignificantSeek = { handleSignificantSeekForDrift(it) }
+        (player as? CS3IPlayer)?.speechEnergyProcessor?.onWindowReady = { start, bins, isDriftCheck ->
+            handleAudioSyncWindowReady(start, bins, isDriftCheck)
+        }
+        // A remembered offset would stop the sync from running again.
+        SmartSubtitleStore.clearOffset(ctx, subtitleEpisodeKey())
+        showToast("Finding the best subtitles…", Toast.LENGTH_SHORT)
+        autoSelectFromSettings()
+        onFirstFrameSmartSubtitleTick()
     }
 
     private fun subtitleEpisodeKey(): String? {
@@ -734,6 +761,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             val link = cand.first
             if (cand == exclude || cand in errored || isSessionExcluded(cand) ||
                 (strict4k && (link?.quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P2160.value) ||
+                com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(context, link?.quality) ||
                 com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(context, apiName, link)
             ) {
                 iter.remove()
@@ -770,6 +798,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         val strict4k = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kEnabled(context)
         if (strict4k && (fallbackLink.first?.quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P2160.value) {
             showToast("No 4K stream found (Strict 4K is enabled)", Toast.LENGTH_LONG)
+            return
+        }
+        if (com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(context, fallbackLink.first?.quality)) {
+            showToast("No 1080p stream found (Strict 1080p is enabled)", Toast.LENGTH_LONG)
             return
         }
         // Scrapers finished and probes didn't confirm a fast winner: try the best un-errored link
@@ -2581,13 +2613,15 @@ class GeneratorPlayer : FullScreenPlayer() {
                 it.link.first?.url == targetUrl &&
                     it.shouldUseLink &&
                     !isSessionExcluded(it.link) &&
-                    (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value)
+                    (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value) &&
+                    !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(ctx, it.link.first?.quality)
             }?.link
         }
         val firstAvailableLink = preferredCachedLink ?: links.firstOrNull {
             it.shouldUseLink &&
                 !isSessionExcluded(it.link) &&
-                (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value)
+                (!strict4k || (it.link.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value) &&
+                !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(ctx, it.link.first?.quality)
         }?.link
         if (firstAvailableLink == null) {
             if (viewModel.state.loading is Resource.Loading) {
@@ -2595,7 +2629,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (!notifiedStillSearching) {
                     notifiedStillSearching = true
                     showToast(
-                        if (strict4k) "Searching for a 4K stream…" else "Still searching for a fast stream…",
+                        when {
+                            strict4k -> "Searching for a 4K stream…"
+                            com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict1080pEnabled(ctx) -> "Searching for a 1080p stream…"
+                            else -> "Still searching for a fast stream…"
+                        },
                         Toast.LENGTH_SHORT,
                     )
                 }
@@ -2603,6 +2641,10 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
             if (strict4k && links.any { it.shouldUseLink && !isSessionExcluded(it.link) }) {
                 showToast("No 4K stream found (Strict 4K is enabled)", Toast.LENGTH_LONG)
+                return
+            }
+            if (com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict1080pEnabled(ctx) && links.any { it.shouldUseLink && !isSessionExcluded(it.link) }) {
+                showToast("No 1080p stream found (Strict 1080p is enabled)", Toast.LENGTH_LONG)
                 return
             }
             noLinksFound()
@@ -2623,6 +2665,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             it !in viewModel.state.erroredLinks &&
                 !isSessionExcluded(it) &&
                 (!strict4k || (it.first?.quality ?: 0) >= com.lagradost.cloudstream3.utils.Qualities.P2160.value) &&
+                !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(ctx, it.first?.quality) &&
                 !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isLinkBlocked(ctx, apiName, it.first)
         }
         val wants4kUpgrade = mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.BEST_QUALITY &&
@@ -2758,7 +2801,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 it.shouldUseLink &&
                     it.link != currentSelectedLink &&
                     it.link !in errored &&
-                    !isSessionExcluded(it.link)
+                    !isSessionExcluded(it.link) &&
+                    !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(context, it.link.first?.quality)
             }
         return links.firstOrNull {
             !isLinkStalledInSession(it.link.first)
@@ -2770,6 +2814,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             it != currentSelectedLink &&
                 it !in viewModel.state.erroredLinks &&
                 !isSessionExcluded(it) &&
+                !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isBelowStrict1080p(context, it.first?.quality) &&
                 !com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
                     .isLinkBlocked(context, viewModel.currentApiName(), it.first)
         } || getNextLink() != null
@@ -3107,7 +3152,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         subtitles: Set<SubtitleData>, settings: Boolean, downloads: Boolean
     ): SubtitleData? {
         val ctx = context
-        if (ctx != null && SmartSubtitleStore.isSmartAutoSubEnabled(ctx)) {
+        if (ctx != null && smartSubtitlesOn(ctx)) {
             if (downloads && !settings) {
                 return getSmartRankedEnglishSubtitles(subtitles, downloadsOnly = true).firstOrNull()
             }
@@ -3134,7 +3179,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val current = player.getCurrentPreferredSubtitle()
         Log.i(TAG, "autoSelectFromSettings = $current")
         context?.let { ctx ->
-            if (SmartSubtitleStore.isSmartAutoSubEnabled(ctx)) {
+            if (smartSubtitlesOn(ctx)) {
                 if (manualSubtitleOverrideThisSession) return false
                 val best = getAutoSelectSubtitle(
                     viewModel.state.subtitles, settings = true, downloads = true
@@ -3215,8 +3260,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun onFirstFrameSmartSubtitleTick() {
         val ctx = context ?: return
         if (!::viewModel.isInitialized || manualSubtitleOverrideThisSession) return
-        val smartEnabled = SmartSubtitleStore.isSmartAutoSubEnabled(ctx)
-        val syncEnabled = SmartSubtitleStore.isAutoSyncEnabled(ctx)
+        val smartEnabled = smartSubtitlesOn(ctx)
+        val syncEnabled = autoSyncOn(ctx)
         if (!smartEnabled && !syncEnabled) return
 
         // Capture embedded cues as a Tier 2 anchor if present
@@ -3258,7 +3303,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun verifyActiveSubtitleOrFailover(active: SubtitleData) {
         val ctx = context ?: return
         if (!::viewModel.isInitialized || manualSubtitleOverrideThisSession) return
-        if (!SmartSubtitleStore.isSmartAutoSubEnabled(ctx)) return
+        if (!smartSubtitlesOn(ctx)) return
         if (SubtitleSyncEngine.isBitmapSubtitleMime(active.mimeType)) return
         val activeKey = SmartSubtitleStore.subtitleKey(active)
         if (activeKey in verifiedWorkingSubKeys) return
@@ -3420,7 +3465,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun runOnlineEnglishSubtitleFallbackIfNeeded() {
         val ctx = context ?: return
         if (onlineSubFallbackDone || manualSubtitleOverrideThisSession || !subsProvidersIsActive) return
-        if (!SmartSubtitleStore.isSmartAutoSubEnabled(ctx)) return
+        if (!smartSubtitlesOn(ctx)) return
         val currentLoadResponse = viewModel.state.generatorState?.response
         val metadata = getMetaData()
         val queryName = metadata.name ?: currentLoadResponse?.name ?: return
@@ -3555,7 +3600,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private fun armAudioSyncIfEligible(forceDelayMs: Long = 0L) {
         val ctx = context ?: return
-        if (!SmartSubtitleStore.isAutoSyncEnabled(ctx) || manualSubtitleOverrideThisSession || autoSyncConfidentDone) {
+        if (!autoSyncOn(ctx) || manualSubtitleOverrideThisSession || autoSyncConfidentDone) {
             return
         }
         val active = currentSelectedSubtitles ?: player.getCurrentPreferredSubtitle() ?: return
@@ -3583,7 +3628,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun maybeTriggerPeriodicDriftCheck(positionMs: Long) {
         if (!autoSyncConfidentDone || manualSubtitleOverrideThisSession) return
         val ctx = context ?: return
-        if (!SmartSubtitleStore.isAutoSyncEnabled(ctx)) return
+        if (!autoSyncOn(ctx)) return
         val cs3 = player as? CS3IPlayer ?: return
         if (cs3.speechEnergyProcessor.isCollecting() || autoSyncJob?.isActive == true) return
         if (lastDriftCheckPosMs >= 0L && positionMs - lastDriftCheckPosMs >= 6L * 60_000L) {
@@ -3595,7 +3640,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun handleSignificantSeekForDrift(newPosMs: Long) {
         if (!autoSyncConfidentDone || manualSubtitleOverrideThisSession) return
         val ctx = context ?: return
-        if (!SmartSubtitleStore.isAutoSyncEnabled(ctx)) return
+        if (!autoSyncOn(ctx)) return
         val cs3 = player as? CS3IPlayer ?: return
         if (autoSyncJob?.isActive == true) return
         lastDriftCheckPosMs = newPosMs
@@ -3610,7 +3655,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         runOnMainThread {
             val ctx = context ?: return@runOnMainThread
             if (!::viewModel.isInitialized || manualSubtitleOverrideThisSession || !isAdded || !isPlayerActive.get()) return@runOnMainThread
-            if (!SmartSubtitleStore.isAutoSyncEnabled(ctx)) return@runOnMainThread
+            if (!autoSyncOn(ctx)) return@runOnMainThread
             val active = currentSelectedSubtitles ?: player.getCurrentPreferredSubtitle() ?: return@runOnMainThread
             if (!SmartSubtitleStore.isEnglishSubtitle(active)) return@runOnMainThread
             val skipStamps = viewModel.state.stamps
