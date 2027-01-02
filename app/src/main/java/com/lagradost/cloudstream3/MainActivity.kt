@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1793,46 +1794,37 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         var showSplash by androidx.compose.runtime.remember {
                             androidx.compose.runtime.mutableStateOf(playColdSplash)
                         }
-                        var switcherVisible by androidx.compose.runtime.remember {
-                            androidx.compose.runtime.mutableStateOf(!playColdSplash)
-                        }
-                        val switcherAlpha by androidx.compose.animation.core.animateFloatAsState(
-                            targetValue = if (switcherVisible) 1f else 0f,
-                            animationSpec = androidx.compose.animation.core.tween(
-                                durationMillis = 360,
-                                easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                            ),
-                            label = "mainSwitcherFadeIn",
-                        )
 
                         com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings {
                             androidx.compose.foundation.layout.Box(
-                                modifier = androidx.compose.ui.Modifier.fillMaxSize()
-                            ) {
-                                androidx.compose.foundation.layout.Box(
-                                    modifier = androidx.compose.ui.Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = switcherAlpha }
-                                ) {
-                                    com.lagradost.cloudstream3.ui.account.AccountScreen.Content(
-                                        state = accState,
-                                        onAction = accViewModel::onAction,
-                                        isOverlayInMainActivity = true,
-                                        isHomeReadyForReveal = { homePreDrawn },
-                                        onOverlayLoginStarted = { account ->
-                                            com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.hasLoggedIn = true
-                                            DataStoreHelper.setAccount(account, showToast = false)
-                                            reloadAccountEvent(true)
-                                        },
-                                        onOverlayRevealStarted = { applyNavigationSystemBarAppearance() },
-                                        onOverlayRevealFinished = { root.post { root.removeView(this@apply) } },
+                                modifier = androidx.compose.ui.Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (showSplash) {
+                                            androidx.compose.ui.Modifier.background(splashPalette.background)
+                                        } else {
+                                            androidx.compose.ui.Modifier
+                                        }
                                     )
-                                }
+                            ) {
+                                com.lagradost.cloudstream3.ui.account.AccountScreen.Content(
+                                    state = accState,
+                                    onAction = accViewModel::onAction,
+                                    isOverlayInMainActivity = true,
+                                    isHomeReadyForReveal = { homePreDrawn },
+                                    onOverlayLoginStarted = { account ->
+                                        com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.hasLoggedIn = true
+                                        DataStoreHelper.setAccount(account, showToast = false)
+                                        reloadAccountEvent(true)
+                                    },
+                                    onOverlayRevealStarted = { applyNavigationSystemBarAppearance() },
+                                    onOverlayRevealFinished = { root.post { root.removeView(this@apply) } },
+                                )
                                 if (showSplash) {
                                     com.lagradost.cloudstream3.ui.splash.AnimatedSplashOverlay(
                                         palette = splashPalette,
                                         isContentReady = { true },
-                                        onRevealStarted = { switcherVisible = true },
+                                        onRevealStarted = {},
                                         onFinished = { showSplash = false },
                                         skipCircularReveal = true,
                                     )

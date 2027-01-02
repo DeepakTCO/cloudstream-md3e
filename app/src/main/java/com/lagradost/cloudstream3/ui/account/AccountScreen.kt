@@ -260,21 +260,51 @@ object AccountScreen {
         }
 
         Scaffold(
-            containerColor = if (revealingPayload != null && isOverlayInMainActivity) {
-                androidx.compose.ui.graphics.Color.Transparent
-            } else {
-                pageBg
-            },
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
         ) { contentPadding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .onGloballyPositioned { rootSize = it.size },
             ) {
+                // Layer 0: Always 100% opaque backdrop until the circular iris itself expands.
+                // Guarantees zero Home screen flash between splash, tap, center-glide, and reveal.
+                val irisPForBackdrop = irisProgress.value.coerceIn(0f, 1f)
+                val avatarSizeDp = 136.dp
+                val avatarSizePx = with(density) { avatarSizeDp.toPx() }
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = if (isOverlayInMainActivity && irisPForBackdrop > 0f) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        },
+                ) {
+                    drawRect(color = pageBg, alpha = 1f)
+                    if (isOverlayInMainActivity && irisPForBackdrop > 0f) {
+                        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val minRadius = avatarSizePx * 0.48f
+                        val maxRadius = kotlin.math.hypot(
+                            size.width.toDouble(),
+                            size.height.toDouble(),
+                        ).toFloat() * 0.72f
+                        val radius = minRadius + (maxRadius - minRadius) * irisPForBackdrop
+                        drawCircle(
+                            color = androidx.compose.ui.graphics.Color.Transparent,
+                            radius = radius.coerceAtLeast(1f),
+                            center = center,
+                            blendMode = androidx.compose.ui.graphics.BlendMode.Clear,
+                        )
+                    }
+                }
+
+                // Layer 1: Profile switcher UI fades smoothly over the solid Layer 0 backdrop.
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (isOverlayInMainActivity && revealingPayload != null) androidx.compose.ui.graphics.Color.Transparent else pageBg)
                         .padding(contentPadding)
                         .graphicsLayer { alpha = uiFade },
                 ) {
@@ -363,8 +393,8 @@ object AccountScreen {
                     }
                 }
 
-                // Selected profile floating overlay: glides cleanly to exact screen center, then punches
-                // a circular iris hole straight out from the avatar edge to reveal Home underneath.
+                // Layer 2: Selected profile floating overlay glides cleanly to exact screen center
+                // over the always-solid Layer 0 backdrop, then fades out as Layer 0's iris expands.
                 val payload = revealingPayload
                 if (payload != null && rootSize.width > 0 && rootSize.height > 0) {
                     val startCenter = revealStartCenter
@@ -374,50 +404,20 @@ object AccountScreen {
                     val irisP = irisProgress.value.coerceIn(0f, 1f)
                     val cx = startCenter.x + (endCenter.x - startCenter.x) * p
                     val cy = startCenter.y + (endCenter.y - startCenter.y) * p
-                    val avatarSizeDp = 136.dp
                     val baseSizeDp = 108.dp
                     val scaleStart = baseSizeDp.value / avatarSizeDp.value
                     val glideScale = scaleStart + (1f - scaleStart) * p
-                    val avatarSizePx = with(density) { avatarSizeDp.toPx() }
                     val shape = remember(payload.shapeKey) { ExpressiveAccountShape(payload.shapeKey) }
                     val model = payload.account.customImage
                         ?: DataStoreHelper.profileImages[
                             payload.account.defaultImageIndex % DataStoreHelper.profileImages.size
                         ]
 
+                    // Fade avatar quickly in the first 45% of the iris reveal so Home blooms visibly right away.
+                    val avatarRevealFade = (1f - irisP / 0.45f).coerceIn(0f, 1f)
+                    val avatarExitScale = glideScale * (1f + irisP * 0.14f)
+
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // Solid matching backdrop with offscreen circular iris cutout expanding from avatar edge.
-                        androidx.compose.foundation.Canvas(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                                },
-                        ) {
-                            drawRect(
-                                color = pageBg,
-                                alpha = (1f - uiFade).coerceIn(0f, 1f),
-                            )
-                            if (isOverlayInMainActivity && irisP > 0f) {
-                                val minRadius = avatarSizePx * 0.48f
-                                val maxRadius = kotlin.math.hypot(
-                                    size.width.toDouble(),
-                                    size.height.toDouble(),
-                                ).toFloat() * 0.72f
-                                val radius = minRadius + (maxRadius - minRadius) * irisP
-                                drawCircle(
-                                    color = androidx.compose.ui.graphics.Color.Transparent,
-                                    radius = radius.coerceAtLeast(1f),
-                                    center = endCenter,
-                                    blendMode = androidx.compose.ui.graphics.BlendMode.Clear,
-                                )
-                            }
-                        }
-
-                        // Fade avatar quickly in the first 45% of the iris reveal so Home blooms visibly right away.
-                        val avatarRevealFade = (1f - irisP / 0.45f).coerceIn(0f, 1f)
-                        val avatarExitScale = glideScale * (1f + irisP * 0.14f)
-
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.graphicsLayer {
