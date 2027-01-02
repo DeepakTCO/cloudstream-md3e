@@ -282,7 +282,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun rerunSmartSubtitles() {
         val ctx = context ?: return
         if (!isPlayerActive.get() || !::viewModel.isInitialized) return
-        // Asking again while a subtitle is on means that one is no good.
+        // Asking again while a subtitle is on means that one is no good for this session.
         val rejected = currentSelectedSubtitles ?: player.getCurrentPreferredSubtitle()
         val episodeKey = subtitleEpisodeKey()
         if (rejected != null && episodeKey != null) {
@@ -298,9 +298,25 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         // A remembered offset would stop the sync from running again.
         SmartSubtitleStore.clearOffset(ctx, subtitleEpisodeKey())
-        showToast("Finding the best subtitles…", Toast.LENGTH_SHORT)
-        autoSelectFromSettings()
-        onFirstFrameSmartSubtitleTick()
+        showToast("Finding the best synced subtitles…", Toast.LENGTH_SHORT)
+
+        val ranked = getSmartRankedEnglishSubtitles(viewModel.state.subtitles)
+        val syncableCandidates = ranked.filter { it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO }
+        if (syncableCandidates.isEmpty()) {
+            // No external/downloaded loadable English tracks yet — search online providers right away
+            // instead of stepping blindly into another empty embedded track.
+            runOnlineEnglishSubtitleFallbackIfNeeded()
+            armAudioSyncIfEligible()
+            return
+        }
+        val firstSyncable = syncableCandidates.first()
+        currentSelectedSubtitles = firstSyncable
+        setSubtitles(firstSyncable, false)
+        player.saveData()
+        player.reloadPlayer(ctx)
+        player.handleEvent(CSPlayerEvent.Play)
+        verifyActiveSubtitleOrFailover(firstSyncable)
+        armAudioSyncIfEligible()
     }
 
     private fun subtitleEpisodeKey(): String? {
@@ -3399,10 +3415,22 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         subtitleVerifyJob?.cancel()
         subtitleVerifyJob = viewModel.viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            // A track inside the video belongs to this video. It cannot be judged by its cues,
-            // which are often empty during quiet scenes or never reach the app at all.
+            // Check whether external/downloaded English candidates exist that actually have loadable cues & sync support.
+            val hasExternalCandidates = rankedSnapshot.any {
+                it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO &&
+                    SmartSubtitleStore.subtitleKey(it) != activeKey &&
+                    SmartSubtitleStore.subtitleKey(it) !in deadAutoSubKeys
+            }
             val activeIsWorking = if (isEmbedded) {
-                true
+                // Only treat an embedded track as working automatically when we either have usable cues
+                // or there are no external/syncable candidates and the user didn't ask to re-run smart selection.
+                if (SubtitleSyncEngine.isUsableDialogueTrack(anchorSnapshot)) {
+                    true
+                } else if (!forceSmartSubtitles && !hasExternalCandidates) {
+                    true
+                } else {
+                    false
+                }
             } else {
                 val cues = getParsedCuesForSub(active)
                 if (SubtitleSyncEngine.isUsableDialogueTrack(cues)) {
@@ -3441,17 +3469,22 @@ class GeneratorPlayer : FullScreenPlayer() {
             deadAutoSubKeys.add(activeKey)
             Log.i(TAG, "SmartSubtitle: '${active.originalName}' had no usable cues; failing over")
 
-            // Find the next ranked English subtitle that actually contains usable English cues
+            // Find the next ranked English subtitle that actually contains usable English cues.
+            // Try loadable external/downloaded tracks before falling back to an unverified embedded track.
+            val orderedCandidates = rankedSnapshot.sortedBy {
+                if (it.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) 1 else 0
+            }
             var chosen: SubtitleData? = null
             var chosenOffsetMs: Long? = null
             var driftingFallback: SubtitleData? = null
-            for (cand in rankedSnapshot) {
+            var embeddedFallback: SubtitleData? = null
+            for (cand in orderedCandidates) {
                 if (!isActive || manualSubtitleOverrideThisSession) return@launch
                 val ck = SmartSubtitleStore.subtitleKey(cand)
                 if (ck == activeKey || ck in deadAutoSubKeys || ck in triedAutoSubKeys) continue
                 if (cand.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) {
-                    chosen = cand
-                    break
+                    if (embeddedFallback == null) embeddedFallback = cand
+                    continue
                 }
                 val cues = getParsedCuesForSub(cand)
                 if (!SubtitleSyncEngine.isUsableDialogueTrack(cues)) {
@@ -3481,7 +3514,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 break
             }
 
-            val winner = chosen ?: driftingFallback
+            val winner = chosen ?: driftingFallback ?: if (!forceSmartSubtitles) embeddedFallback else null
             if (winner != null) {
                 val winnerKey = SmartSubtitleStore.subtitleKey(winner)
                 if (winner.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO) {
@@ -3546,7 +3579,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 waitedMs += 1_000L
             }
             if (manualSubtitleOverrideThisSession || !isAdded || !isPlayerActive.get()) return@launch
-            if (getSmartRankedEnglishSubtitles(viewModel.state.subtitles).isEmpty()) {
+            val available = getSmartRankedEnglishSubtitles(viewModel.state.subtitles)
+            val hasSyncable = available.any { it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO }
+            if (available.isEmpty() || (forceSmartSubtitles && !hasSyncable)) {
                 searchOnlineEnglishSubtitles()
                 return@launch
             }
@@ -3789,12 +3824,21 @@ class GeneratorPlayer : FullScreenPlayer() {
                     return@launch
                 }
 
-                // Initial sync pass: score active English sub + up to 2 untried backup English candidates
+                // Initial sync pass: score active English sub (if it has cues) + up to 6 untried loadable English candidates
                 val activeKey = SmartSubtitleStore.subtitleKey(active)
                 val activeCues = getParsedCuesForSub(active, embeddedCuesSnapshot)
+                val activeWorks = SubtitleSyncEngine.isUsableDialogueTrack(activeCues)
+                val hasExternalBackup = rankedSnapshot.any {
+                    it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO &&
+                        SmartSubtitleStore.subtitleKey(it) != activeKey &&
+                        SmartSubtitleStore.subtitleKey(it) !in triedAutoSubKeys &&
+                        SmartSubtitleStore.subtitleKey(it) !in deadAutoSubKeys
+                }
                 if (!SubtitleSyncEngine.isBitmapSubtitleMime(active.mimeType) &&
-                    !SubtitleSyncEngine.isUsableDialogueTrack(activeCues) &&
-                    embeddedCuesSnapshot.isEmpty()
+                    !activeWorks &&
+                    embeddedCuesSnapshot.isEmpty() &&
+                    !hasExternalBackup &&
+                    !forceSmartSubtitles
                 ) {
                     runOnMainThread {
                         if (!manualSubtitleOverrideThisSession && isAdded && isPlayerActive.get()) {
@@ -3803,16 +3847,22 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                     return@launch
                 }
-                val candidates = mutableListOf(active to activeCues)
+                val candidates = mutableListOf<Pair<SubtitleData, List<SubtitleSyncEngine.CueInterval>>>()
+                if (activeWorks) {
+                    candidates.add(active to activeCues)
+                }
                 val activeRes = if (activeCues.isNotEmpty()) {
                     SubtitleSyncEngine.correlateAudioWithCues(bins, windowStartMs, activeCues, skipStamps)
                 } else null
 
-                val activeWorks = active.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO ||
-                    SubtitleSyncEngine.isUsableDialogueTrack(activeCues)
                 if (activeRes?.confident != true && (!activeWorks || forceSmartSubtitles)) {
-                    for (cand in rankedSnapshot) {
-                        if (candidates.size >= 3) break
+                    val orderedCandidates = rankedSnapshot.sortedBy {
+                        if (it.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) 1 else 0
+                    }
+                    val maxCandidates = if (forceSmartSubtitles) 6 else 4
+                    for (cand in orderedCandidates) {
+                        if (candidates.size >= maxCandidates) break
+                        if (cand.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) continue
                         val ck = SmartSubtitleStore.subtitleKey(cand)
                         if (ck == activeKey || ck in triedAutoSubKeys || ck in deadAutoSubKeys) continue
                         val cues = getParsedCuesForSub(cand)

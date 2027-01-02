@@ -2737,7 +2737,13 @@ class CS3IPlayer : IPlayer {
                 .setSelectionFlags(0)
                 .build()
             when (sub.origin) {
-                SubtitleOrigin.DOWNLOADED_FILE, SubtitleOrigin.EMBEDDED_IN_VIDEO -> {
+                SubtitleOrigin.EMBEDDED_IN_VIDEO -> {
+                    // Already muxed inside the video container; do not feed its track ID as a file URI.
+                    activeSubtitles.add(sub)
+                    null
+                }
+
+                SubtitleOrigin.DOWNLOADED_FILE -> {
                     if (offlineSourceFactory != null) {
                         activeSubtitles.add(sub)
                         SingleSampleMediaSource.Factory(offlineSourceFactory)
