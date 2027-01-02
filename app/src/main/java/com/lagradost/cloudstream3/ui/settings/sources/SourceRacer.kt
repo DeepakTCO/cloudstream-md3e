@@ -506,7 +506,18 @@ object SourceRacer {
                             break
                         }
                         received++
-                        if (next.playable) {
+                        val failsReal1080p = next.playable &&
+                            SourceSelectionStore.isResolutionCheck1080pActive(context) &&
+                            next.maxWidth > 0 && next.maxHeight > 0 &&
+                            !SourceSelectionStore.isReal1080pResolution(context, next.maxWidth, next.maxHeight)
+                        if (failsReal1080p) {
+                            failed.add(
+                                next.copy(
+                                    playable = false,
+                                    failureReason = "Resolution ${next.maxWidth}x${next.maxHeight} below 1080p",
+                                )
+                            )
+                        } else if (next.playable) {
                             verified.add(next)
                             if (firstVerifiedAtMs == null) {
                                 firstVerifiedAtMs = System.currentTimeMillis()

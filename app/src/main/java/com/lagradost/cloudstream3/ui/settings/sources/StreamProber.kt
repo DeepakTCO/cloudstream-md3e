@@ -126,6 +126,8 @@ object StreamProber {
         val isTimeout: Boolean = false,
         val failureReason: String? = null,
         val throughputMbps: Double? = null,
+        val maxWidth: Int = 0,
+        val maxHeight: Int = 0,
     )
 
     fun isProbableHttpLink(link: ExtractorLink?): Boolean {
@@ -511,6 +513,8 @@ object StreamProber {
                 // variant/segment URL so we can catch playlist-200 / segment-403 traps before playback.
                 var hlsFirstUrl: String? = null
                 var hlsIsMaster = false
+                var hlsMaxWidth = 0
+                var hlsMaxHeight = 0
                 if (method == "GET" && (isM3u8 || contentType?.contains("mpegurl", ignoreCase = true) == true)) {
                     val body = resp.body
                     val manifestText = if (body != null) {
@@ -539,6 +543,11 @@ object StreamProber {
                         val parsed = extractFirstHlsUrl(trimmed, finalUrl)
                         hlsIsMaster = parsed.first
                         hlsFirstUrl = parsed.second
+                        if (hlsIsMaster) {
+                            val maxRes = extractMaxHlsResolution(trimmed)
+                            hlsMaxWidth = maxRes.first
+                            hlsMaxHeight = maxRes.second
+                        }
                     }
                 }
 
@@ -558,6 +567,8 @@ object StreamProber {
                         contentType = contentType,
                         supportsRanges = supportsRanges,
                         failureReason = (if (hlsIsMaster) "HLS_MASTER:$hlsFirstUrl" else "HLS_SEG:$hlsFirstUrl") + cookieSuffix,
+                        maxWidth = hlsMaxWidth,
+                        maxHeight = hlsMaxHeight,
                     )
                 }
 
@@ -755,6 +766,29 @@ object StreamProber {
             }
         }
         return isMaster to null
+    }
+
+    private val hlsResolutionRegex = Regex("""RESOLUTION\s*=\s*(\d+)\s*x\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+    /** Returns the highest (width, height) advertised by #EXT-X-STREAM-INF lines, or (0, 0). */
+    private fun extractMaxHlsResolution(manifest: String): Pair<Int, Int> {
+        var bestW = 0
+        var bestH = 0
+        var bestArea = 0L
+        for (rawLine in manifest.lineSequence()) {
+            val line = rawLine.trim()
+            if (!line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) continue
+            val match = hlsResolutionRegex.find(line) ?: continue
+            val w = match.groupValues[1].toIntOrNull() ?: continue
+            val h = match.groupValues[2].toIntOrNull() ?: continue
+            val area = w.toLong() * h.toLong()
+            if (area > bestArea) {
+                bestArea = area
+                bestW = w
+                bestH = h
+            }
+        }
+        return bestW to bestH
     }
 
     private fun probeHlsFirstSegment(

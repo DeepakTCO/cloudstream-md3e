@@ -123,6 +123,7 @@ object SourcesSelectionScreen : Screen {
         }
         val strict4kPatientTimers = config.strict4kPatientTimers
         val patientBuffering = config.patientBuffering
+        val allowCropped1080p = config.allowCropped1080p
         val balancedBehavior = BalancedBehavior.fromId(config.balancedBehavior)
         val audioLanguageMode = remember(config.audioLanguageMode) {
             AudioLanguageMode.fromId(config.audioLanguageMode)
@@ -259,6 +260,11 @@ object SourcesSelectionScreen : Screen {
                             onPatientBufferingChange = { enabled ->
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setPatientBuffering(context, enabled)
+                            },
+                            allowCropped1080p = allowCropped1080p,
+                            onAllowCropped1080pChange = { enabled ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setAllowCropped1080p(context, enabled)
                             },
                             strict4kPatientTimers = strict4kPatientTimers,
                             onStrict4kPatientTimersChange = { enabled ->
@@ -447,6 +453,8 @@ object SourcesSelectionScreen : Screen {
         onBestQualityBehaviorChange: (BestQualityBehavior) -> Unit,
         patientBuffering: Boolean,
         onPatientBufferingChange: (Boolean) -> Unit,
+        allowCropped1080p: Boolean,
+        onAllowCropped1080pChange: (Boolean) -> Unit,
         strict4kPatientTimers: Boolean,
         onStrict4kPatientTimersChange: (Boolean) -> Unit,
         audioLanguageMode: AudioLanguageMode,
@@ -781,6 +789,16 @@ object SourcesSelectionScreen : Screen {
                                         }
                                     }
                                 }
+                                AnimatedVisibility(
+                                    visible = balancedBehavior == BalancedBehavior.STRICT_1080P,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    AllowCropped1080pToggle(
+                                        checked = allowCropped1080p,
+                                        onCheckedChange = onAllowCropped1080pChange,
+                                    )
+                                }
                             }
                         }
                         AnimatedVisibility(
@@ -883,6 +901,16 @@ object SourcesSelectionScreen : Screen {
                                             )
                                         }
                                     }
+                                }
+                                AnimatedVisibility(
+                                    visible = bestQualityBehavior == BestQualityBehavior.FALLBACK_1080P,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    AllowCropped1080pToggle(
+                                        checked = allowCropped1080p,
+                                        onCheckedChange = onAllowCropped1080pChange,
+                                    )
                                 }
                                 AnimatedVisibility(
                                     visible = bestQualityBehavior == BestQualityBehavior.STRICT_4K,
@@ -2024,6 +2052,48 @@ object SourcesSelectionScreen : Screen {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun AllowCropped1080pToggle(
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { onCheckedChange(!checked) }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Allow Cropped 1080p",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (checked) {
+                        "Accepts widescreen 1080p (e.g. 1920×800); rejects 1280×720 and below"
+                    } else {
+                        "Requires full 1920×1080 or higher — rejects cropped and 720p streams"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
             )
         }
     }

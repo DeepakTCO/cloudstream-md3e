@@ -84,6 +84,7 @@ object SourceSelectionStore {
         val strict4kPatientTimers: Boolean = true,
         val balancedBehavior: String = BalancedBehavior.ALLOW_720P.id,
         val patientBuffering: Boolean = true,
+        val allowCropped1080p: Boolean = true,
         val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
@@ -884,6 +885,43 @@ object SourceSelectionStore {
     /** True when Strict 1080p rules this quality out of auto-selection. Unknown counts as out. */
     fun isBelowStrict1080p(context: Context?, quality: Int?): Boolean =
         isStrict1080pEnabled(context) && (quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P1080.value
+
+    fun getAllowCropped1080p(context: Context?): Boolean = ensureLoaded(context).allowCropped1080p
+
+    fun setAllowCropped1080p(context: Context?, enabled: Boolean) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.allowCropped1080p == enabled) return
+            current.copy(allowCropped1080p = enabled).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    /**
+     * Real-resolution 1080p verification applies strictly in:
+     * 1. Balanced + Strict 1080p
+     * 2. Best Quality + Allow 1080p (when falling back to 1080p)
+     */
+    fun isResolutionCheck1080pActive(context: Context?): Boolean = when (getSmartMode(context)) {
+        SmartSourceMode.BALANCED -> getBalancedBehavior(context) == BalancedBehavior.STRICT_1080P
+        SmartSourceMode.BEST_QUALITY -> getBestQualityBehavior(context) == BestQualityBehavior.FALLBACK_1080P
+        else -> false
+    }
+
+    /** Returns true when [width]x[height] satisfies the active 1080p check (unknown <= 0 returns true). */
+    fun isReal1080pResolution(context: Context?, width: Int, height: Int): Boolean {
+        if (width <= 0 || height <= 0) return true
+        return if (getAllowCropped1080p(context)) {
+            width >= 1920 || height >= 1080
+        } else {
+            width >= 1920 && height >= 1080
+        }
+    }
 
     fun getPatientBuffering(context: Context?): Boolean = ensureLoaded(context).patientBuffering
 

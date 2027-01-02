@@ -176,6 +176,7 @@ class CS3IPlayer : IPlayer {
     var onNonEnglishOnlyStream: (() -> Unit)? = null
     /** Optional hook fired immediately when the first video frame renders. */
     var onFirstFrameRendered: (() -> Unit)? = null
+    var onVideoResolutionDetected: ((width: Int, height: Int) -> Unit)? = null
     fun hasRenderedFirstFrame(): Boolean = hasUsedFirstRender
     private var appliedEnglishTrackForLoad = false
     private var firedNonEnglishOnlyForLoad = false
@@ -2629,6 +2630,9 @@ class CS3IPlayer : IPlayer {
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     super.onVideoSizeChanged(videoSize)
                     event(ResizedEvent(height = videoSize.height, width = videoSize.width))
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        onVideoResolutionDetected?.invoke(videoSize.width, videoSize.height)
+                    }
                 }
 
                 override fun onRenderedFirstFrame() {
@@ -3047,6 +3051,9 @@ class CS3IPlayer : IPlayer {
             decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             event(TracksChangedEvent())
+            if (format.width > 0 && format.height > 0) {
+                onVideoResolutionDetected?.invoke(format.width, format.height)
+            }
         }
 
         override fun onAudioInputFormatChanged(

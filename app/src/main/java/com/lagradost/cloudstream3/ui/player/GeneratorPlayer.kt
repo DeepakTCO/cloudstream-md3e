@@ -849,6 +849,49 @@ class GeneratorPlayer : FullScreenPlayer() {
         return true
     }
 
+    private var checkedResolutionForUrl: String? = null
+
+    private fun handleDetectedVideoResolution(link: VideoLink, width: Int, height: Int) {
+        val ctx = context ?: return
+        if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return
+        if (currentSelectedLink != link) return
+        val linkUrl = link.first?.url ?: return
+        if (checkedResolutionForUrl == linkUrl) return
+        val store = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
+        if (!store.isResolutionCheck1080pActive(ctx)) return
+        if (store.isReal1080pResolution(ctx, width, height)) {
+            checkedResolutionForUrl = linkUrl
+            return
+        }
+        checkedResolutionForUrl = linkUrl
+        // Best Quality + Allow 1080p skips streams below 1080p; Balanced + Strict 1080p does the same.
+        val apiName = viewModel.currentApiName()
+        excludeLinkForSession(link)
+        val hasNextCandidate = viewModel.state.links.any {
+            it != link &&
+                it !in viewModel.state.erroredLinks &&
+                !isSessionExcluded(it) &&
+                !store.isBelowStrict1080p(ctx, it.first?.quality) &&
+                !store.isLinkBlocked(ctx, apiName, it.first)
+        }
+        if (awaitingCachedPlayback && !hasNextCandidate) {
+            reloadAfterCachedLinkFailed()
+            return
+        }
+        awaitingCachedPlayback = false
+        val next = getNextLink()?.link?.takeUnless { it == link || isSessionExcluded(it) }
+        if (next != null) {
+            val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+            showToast("Stream is ${width}×${height} (below 1080p) — trying another source", Toast.LENGTH_SHORT)
+            loadLink(next, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+        } else if (viewModel.state.loading is Resource.Loading) {
+            viewModel.releasePriorityGate()
+            showToast("Stream is ${width}×${height} (below 1080p) — searching for 1080p", Toast.LENGTH_SHORT)
+        } else {
+            showToast("Stream is ${width}×${height} (below 1080p) — no higher source found", Toast.LENGTH_SHORT)
+        }
+    }
+
     private fun handleSustainedStall() {
         val ctx = context ?: return
         val active = currentSelectedLink ?: return
@@ -1337,6 +1380,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 viewModel.pauseBackgroundLinkLoading()
             }
             onFirstFrameSmartSubtitleTick()
+        }
+        (player as? CS3IPlayer)?.onVideoResolutionDetected = { width, height ->
+            handleDetectedVideoResolution(link, width, height)
         }
         //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
@@ -4334,6 +4380,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         sessionExcludedKeys.clear()
         playTapElapsedMs = 0L
         attemptedPatientStallRetry = false
+        checkedResolutionForUrl = null
         notifiedStillSearching = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
