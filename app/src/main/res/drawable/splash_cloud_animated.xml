@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_cloud_vector_instant">
+    <target
+        android:name="cloud_pop"
+        android:animation="@animator/splash_cloud_pop_x" />
+    <target
+        android:name="cloud_pop"
+        android:animation="@animator/splash_cloud_pop_y" />
+    <target
+        android:name="cloud_path"
+        android:animation="@animator/splash_cloud_fade" />
+</animated-vector>

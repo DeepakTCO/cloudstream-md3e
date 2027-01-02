@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
-        <color android:color="?attr/primaryBlackBackground"/>
+        <color android:color="@color/splash_bg_color" />
     </item>
-    <item android:width="204dp" android:height="204dp" android:gravity="center" android:drawable="@drawable/ic_launcher_foreground">
-    </item>
+    <item
+        android:width="288dp"
+        android:height="288dp"
+        android:drawable="@drawable/splash_cloud_static"
+        android:gravity="center" />
 </layer-list>

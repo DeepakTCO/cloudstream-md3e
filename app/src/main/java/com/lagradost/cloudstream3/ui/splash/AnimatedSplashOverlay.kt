@@ -48,7 +48,7 @@ import kotlin.math.sin
 private const val CLOUD_PATH_DATA =
     "M270,682 A81,81 0 0 1 257,521 A112,112 0 0 1 406,394 A142,142 0 0 1 658,445 A90,90 0 0 1 745,520 A81,81 0 0 1 754,682 Z"
 
-private const val MIN_SPLASH_MS = 1_550f
+private const val MIN_SPLASH_MS = 1_150f
 private const val MAX_WAIT_MS = 4_000f
 private const val EXIT_DURATION_MS = 480f
 
@@ -57,12 +57,6 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 private fun easeOutCubic(t: Float): Float = 1f - (1f - t).pow(3)
 private fun easeInOutCubic(t: Float): Float =
     if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).pow(3) / 2f
-
-private fun easeOutBack(t: Float): Float {
-    val c1 = 1.70158f
-    val c3 = c1 + 1f
-    return 1f + c3 * (t - 1f).pow(3) + c1 * (t - 1f).pow(2)
-}
 
 /**
  * Silky-smooth 60/120fps MD3E splash overlay matching the approved preview:
@@ -166,15 +160,15 @@ fun AnimatedSplashOverlay(
             )
 
             // Soft radial ambient glow behind the cloud
-            val haloP = clamp01(t / 700f)
+            val haloP = clamp01(t / 560f)
             val haloFadeOut = 1f - clamp01(revealP * 1.4f)
-            val breath = if (t >= 520f && exitStart < 0f) {
-                sin(((t - 520f) / 640f) * PI).toFloat() * 0.045f
+            val breath = if (exitStart < 0f) {
+                sin((t / 640f) * PI).toFloat() * 0.045f
             } else {
                 0f
             }
             val center = Offset(size.width * 0.5f, size.height * 0.5f)
-            val haloRadius = (130.dp.toPx() * (lerpF(0.35f, 1.15f, easeOutCubic(haloP)) + breath * 1.4f))
+            val haloRadius = (130.dp.toPx() * (lerpF(0.65f, 1.15f, easeOutCubic(haloP)) + breath * 1.4f))
                 .coerceAtLeast(1f)
             val haloAlpha = (easeOutCubic(haloP) * (0.28f + breath * 0.6f) * haloFadeOut).coerceIn(0f, 1f)
             if (haloAlpha > 0.005f) {
@@ -201,35 +195,33 @@ fun AnimatedSplashOverlay(
             }
         }
 
-        // Layer 2: Cloud icon dead-centered at (0.5w, 0.5h) matching static splash_background.xml.
+        // Layer 2: Cloud icon dead-centered at (0.5w, 0.5h), starting at scale 1.0 / alpha 1.0
+        // to match the final frame of Stage 1's splash_cloud_animated.xml with zero flicker.
         Canvas(
             modifier = Modifier
                 .size(116.dp)
                 .graphicsLayer {
                     val t = elapsedMs.floatValue
                     val exitStart = exitStartMs.floatValue
-                    val pPop = clamp01(t / 520f)
-                    val popScale = if (exitStart < 0f) lerpF(0.45f, 1f, easeOutBack(pPop)) else 1f
-                    val breath = if (t >= 520f && exitStart < 0f) {
-                        sin(((t - 520f) / 640f) * PI).toFloat() * 0.045f
+                    val breath = if (exitStart < 0f) {
+                        sin((t / 640f) * PI).toFloat() * 0.045f
                     } else {
                         0f
                     }
-                    val floatY = if (t >= 520f && exitStart < 0f) {
-                        -sin(((t - 520f) / 1_280f) * PI * 2.0).toFloat() * 3.dp.toPx()
+                    val floatY = if (exitStart < 0f) {
+                        -sin((t / 1_280f) * PI * 2.0).toFloat() * 3.dp.toPx()
                     } else {
                         0f
                     }
                     val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
                     val revealEase = easeInOutCubic(revealP)
                     val exitScale = 1f + revealEase * 0.55f
-                    val fadeIn = clamp01(t / 160f)
                     val fadeOut = 1f - clamp01(revealP * 1.85f)
 
-                    scaleX = (popScale + breath) * exitScale
-                    scaleY = (popScale + breath) * exitScale
+                    scaleX = (1f + breath) * exitScale
+                    scaleY = (1f + breath) * exitScale
                     translationY = floatY
-                    alpha = fadeIn * fadeOut
+                    alpha = fadeOut
                 },
         ) {
             val t = elapsedMs.floatValue
@@ -243,7 +235,7 @@ fun AnimatedSplashOverlay(
                 drawPath(path = cloudPath, color = palette.primary)
 
                 // Smooth diagonal sheen sweep clipped to the cloud silhouette
-                val sheenP = clamp01((t - 750f) / 760f)
+                val sheenP = clamp01((t - 230f) / 760f)
                 if (sheenP > 0f && sheenP < 1f) {
                     val sheenX = lerpF(-620f, 620f, easeInOutCubic(sheenP))
                     clipPath(cloudPath) {
@@ -276,7 +268,7 @@ fun AnimatedSplashOverlay(
                 .graphicsLayer {
                     val t = elapsedMs.floatValue
                     val exitStart = exitStartMs.floatValue
-                    val wmIn = easeOutCubic(clamp01((t - 480f) / 420f))
+                    val wmIn = easeOutCubic(clamp01(t / 420f))
                     val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / 240f) else 0f
                     val wmOut = 1f - revealP
                     alpha = wmIn * wmOut
@@ -301,12 +293,12 @@ fun AnimatedSplashOverlay(
                 val dotH = 6.dp.toPx()
                 val gap = 6.dp.toPx()
                 val corner = androidx.compose.ui.geometry.CornerRadius(dotH * 0.5f, dotH * 0.5f)
-                val w0 = lerpF(6f, 18f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f)).dp.toPx()
-                val w1 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f)).dp.toPx()
-                val w2 = lerpF(6f, 18f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f)).dp.toPx()
-                val a0 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f)).toFloat().coerceAtLeast(0f))
-                val a1 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f))
-                val a2 = lerpF(0.35f, 1f, sin(((t - 550f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f))
+                val w0 = lerpF(6f, 18f, sin(((t - 80f) / 220f)).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val w1 = lerpF(6f, 18f, sin(((t - 80f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val w2 = lerpF(6f, 18f, sin(((t - 80f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f)).dp.toPx()
+                val a0 = lerpF(0.35f, 1f, sin(((t - 80f) / 220f)).toFloat().coerceAtLeast(0f))
+                val a1 = lerpF(0.35f, 1f, sin(((t - 80f) / 220f) - 0.9f).toFloat().coerceAtLeast(0f))
+                val a2 = lerpF(0.35f, 1f, sin(((t - 80f) / 220f) - 1.8f).toFloat().coerceAtLeast(0f))
                 val totalW = w0 + w1 + w2 + gap * 2f
                 var x = (size.width - totalW) * 0.5f
                 val y = (size.height - dotH) * 0.5f

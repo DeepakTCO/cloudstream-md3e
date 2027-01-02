@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <!-- Exact match to AnimatedSplashOverlay.kt (116dp * 0.88 = 102.08dp wide, dead-center at 144,144). -->
+    <group
+        android:name="cloud_pop"
+        android:pivotX="144"
+        android:pivotY="144"
+        android:scaleX="0.45"
+        android:scaleY="0.45">
+        <group
+            android:scaleX="0.159018"
+            android:scaleY="0.159018"
+            android:translateX="144"
+            android:translateY="144">
+            <group
+                android:translateX="-509.65"
+                android:translateY="-509.31">
+                <path
+                    android:name="cloud_path"
+                    android:fillAlpha="0"
+                    android:fillColor="@color/splash_cloud_color"
+                    android:pathData="M270,682 A81,81 0 0 1 257,521 A112,112 0 0 1 406,394 A142,142 0 0 1 658,445 A90,90 0 0 1 745,520 A81,81 0 0 1 754,682 Z" />
+            </group>
+        </group>
+    </group>
+</vector>

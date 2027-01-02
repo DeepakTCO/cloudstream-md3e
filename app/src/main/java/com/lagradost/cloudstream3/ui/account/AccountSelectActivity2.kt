@@ -45,9 +45,22 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        // Immediately match window background to the user's splash preference for zero flash.
+        // Immediately match window background + centered resting cloud to splash preference for zero flicker.
         val splashPalette = SplashPreferences.resolvePalette(this)
-        window.setBackgroundDrawable(ColorDrawable(splashPalette.backgroundInt))
+        val splashLayer = android.graphics.drawable.ColorDrawable(splashPalette.backgroundInt).let { bg ->
+            val cloud = androidx.core.content.ContextCompat.getDrawable(
+                this,
+                com.lagradost.cloudstream3.R.drawable.splash_cloud_static,
+            )?.mutate()?.apply { setTint(splashPalette.primaryInt) }
+            if (cloud != null) {
+                val sizePx = (288f * resources.displayMetrics.density).toInt()
+                android.graphics.drawable.LayerDrawable(arrayOf(bg, cloud)).apply {
+                    setLayerSize(1, sizePx, sizePx)
+                    setLayerGravity(1, android.view.Gravity.CENTER)
+                }
+            } else bg
+        }
+        window.setBackgroundDrawable(splashLayer)
 
         // Are we editing and coming from MainActivity?
         val isEditingFromMainActivity = intent.getBooleanExtra(IS_EDITING_FROM_MAIN_ACTIVITY, false)
@@ -76,7 +89,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         CommonActivity.init(this)
         loadThemes(this)
         enableEdgeToEdgeCompat()
-        window.setBackgroundDrawable(ColorDrawable(splashPalette.backgroundInt))
+        window.setBackgroundDrawable(splashLayer)
 
         /**
          * To avoid touching the UI layer, we use the raw state before the viewmodel is created

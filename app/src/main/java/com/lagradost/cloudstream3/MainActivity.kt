@@ -1551,7 +1551,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             !isLayout(TV)
         val splashPalette = if (showAnimatedSplash) {
             com.lagradost.cloudstream3.ui.splash.SplashPreferences.resolvePalette(this).also {
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(it.backgroundInt))
+                val bg = android.graphics.drawable.ColorDrawable(it.backgroundInt)
+                val cloud = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.splash_cloud_static)
+                    ?.mutate()?.apply { setTint(it.primaryInt) }
+                if (cloud != null) {
+                    val layer = android.graphics.drawable.LayerDrawable(arrayOf(bg, cloud)).apply {
+                        val sizePx = 288.toPx
+                        setLayerSize(1, sizePx, sizePx)
+                        setLayerGravity(1, android.view.Gravity.CENTER)
+                    }
+                    window.setBackgroundDrawable(layer)
+                } else {
+                    window.setBackgroundDrawable(bg)
+                }
             }
         } else null
         window.decorView.post {
