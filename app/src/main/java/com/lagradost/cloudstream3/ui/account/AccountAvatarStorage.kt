@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.annotation.WorkerThread
 import com.lagradost.cloudstream3.mvvm.logError
 import java.io.File
 import java.io.FileOutputStream
@@ -18,6 +19,7 @@ object AccountAvatarStorage {
     private const val DIR_NAME = "profile_avatars"
     private const val MAX_DIM_PX = 512
 
+    @WorkerThread
     fun copyFromUri(context: Context, uri: Uri, keyIndex: Int): String? {
         val appContext = context.applicationContext
         return try {

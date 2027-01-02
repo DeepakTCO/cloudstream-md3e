@@ -17,6 +17,10 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.ImageLoader
@@ -202,13 +206,18 @@ object AccountHelper {
                         ) { uri ->
                             launcher?.unregister()
                             if (uri == null) return@register
-                            val saved = AccountAvatarStorage.copyFromUri(context, uri, currentEditAccount.keyIndex)
-                            if (!saved.isNullOrBlank()) {
-                                currentEditAccount = currentEditAccount.copy(customImage = saved)
-                                binding.accountImage.loadImage(saved)
-                                showToast(R.string.edit_profile_image_success, Toast.LENGTH_SHORT)
-                            } else {
-                                showToast(R.string.edit_profile_image_error_invalid, Toast.LENGTH_SHORT)
+                            val keyIndex = currentEditAccount.keyIndex
+                            act.lifecycleScope.launch(Dispatchers.IO) {
+                                val saved = AccountAvatarStorage.copyFromUri(context, uri, keyIndex)
+                                withContext(Dispatchers.Main) {
+                                    if (!saved.isNullOrBlank()) {
+                                        currentEditAccount = currentEditAccount.copy(customImage = saved)
+                                        binding.accountImage.loadImage(saved)
+                                        showToast(R.string.edit_profile_image_success, Toast.LENGTH_SHORT)
+                                    } else {
+                                        showToast(R.string.edit_profile_image_error_invalid, Toast.LENGTH_SHORT)
+                                    }
+                                }
                             }
                         }
                         try {

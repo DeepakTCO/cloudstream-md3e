@@ -808,13 +808,19 @@ object AccountScreen {
     ) {
         val context = LocalContext.current
         val haptics = rememberAppHaptics()
+        val scope = rememberCoroutineScope()
 
         val galleryPicker =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                val savedUri = AccountAvatarStorage.copyFromUri(context, uri, account.keyIndex)
-                if (!savedUri.isNullOrBlank()) {
-                    onAction(AccountAction.EditAccount(account.copy(customImage = savedUri)))
+                val keyIndex = account.keyIndex
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val savedUri = AccountAvatarStorage.copyFromUri(context, uri, keyIndex)
+                    if (!savedUri.isNullOrBlank()) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            onAction(AccountAction.EditAccount(account.copy(customImage = savedUri)))
+                        }
+                    }
                 }
             }
 
