@@ -225,6 +225,10 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var manualSubtitleOverrideThisSession: Boolean = false
     private var autoSyncJob: Job? = null
 
+    private val ONLINE_SUB_WAIT_MS = 8_000L
+    private val ONLINE_SUB_MAX_WAIT_MS = 20_000L
+    private var onlineWaitJob: Job? = null
+
     /** Set by the player button, which runs smart subtitles even if they are off in settings. */
     private var forceSmartSubtitles: Boolean = false
     private var subtitleVerifyJob: Job? = null
@@ -241,6 +245,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun resetSmartSubtitleSession() {
         autoSyncJob?.cancel()
         autoSyncJob = null
+        onlineWaitJob?.cancel()
+        onlineWaitJob = null
         subtitleVerifyJob?.cancel()
         subtitleVerifyJob = null
         (player as? CS3IPlayer)?.speechEnergyProcessor?.let {
@@ -3316,24 +3322,10 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         subtitleVerifyJob?.cancel()
         subtitleVerifyJob = viewModel.viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // A track inside the video belongs to this video. It cannot be judged by its cues,
+            // which are often empty during quiet scenes or never reach the app at all.
             val activeIsWorking = if (isEmbedded) {
-                kotlinx.coroutines.delay(4_000L)
-                if (!isActive || manualSubtitleOverrideThisSession) return@launch
-                var playerHasCues = true
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    if (!isAdded || !isPlayerActive.get()) return@withContext
-                    if (currentSelectedSubtitles != null &&
-                        SmartSubtitleStore.subtitleKey(currentSelectedSubtitles) != activeKey
-                    ) {
-                        playerHasCues = true
-                        return@withContext
-                    }
-                    // Wait until video is actually playing before judging an embedded track empty
-                    if (player.getIsPlaying()) {
-                        playerHasCues = player.getSubtitleCues().isNotEmpty()
-                    }
-                }
-                playerHasCues
+                true
             } else {
                 val cues = getParsedCuesForSub(active)
                 if (SubtitleSyncEngine.isUsableDialogueTrack(cues)) {
@@ -3341,7 +3333,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     SmartSubtitleStore.isStrictEnglishText(sample)
                 } else {
                     // Double-check ExoPlayer in case its HTTP interceptor loaded cues OkHttp didn't
-                    kotlinx.coroutines.delay(2_200L)
+                    kotlinx.coroutines.delay(8_000L)
                     if (!isActive || manualSubtitleOverrideThisSession) return@launch
                     var playerCuesCount = 0
                     var stillSameSub = true
@@ -3375,13 +3367,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             // Find the next ranked English subtitle that actually contains usable English cues
             var chosen: SubtitleData? = null
             var chosenOffsetMs: Long? = null
-            for (cand in rankedSnapshot.take(8)) {
+            var driftingFallback: SubtitleData? = null
+            for (cand in rankedSnapshot) {
                 if (!isActive || manualSubtitleOverrideThisSession) return@launch
                 val ck = SmartSubtitleStore.subtitleKey(cand)
                 if (ck == activeKey || ck in deadAutoSubKeys || ck in triedAutoSubKeys) continue
                 if (cand.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) {
-                    if (chosen == null) chosen = cand
-                    continue
+                    chosen = cand
+                    break
                 }
                 val cues = getParsedCuesForSub(cand)
                 if (!SubtitleSyncEngine.isUsableDialogueTrack(cues)) {
@@ -3397,7 +3390,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (anchorSnapshot.size >= 12) {
                     val corr = SubtitleSyncEngine.correlateCueTimelines(anchorSnapshot, cues)
                     if (corr.hasDrift) {
-                        triedAutoSubKeys.add(ck)
+                        // Still better than an online download if nothing else works.
+                        if (driftingFallback == null) driftingFallback = cand
                         continue
                     }
                     if (corr.confident) {
@@ -3410,7 +3404,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 break
             }
 
-            val winner = chosen
+            val winner = chosen ?: driftingFallback
             if (winner != null) {
                 val winnerKey = SmartSubtitleStore.subtitleKey(winner)
                 if (winner.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO) {
@@ -3463,7 +3457,30 @@ class GeneratorPlayer : FullScreenPlayer() {
         return cues
     }
 
+    /** Online search is the last resort: wait for the video's own subtitles and try those first. */
     private fun runOnlineEnglishSubtitleFallbackIfNeeded() {
+        if (onlineSubFallbackDone || onlineWaitJob?.isActive == true) return
+        onlineWaitJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(ONLINE_SUB_WAIT_MS)
+            var waitedMs = 0L
+            while (viewModel.state.loading is Resource.Loading && waitedMs < ONLINE_SUB_MAX_WAIT_MS) {
+                kotlinx.coroutines.delay(1_000L)
+                waitedMs += 1_000L
+            }
+            if (manualSubtitleOverrideThisSession || !isAdded || !isPlayerActive.get()) return@launch
+            if (getSmartRankedEnglishSubtitles(viewModel.state.subtitles).isEmpty()) {
+                searchOnlineEnglishSubtitles()
+                return@launch
+            }
+            autoSelectFromSettings()
+            (currentSelectedSubtitles ?: player.getCurrentPreferredSubtitle())?.let {
+                verifyActiveSubtitleOrFailover(it)
+            }
+            armAudioSyncIfEligible()
+        }
+    }
+
+    private fun searchOnlineEnglishSubtitles() {
         val ctx = context ?: return
         if (onlineSubFallbackDone || manualSubtitleOverrideThisSession || !subsProvidersIsActive) return
         if (!smartSubtitlesOn(ctx)) return
@@ -3713,7 +3730,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     SubtitleSyncEngine.correlateAudioWithCues(bins, windowStartMs, activeCues, skipStamps)
                 } else null
 
-                if (active.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO || activeRes?.confident != true) {
+                val activeWorks = active.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO ||
+                    SubtitleSyncEngine.isUsableDialogueTrack(activeCues)
+                if (activeRes?.confident != true && (!activeWorks || forceSmartSubtitles)) {
                     for (cand in rankedSnapshot) {
                         if (candidates.size >= 3) break
                         val ck = SmartSubtitleStore.subtitleKey(cand)
