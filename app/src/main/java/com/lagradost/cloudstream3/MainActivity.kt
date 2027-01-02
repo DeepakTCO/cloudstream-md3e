@@ -1,7 +1,11 @@
 package com.lagradost.cloudstream3
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import com.lagradost.cloudstream3.utils.DockClearance
 import com.lagradost.cloudstream4.compose.DockInsets
@@ -1548,17 +1552,25 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         updateLocale()
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeCompat()
-        val revealFromProfile = savedInstanceState == null &&
+        val showProfileSwitcherOverlay = savedInstanceState == null &&
+            !isLayout(TV) &&
+            intent?.getBooleanExtra(
+                com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_SHOW_PROFILE_SWITCHER,
+                false,
+            ) == true
+        val revealFromProfile = !showProfileSwitcherOverlay &&
+            savedInstanceState == null &&
             !isLayout(TV) &&
             intent?.getBooleanExtra(
                 com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_FROM_PROFILE,
                 false,
             ) == true
         val showAnimatedSplash = savedInstanceState == null &&
+            !showProfileSwitcherOverlay &&
             !revealFromProfile &&
             !com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash &&
             !isLayout(TV)
-        val splashPalette = if (showAnimatedSplash || revealFromProfile) {
+        val splashPalette = if (showAnimatedSplash || showProfileSwitcherOverlay || revealFromProfile) {
             com.lagradost.cloudstream3.ui.splash.SplashPreferences.resolvePalette(this).also {
                 val bg = android.graphics.drawable.ColorDrawable(it.backgroundInt)
                 if (revealFromProfile) {
@@ -1717,6 +1729,119 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                 }
                 root.addView(splashOverlay)
+            } else if (showProfileSwitcherOverlay && splashPalette != null) {
+                val playColdSplash = !com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash
+                com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash = true
+                intent?.removeExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_SHOW_PROFILE_SWITCHER
+                )
+
+                val root = homeRoot
+                var homePreDrawn = false
+                navHostFragment.viewTreeObserver.addOnPreDrawListener(
+                    object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (navHostFragment.viewTreeObserver.isAlive) {
+                                navHostFragment.viewTreeObserver.removeOnPreDrawListener(this)
+                            }
+                            homePreDrawn = true
+                            return true
+                        }
+                    }
+                )
+                androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !splashPalette.isDark
+                    isAppearanceLightNavigationBars = !splashPalette.isDark
+                }
+
+                val defaultName = getString(R.string.default_account)
+                val defaultAccount = DataStoreHelper.Account(
+                    keyIndex = 0,
+                    name = defaultName,
+                    defaultImageIndex = 0,
+                )
+                val accountsMap = LinkedHashMap<Int, DataStoreHelper.Account>().apply {
+                    put(defaultAccount.keyIndex, defaultAccount)
+                    DataStoreHelper.accounts.forEach { put(it.keyIndex, it) }
+                }
+                val initialAccountState = com.lagradost.cloudstream3.ui.account.AccountState(
+                    canEditAccount = false,
+                    lastLoginKeyIndex = DataStoreHelper.selectedKeyIndex,
+                    accounts = com.lagradost.cloudstream4.state.SearchableData.from(
+                        data = kotlinx.collections.immutable.persistentMapOf<Int, DataStoreHelper.Account>()
+                            .putAll(accountsMap),
+                        sortedBy = com.lagradost.cloudstream4.state.sortByInt { it.keyIndex },
+                    ),
+                )
+
+                val switcherOverlay = androidx.compose.ui.platform.ComposeView(this@MainActivity).apply {
+                    elevation = 100f
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    setContent {
+                        val accViewModel = androidx.lifecycle.viewmodel.compose.viewModel<
+                            com.lagradost.cloudstream3.ui.account.AccountViewModel2
+                        > {
+                            com.lagradost.cloudstream3.ui.account.AccountViewModel2(
+                                defaultAccount = defaultAccount,
+                                initialState = initialAccountState,
+                            )
+                        }
+                        val accState by accViewModel.state.collectAsState()
+                        var showSplash by androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableStateOf(playColdSplash)
+                        }
+                        var switcherVisible by androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableStateOf(!playColdSplash)
+                        }
+                        val switcherAlpha by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (switcherVisible) 1f else 0f,
+                            animationSpec = androidx.compose.animation.core.tween(
+                                durationMillis = 360,
+                                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                            ),
+                            label = "mainSwitcherFadeIn",
+                        )
+
+                        com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings {
+                            androidx.compose.foundation.layout.Box(
+                                modifier = androidx.compose.ui.Modifier.fillMaxSize()
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = androidx.compose.ui.Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = switcherAlpha }
+                                ) {
+                                    com.lagradost.cloudstream3.ui.account.AccountScreen.Content(
+                                        state = accState,
+                                        onAction = accViewModel::onAction,
+                                        isOverlayInMainActivity = true,
+                                        isHomeReadyForReveal = { homePreDrawn },
+                                        onOverlayLoginStarted = { account ->
+                                            com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.hasLoggedIn = true
+                                            DataStoreHelper.setAccount(account, showToast = false)
+                                            reloadAccountEvent(true)
+                                        },
+                                        onOverlayRevealStarted = { applyNavigationSystemBarAppearance() },
+                                        onOverlayRevealFinished = { root.post { root.removeView(this@apply) } },
+                                    )
+                                }
+                                if (showSplash) {
+                                    com.lagradost.cloudstream3.ui.splash.AnimatedSplashOverlay(
+                                        palette = splashPalette,
+                                        isContentReady = { true },
+                                        onRevealStarted = { switcherVisible = true },
+                                        onFinished = { showSplash = false },
+                                        skipCircularReveal = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                root.addView(switcherOverlay)
             } else if (revealFromProfile && splashPalette != null) {
                 com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash = true
                 val profileName = intent?.getStringExtra(
@@ -1794,7 +1919,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
-        if (!showAnimatedSplash && !revealFromProfile) {
+        if (!showAnimatedSplash && !showProfileSwitcherOverlay && !revealFromProfile) {
             applyNavigationSystemBarAppearance()
         }
 
@@ -1947,6 +2072,25 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
+        fun updatePreviewActionShapes() {
+            bottomPreviewBinding?.apply {
+                val bothVisible = resultviewPreviewSubscribe.isVisible && resultviewPreviewFavorite.isVisible
+                resultviewPreviewFavorite.setBackgroundResource(
+                    if (bothVisible) R.drawable.preview_action_right_bg else R.drawable.preview_action_circle_bg
+                )
+                (resultviewPreviewFavorite.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                    val targetMargin = if (bothVisible) 3.toPx else 0
+                    if (lp.marginStart != targetMargin) {
+                        lp.marginStart = targetMargin
+                        resultviewPreviewFavorite.layoutParams = lp
+                    }
+                }
+                resultviewPreviewSubscribe.setBackgroundResource(
+                    if (bothVisible) R.drawable.preview_action_left_bg else R.drawable.preview_action_circle_bg
+                )
+            }
+        }
+
         fun setSubscribeStatus(state: Boolean?) {
             bottomPreviewBinding?.resultviewPreviewSubscribe?.apply {
                 if (state != null) {
@@ -1958,6 +2102,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     setImageResource(drawable)
                 }
                 isVisible = state != null
+                updatePreviewActionShapes()
 
                 setOnClickListener {
                     viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
@@ -2067,6 +2212,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                         observeNullable(viewModel.favoriteStatus) observeFavoriteStatus@{ isFavorite ->
                             resultviewPreviewFavorite.isVisible = isFavorite != null
+                            updatePreviewActionShapes()
                             if (isFavorite == null) return@observeFavoriteStatus
 
                             val drawable = if (isFavorite) {

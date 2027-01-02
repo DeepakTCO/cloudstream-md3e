@@ -42,6 +42,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         var hasLoggedIn: Boolean = false
         const val IS_FROM_MAIN_ACTIVITY = "isFromMainActivity"
         const val IS_EDITING_FROM_MAIN_ACTIVITY = "isEditingFromMainActivity"
+        const val EXTRA_SHOW_PROFILE_SWITCHER = "extra_show_profile_switcher"
         const val EXTRA_REVEAL_FROM_PROFILE = "extra_reveal_from_profile"
         const val EXTRA_REVEAL_PROFILE_NAME = "extra_reveal_profile_name"
         const val EXTRA_REVEAL_CUSTOM_IMAGE = "extra_reveal_custom_image"
@@ -153,17 +154,29 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
             }
         }
 
-        /**
-         * If this app is locked with biometrics,
-         * then require that on a startup that is not skipped!
-         * */
-        if (
-            !isFromMainActivity &&
+        val needsBiometric = !isFromMainActivity &&
             !isEditingFromMainActivity &&
             isLayout(PHONE) &&
             settings.security.biometrics.get() &&
             deviceHasPasswordPinLock(this)
+
+        // Multi-profile cold start without biometric lock: host splash + profile switcher + direct iris
+        // reveal inside MainActivity itself so there is NEVER a second activity/page transition.
+        if (
+            !isFromMainActivity &&
+            !isEditingFromMainActivity &&
+            !needsBiometric &&
+            !isLayout(com.lagradost.cloudstream3.ui.settings.Globals.TV)
         ) {
+            navigateToMainActivity(showProfileSwitcherOverlay = true)
+            return
+        }
+
+        /**
+         * If this app is locked with biometrics,
+         * then require that on a startup that is not skipped!
+         * */
+        if (needsBiometric) {
             startBiometricAuthentication(
                 this,
                 R.string.biometric_authentication_title,
@@ -246,12 +259,18 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
 
     @SuppressLint("UnsafeIntentLaunch")
     @Suppress("DEPRECATION")
-    private fun navigateToMainActivity(revealPayload: ProfileRevealPayload? = null) {
-        hasLoggedIn = true
+    private fun navigateToMainActivity(
+        revealPayload: ProfileRevealPayload? = null,
+        showProfileSwitcherOverlay: Boolean = false,
+    ) {
+        hasLoggedIn = !showProfileSwitcherOverlay
         val launchIntent = android.content.Intent(this, MainActivity::class.java).apply {
             action = intent?.action
             data = intent?.data
             intent?.extras?.let { putExtras(it) }
+            if (showProfileSwitcherOverlay) {
+                putExtra(EXTRA_SHOW_PROFILE_SWITCHER, true)
+            }
             if (revealPayload != null) {
                 putExtra(EXTRA_REVEAL_FROM_PROFILE, true)
                 putExtra(EXTRA_REVEAL_PROFILE_NAME, revealPayload.account.name)

@@ -171,6 +171,7 @@ object DataStoreHelper {
         @JsonProperty("customImage") @SerialName("customImage") val customImage: String? = null,
         @JsonProperty("defaultImageIndex") @SerialName("defaultImageIndex") val defaultImageIndex: Int,
         @JsonProperty("lockPin") @SerialName("lockPin") val lockPin: String? = null,
+        @JsonProperty("shapeIndex") @SerialName("shapeIndex") val shapeIndex: Int? = null,
     ) {
         @get:JsonIgnore
         val image get() = customImage?.let { UiImage.Image(it) } ?:

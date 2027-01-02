@@ -136,8 +136,21 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     var hasTriggeredSpeedUp = false
     val holdRunnable = Runnable {
         playerView.player.setPlaybackSpeed(2.0f)
-        playerView.isHapticFeedbackEnabled = true
-        playerView.performAppHaptic(HapticEvent.LONG_PRESS)
+        if (com.lagradost.cloudstream4.haptics.AppHapticsState.enabled) {
+            val hapticTarget = playerView.playerHolder ?: playerView
+            hapticTarget.isHapticFeedbackEnabled = true
+            val fired = androidx.core.view.ViewCompat.performHapticFeedback(
+                hapticTarget,
+                androidx.core.view.HapticFeedbackConstantsCompat.CONFIRM,
+            )
+            if (!fired) {
+                @Suppress("DEPRECATION")
+                hapticTarget.performHapticFeedback(
+                    android.view.HapticFeedbackConstants.LONG_PRESS,
+                    android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+                )
+            }
+        }
         showOrHideSpeedUp(true)
         playerView.callbacks?.onHoldSpeedUp(true)
         hasTriggeredSpeedUp = true

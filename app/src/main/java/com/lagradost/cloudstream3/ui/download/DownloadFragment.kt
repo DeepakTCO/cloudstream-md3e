@@ -324,6 +324,10 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         val dialog = Dialog(context, R.style.AlertDialogCustom)
         val binding = StreamInputBinding.inflate(dialog.layoutInflater)
         dialog.setContentView(binding.root)
+        dialog.window?.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
         dialog.show()
 
         var preventAutoSwitching = false

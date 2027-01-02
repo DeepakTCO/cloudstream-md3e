@@ -167,56 +167,104 @@ object AccountScreen {
         state: AccountState,
         onAction: (AccountAction) -> Unit,
         onProfileSelectedForReveal: ((ProfileRevealPayload) -> Unit)? = null,
+        isOverlayInMainActivity: Boolean = false,
+        isHomeReadyForReveal: () -> Boolean = { true },
+        onOverlayLoginStarted: ((Account) -> Unit)? = null,
+        onOverlayRevealStarted: (() -> Unit)? = null,
+        onOverlayRevealFinished: (() -> Unit)? = null,
     ) {
+        val context = LocalContext.current
         val haptics = rememberAppHaptics()
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
+        val splashPalette = remember(context) {
+            com.lagradost.cloudstream3.ui.splash.SplashPreferences.resolvePalette(context)
+        }
+        val pageBg = splashPalette.background
+
+        // Ensure status/navigation bar icon colors always match the actual dark/light background.
+        androidx.compose.runtime.LaunchedEffect(splashPalette.isDark, isOverlayInMainActivity) {
+            val act = context as? android.app.Activity ?: return@LaunchedEffect
+            androidx.core.view.WindowInsetsControllerCompat(act.window, act.window.decorView).apply {
+                isAppearanceLightStatusBars = !splashPalette.isDark
+                isAppearanceLightNavigationBars = !splashPalette.isDark
+            }
+        }
 
         var rootSize by remember { mutableStateOf(IntSize.Zero) }
         val itemCenters = remember { mutableStateMapOf<Int, Offset>() }
 
-        // Selected profile center-glide transition before handing off to the circular iris reveal.
+        // Selected profile center-glide transition + direct circular iris reveal right from THIS screen.
         var revealingPayload by remember { mutableStateOf<ProfileRevealPayload?>(null) }
         var revealStartCenter by remember { mutableStateOf<Offset?>(null) }
-        val revealProgress = remember { Animatable(0f) }
+        val glideProgress = remember { Animatable(0f) }
+        val irisProgress = remember { Animatable(0f) }
 
         val uiFade by animateFloatAsState(
             targetValue = if (revealingPayload != null) 0f else 1f,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
             label = "profileUiFade",
         )
 
         LaunchedEffect(revealingPayload) {
             val payload = revealingPayload ?: return@LaunchedEffect
-            revealProgress.snapTo(0f)
-            revealProgress.animateTo(
+            if (isOverlayInMainActivity) {
+                onOverlayLoginStarted?.invoke(payload.account)
+            }
+            glideProgress.snapTo(0f)
+            irisProgress.snapTo(0f)
+            glideProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMediumLow,
                 ),
             )
-            delay(80L)
-            if (onProfileSelectedForReveal != null) {
-                onProfileSelectedForReveal(payload)
+            if (isOverlayInMainActivity) {
+                // Wait briefly for Home underneath to settle so zero dropped frames eat the iris reveal.
+                var waited = 0L
+                while (!isHomeReadyForReveal() && waited < 1_400L) {
+                    delay(16L)
+                    waited += 16L
+                }
+                delay(70L)
+                onOverlayRevealStarted?.invoke()
+                irisProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 520,
+                        easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                    ),
+                )
+                onOverlayRevealFinished?.invoke()
             } else {
-                onAction(AccountAction.LoginWithAccount(payload.account.keyIndex))
+                delay(60L)
+                if (onProfileSelectedForReveal != null) {
+                    onProfileSelectedForReveal(payload)
+                } else {
+                    onAction(AccountAction.LoginWithAccount(payload.account.keyIndex))
+                }
             }
         }
 
         if (state.editAccount != null) {
             val slotIndex = state.accounts.sorted.indexOf(state.editAccount.keyIndex)
                 .takeIf { it >= 0 } ?: state.accounts.sorted.size
+            val resolvedShapeIndex = state.editAccount.shapeIndex ?: slotIndex
             EditAccountDialog(
                 exists = state.accounts.data.containsKey(state.editAccount.keyIndex),
                 account = state.editAccount,
-                shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(slotIndex),
+                shapeIndex = resolvedShapeIndex,
                 onAction = onAction,
             )
         }
 
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (revealingPayload != null && isOverlayInMainActivity) {
+                androidx.compose.ui.graphics.Color.Transparent
+            } else {
+                pageBg
+            },
         ) { contentPadding ->
             Box(
                 modifier = Modifier
@@ -226,6 +274,7 @@ object AccountScreen {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(if (isOverlayInMainActivity && revealingPayload != null) androidx.compose.ui.graphics.Color.Transparent else pageBg)
                         .padding(contentPadding)
                         .graphicsLayer { alpha = uiFade },
                 ) {
@@ -276,7 +325,7 @@ object AccountScreen {
                             },
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = splashPalette.text,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -287,7 +336,7 @@ object AccountScreen {
                                 "Hold any profile to edit"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = splashPalette.text.copy(alpha = 0.68f),
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(32.dp))
@@ -314,19 +363,21 @@ object AccountScreen {
                     }
                 }
 
-                // Selected profile floating overlay: glides cleanly to exact screen center & scales up.
+                // Selected profile floating overlay: glides cleanly to exact screen center, then punches
+                // a circular iris hole straight out from the avatar edge to reveal Home underneath.
                 val payload = revealingPayload
                 if (payload != null && rootSize.width > 0 && rootSize.height > 0) {
                     val startCenter = revealStartCenter
                         ?: Offset(rootSize.width * 0.5f, rootSize.height * 0.5f)
                     val endCenter = Offset(rootSize.width * 0.5f, rootSize.height * 0.5f)
-                    val p = revealProgress.value.coerceIn(0f, 1.15f)
+                    val p = glideProgress.value.coerceIn(0f, 1.12f)
+                    val irisP = irisProgress.value.coerceIn(0f, 1f)
                     val cx = startCenter.x + (endCenter.x - startCenter.x) * p
                     val cy = startCenter.y + (endCenter.y - startCenter.y) * p
                     val avatarSizeDp = 136.dp
                     val baseSizeDp = 108.dp
                     val scaleStart = baseSizeDp.value / avatarSizeDp.value
-                    val currentScale = scaleStart + (1f - scaleStart) * p
+                    val glideScale = scaleStart + (1f - scaleStart) * p
                     val avatarSizePx = with(density) { avatarSizeDp.toPx() }
                     val shape = remember(payload.shapeKey) { ExpressiveAccountShape(payload.shapeKey) }
                     val model = payload.account.customImage
@@ -334,18 +385,47 @@ object AccountScreen {
                             payload.account.defaultImageIndex % DataStoreHelper.profileImages.size
                         ]
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = (1f - uiFade).coerceIn(0f, 1f))),
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Solid matching backdrop with offscreen circular iris cutout expanding from avatar edge.
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                },
+                        ) {
+                            drawRect(
+                                color = pageBg,
+                                alpha = (1f - uiFade).coerceIn(0f, 1f),
+                            )
+                            if (isOverlayInMainActivity && irisP > 0f) {
+                                val minRadius = avatarSizePx * 0.48f
+                                val maxRadius = kotlin.math.hypot(
+                                    size.width.toDouble(),
+                                    size.height.toDouble(),
+                                ).toFloat() * 0.72f
+                                val radius = minRadius + (maxRadius - minRadius) * irisP
+                                drawCircle(
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    radius = radius.coerceAtLeast(1f),
+                                    center = endCenter,
+                                    blendMode = androidx.compose.ui.graphics.BlendMode.Clear,
+                                )
+                            }
+                        }
+
+                        // Fade avatar quickly in the first 45% of the iris reveal so Home blooms visibly right away.
+                        val avatarRevealFade = (1f - irisP / 0.45f).coerceIn(0f, 1f)
+                        val avatarExitScale = glideScale * (1f + irisP * 0.14f)
+
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.graphicsLayer {
                                 translationX = cx - avatarSizePx * 0.5f
                                 translationY = cy - avatarSizePx * 0.5f
-                                scaleX = currentScale
-                                scaleY = currentScale
+                                scaleX = avatarExitScale
+                                scaleY = avatarExitScale
+                                alpha = avatarRevealFade
                             },
                         ) {
                             AsyncImage(
@@ -362,11 +442,11 @@ object AccountScreen {
                                 text = payload.account.name,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = splashPalette.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.graphicsLayer {
-                                    alpha = revealProgress.value.coerceIn(0f, 1f)
+                                    alpha = glideProgress.value.coerceIn(0f, 1f) * avatarRevealFade
                                 },
                             )
                         }
@@ -455,7 +535,7 @@ object AccountScreen {
         ) {
             state.accounts.sorted.forEachIndexed { slotIndex, key ->
                 val account = state.accounts.data[key] ?: return@forEachIndexed
-                val shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(slotIndex)
+                val shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(account.shapeIndex ?: slotIndex)
                 AccountTile(
                     slotIndex = slotIndex,
                     shapeKey = shapeKey,
@@ -815,7 +895,7 @@ object AccountScreen {
     fun EditAccountDialog(
         exists: Boolean,
         account: Account,
-        shapeKey: Int,
+        shapeIndex: Int,
         onAction: (AccountAction) -> Unit,
     ) {
         val context = LocalContext.current
@@ -906,25 +986,14 @@ object AccountScreen {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    AccountImage(
-                        shapeKey = shapeKey,
-                        size = 96.dp,
-                        selected = false,
-                        edit = false,
-                        showName = false,
+                    ProfileShapeCarousel(
                         account = account,
-                        onClick = {
-                            haptics.perform(HapticEvent.PRESS)
-                            onAction(
-                                AccountAction.EditAccount(
-                                    account.copy(
-                                        customImage = null,
-                                        defaultImageIndex = (account.defaultImageIndex + 1) % DataStoreHelper.profileImages.size,
-                                    )
-                                )
-                            )
+                        selectedShapeIndex = shapeIndex,
+                        onShapeSelected = { newShapeIndex ->
+                            if (account.shapeIndex != newShapeIndex) {
+                                onAction(AccountAction.EditAccount(account.copy(shapeIndex = newShapeIndex)))
+                            }
                         },
-                        onLongClick = {},
                     )
 
                     // Direct MD3E pill photo picker actions: Gallery (local storage), URL, Default avatars
@@ -1221,5 +1290,149 @@ object AccountScreen {
                 }
             },
         )
+    }
+
+    /**
+     * Metrolist-style horizontal snapping shape carousel matching the Cast & Crew carousel curve:
+     * whichever expressive shape settles in the center becomes selected for this profile.
+     */
+    @Composable
+    private fun ProfileShapeCarousel(
+        account: Account,
+        selectedShapeIndex: Int,
+        onShapeSelected: (Int) -> Unit,
+    ) {
+        val haptics = rememberAppHaptics()
+        val scope = rememberCoroutineScope()
+        val shapeCount = CastExpressiveShapes.shapeCount.coerceAtLeast(1)
+        val normalizedInitial = ((selectedShapeIndex % shapeCount) + shapeCount) % shapeCount
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+            initialFirstVisibleItemIndex = normalizedInitial
+        )
+        val snapFlingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
+            lazyListState = listState
+        )
+        val image = account.customImage
+            ?: DataStoreHelper.profileImages[account.defaultImageIndex % DataStoreHelper.profileImages.size]
+        val itemSize = 96.dp
+        val itemSpacing = 8.dp
+        val density = LocalDensity.current
+
+        val centeredIndex by remember(listState) {
+            androidx.compose.runtime.derivedStateOf {
+                val layoutInfo = listState.layoutInfo
+                val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) * 0.5f
+                var bestIdx = normalizedInitial
+                var bestDist = Float.MAX_VALUE
+                for (item in layoutInfo.visibleItemsInfo) {
+                    val itemCenter = item.offset + item.size * 0.5f
+                    val dist = kotlin.math.abs(itemCenter - viewportCenter)
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        bestIdx = item.index
+                    }
+                }
+                bestIdx.coerceIn(0, shapeCount - 1)
+            }
+        }
+
+        var lastReported by remember { mutableStateOf(normalizedInitial) }
+        LaunchedEffect(centeredIndex) {
+            if (centeredIndex != lastReported) {
+                lastReported = centeredIndex
+                haptics.perform(HapticEvent.SEGMENT_TICK)
+                onShapeSelected(centeredIndex)
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val horizontalPad = ((maxWidth - itemSize) * 0.5f).coerceAtLeast(0.dp)
+                val itemPx = with(density) { (itemSize + itemSpacing).toPx() }.coerceAtLeast(1f)
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = listState,
+                    flingBehavior = snapFlingBehavior,
+                    contentPadding = PaddingValues(horizontal = horizontalPad),
+                    horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(count = shapeCount, key = { it }) { index ->
+                        val shapeKey = remember(index) { CastExpressiveShapes.distinctShapeKeyForIndex(index) }
+                        val shape = remember(shapeKey) { ExpressiveAccountShape(shapeKey) }
+                        val isCenter = index == centeredIndex
+                        val clickableSource = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(itemSize)
+                                .graphicsLayer {
+                                    val layoutInfo = listState.layoutInfo
+                                    val viewportCenter =
+                                        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) * 0.5f
+                                    val info = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                                    val normDist = if (info != null) {
+                                        (kotlin.math.abs((info.offset + info.size * 0.5f) - viewportCenter) / itemPx)
+                                            .coerceIn(0f, 2f)
+                                    } else {
+                                        1.5f
+                                    }
+                                    // Exact Metrolist-style uniform shrink curve (no horizontal squeeze).
+                                    val scale = when {
+                                        normDist <= 1f -> 1f - 0.36f * normDist
+                                        else -> (0.64f - 0.22f * (normDist - 1f)).coerceAtLeast(0.38f)
+                                    }
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = (1f - 0.34f * normDist).coerceIn(0.38f, 1f)
+                                }
+                                .combinedClickable(
+                                    interactionSource = clickableSource,
+                                    indication = null,
+                                    onClick = {
+                                        haptics.perform(HapticEvent.PRESS)
+                                        scope.launch { listState.animateScrollToItem(index) }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(
+                                model = image,
+                                contentDescription = account.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .then(
+                                        if (isCenter) {
+                                            Modifier.border(
+                                                width = 3.dp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = shape,
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Swipe to choose shape",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
