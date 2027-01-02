@@ -236,6 +236,7 @@ class RepoLinkGenerator(
                     episodeId = current.id,
                     links = currentCache.linkCache,
                     subtitles = currentCache.subtitleCache,
+                    parentId = current.parentId,
                 )
             }
         }

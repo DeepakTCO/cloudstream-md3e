@@ -35,6 +35,7 @@ object VideoLinksDiskCache {
         val lastPlayedName: String? = null,
         val networkKind: String? = null,
         val updatedAtMs: Long = System.currentTimeMillis(),
+        val parentId: Int? = null,
     )
 
     data class LastPlayedRef(
@@ -62,6 +63,7 @@ object VideoLinksDiskCache {
         links: Collection<ExtractorLink>,
         subtitles: Collection<SubtitleData>,
         lastPlayed: ExtractorLink? = null,
+        parentId: Int? = null,
     ) {
         if (apiName.isBlank() || (links.isEmpty() && lastPlayed == null)) return
         val appContext = context.applicationContext
@@ -94,6 +96,7 @@ object VideoLinksDiskCache {
                     lastPlayedName = lastName ?: existing?.lastPlayedName,
                     networkKind = currentNet,
                     updatedAtMs = System.currentTimeMillis(),
+                    parentId = parentId ?: existing?.parentId,
                 )
                 val json = mapper.writeValueAsString(entry)
                 val tmp = File(dir, "${file.name}.tmp")
@@ -163,6 +166,36 @@ object VideoLinksDiskCache {
         writerExecutor.execute {
             try {
                 entryFile(appContext, apiName, episodeId).delete()
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+    }
+
+    /**
+     * Deletes every entry belonging to a title. Runs after any pending save, then hands the
+     * deleted entries to [onRemoved].
+     */
+    fun removeTitle(
+        context: Context,
+        parentId: Int,
+        episodeIds: Set<Int>,
+        onRemoved: (List<DiskLinkEntry>) -> Unit,
+    ) {
+        val appContext = context.applicationContext
+        writerExecutor.execute {
+            try {
+                val removed = cacheDir(appContext).listFiles().orEmpty().mapNotNull { file ->
+                    if (file.extension != "json") return@mapNotNull null
+                    val entry = runCatching { mapper.readValue<DiskLinkEntry>(file.readText()) }
+                        .getOrNull() ?: return@mapNotNull null
+                    if (entry.parentId != parentId && entry.episodeId !in episodeIds) {
+                        return@mapNotNull null
+                    }
+                    file.delete()
+                    entry
+                }
+                onRemoved(removed)
             } catch (t: Throwable) {
                 logError(t)
             }

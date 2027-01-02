@@ -112,6 +112,9 @@ class HomeViewModel : ViewModel() {
 
     fun deleteResumeWatching() {
         deleteAllResumeStateIds()
+        com.lagradost.cloudstream3.ui.player.ContinueWatchingCache.forgetAll(
+            com.lagradost.cloudstream3.CloudStreamApp.context
+        )
         loadResumeWatching()
     }
 

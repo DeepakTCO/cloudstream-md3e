@@ -833,6 +833,22 @@ class GeneratorPlayer : FullScreenPlayer() {
         showPlayerMetadata()
     }
 
+    /**
+     * The cached video never played: drop it and load links from scratch, so the usual
+     * smart selection picks a source. Returns false when this does not apply.
+     */
+    private fun reloadAfterCachedLinkFailed(): Boolean {
+        if (!awaitingCachedPlayback || !isAdded || !::viewModel.isInitialized) return false
+        if (viewModel.generator !is RepoLinkGenerator || viewModel.state.loading is Resource.Loading) return false
+        awaitingCachedPlayback = false
+        showToast("Saved link didn't play — finding a new source", Toast.LENGTH_SHORT)
+        smartRaceJob?.cancel()
+        releasePlayer()
+        viewModel.forceClearCache = true
+        viewModel.loadLinks()
+        return true
+    }
+
     private fun handleSustainedStall() {
         val ctx = context ?: return
         val active = currentSelectedLink ?: return
@@ -843,6 +859,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val bucket = viewModel.currentContentBucket()
         val mode = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.getSmartMode(ctx)
         if (mode == com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL) return
+        if (reloadAfterCachedLinkFailed()) return
 
         recordStalledLink(active.first)
         viewModel.resumeBackgroundLinkLoading()
@@ -1260,6 +1277,9 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var attemptedExpiredLinkRefresh: Boolean = false
     private var attemptedEarly401Refresh: Boolean = false
     private var pendingBackgroundRefresh: Boolean = false
+
+    /** True from starting a cached link until it renders its first frame. */
+    private var awaitingCachedPlayback: Boolean = false
     private var retriedAutoMimeForUrl: String? = null
     private val verifiedRunnerUps = mutableListOf<VideoLink>()
     private val sessionStalledCdns = mutableSetOf<String>()
@@ -1309,6 +1329,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             handleAudioSyncWindowReady(windowStartMs, bins, isDriftCheck)
         }
         (player as? CS3IPlayer)?.onFirstFrameRendered = {
+            awaitingCachedPlayback = false
             cancelHedgedSwapTimer()
             playTapElapsedMs = 0L
             com.lagradost.cloudstream3.ui.settings.sources.StreamPrefetcher.cancelAll()
@@ -1394,6 +1415,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     links = allLinks,
                     subtitles = subtitles,
                     lastPlayed = url,
+                    parentId = ep.parentId,
                 )
             }
             com.lagradost.cloudstream3.services.PlayerKeepAliveService.startOrUpdate(
@@ -2528,6 +2550,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
 
+        if (reloadAfterCachedLinkFailed()) return
+
         // If a cached link fails with HTTP 401 while backup mirrors remain, kick off a silent
         // background refresh immediately so fresh tokens are ready without delaying failover.
         if (::viewModel.isInitialized &&
@@ -2680,7 +2704,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
         val networkChanged = ctx != null && VideoLinksDiskCache.isNetworkChanged(ctx, cachedEntry)
         val isExpiring = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isExpiringUrl(lastPlayedUrl)
-        val shouldRefreshCached = ctx != null && preferredCachedLink != null && (isNearExpiry || isTokenExpired || networkChanged)
+        val resumingFromCache = preferredCachedLink != null && viewModel.state.loading !is Resource.Loading
         val usableCandidates = viewModel.state.links.filter {
             it !in viewModel.state.erroredLinks &&
                 !isSessionExcluded(it) &&
@@ -2715,6 +2739,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 )
                 if (!isAdded || isPlayerActive.get()) return@launch
                 if (race.allProbesFailed) {
+                    awaitingCachedPlayback = resumingFromCache
                     handleAllProbesFailedOnStart(firstAvailableLink)
                     return@launch
                 }
@@ -2728,11 +2753,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (!isPlayerActive.compareAndSet(false, true)) return@launch
                 binding?.overlayLoadingSkipButton?.isVisible = false
                 viewModel.releasePriorityGate()
+                awaitingCachedPlayback = resumingFromCache
                 loadLink(chosen, false)
                 showPlayerMetadata()
-                if (shouldRefreshCached) {
-                    viewModel.refreshLinksInBackground()
-                }
             }
             return
         }
@@ -2744,11 +2767,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         binding?.overlayLoadingSkipButton?.isVisible = false
         // Open background extraction gate immediately so remaining sources load in the background.
         viewModel.releasePriorityGate()
+        awaitingCachedPlayback = resumingFromCache
         loadLink(firstAvailableLink, false)
         showPlayerMetadata()
-        if (shouldRefreshCached) {
-            viewModel.refreshLinksInBackground()
-        }
     }
 
     private fun showPlayerMetadata() {
@@ -4308,6 +4329,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         currentSelectedSubtitles = null
         currentSelectedLink = null
         pendingBackgroundRefresh = false
+        awaitingCachedPlayback = false
         attemptedExpiredLinkRefresh = false
         attemptedEarly401Refresh = false
         cancelHedgedSwapTimer()
@@ -4863,6 +4885,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                             links = viewModel.state.links.mapNotNull { it.first },
                             subtitles = viewModel.state.subtitles,
                             lastPlayed = currentSelectedLink?.first,
+                            parentId = ep.parentId,
                         )
                     }
                     persistSession(sync = false)

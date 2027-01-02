@@ -188,6 +188,7 @@ class HomeParentItemAdapterPreview(
                         setNegativeButton(R.string.cancel) { _, _ -> /*NO-OP*/ }
                         setPositiveButton(R.string.delete) { _, _ ->
                             DataStoreHelper.deleteAllResumeStateIds()
+                            com.lagradost.cloudstream3.ui.player.ContinueWatchingCache.forgetAll(context)
                             viewModel.reloadStored()
                         }
                         show().setDefaultFocus()
@@ -243,6 +244,11 @@ class HomeParentItemAdapterPreview(
                             val card = callback.card
                             if (card is DataStoreHelper.ResumeWatchingResult) {
                                 DataStoreHelper.removeLastWatched(card.parentId)
+                                com.lagradost.cloudstream3.ui.player.ContinueWatchingCache.forget(
+                                    callback.view.context,
+                                    card.parentId,
+                                    card.id,
+                                )
                                 viewModel.reloadStored()
                             }
                         }

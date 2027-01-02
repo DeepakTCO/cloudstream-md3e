@@ -100,6 +100,7 @@ object NextEpisodePreloader {
                     links = collectedLinks.toList(),
                     subtitles = collectedSubs.toList(),
                     lastPlayed = preferredWinner,
+                    parentId = nextMeta.parentId,
                 )
                 completedIds.add(nextId)
                 Log.d(TAG, "Preloaded & probed next episode id=$nextId winner=${preferredWinner?.source}")
@@ -180,6 +181,7 @@ object NextEpisodePreloader {
                     links = collectedLinks.toList(),
                     subtitles = collectedSubs.toList(),
                     lastPlayed = race.winner?.first,
+                    parentId = ep.parentId,
                 )
                 completedIds.add(ep.id)
             } catch (t: Throwable) {
