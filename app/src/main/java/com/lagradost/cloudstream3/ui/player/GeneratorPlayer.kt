@@ -2695,15 +2695,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
 
-        // If we are in an auto mode and have multiple un-errored candidates without a fresh
-        // cached last-played link (or after switching networks / on expiring hosts), race first.
-        val isNearExpiry = ctx != null && VideoLinksDiskCache.isNearExpiry(ctx, cachedEntry, lastPlayedUrl)
-        val isTokenExpired = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isAuthOrUrlExpired(
-            url = lastPlayedUrl,
-            headers = preferredCachedLink?.first?.headers.orEmpty(),
-        )
-        val networkChanged = ctx != null && VideoLinksDiskCache.isNetworkChanged(ctx, cachedEntry)
-        val isExpiring = com.lagradost.cloudstream3.ui.settings.sources.StreamProber.isExpiringUrl(lastPlayedUrl)
+        // Replay cached links immediately with zero pre-play probing/racing (unless upgrading to 4K).
+        // If playback actually fails or stalls, reloadAfterCachedLinkFailed() reloads fresh links.
         val resumingFromCache = preferredCachedLink != null && viewModel.state.loading !is Resource.Loading
         val usableCandidates = viewModel.state.links.filter {
             it !in viewModel.state.erroredLinks &&
@@ -2724,7 +2717,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         val shouldRace = ctx != null &&
             mode != com.lagradost.cloudstream3.ui.settings.sources.SmartSourceMode.MANUAL &&
             usableCandidates.isNotEmpty() &&
-            (preferredCachedLink == null || wants4kUpgrade || isNearExpiry || isTokenExpired || networkChanged || isExpiring)
+            (!resumingFromCache || wants4kUpgrade) &&
+            (preferredCachedLink == null || wants4kUpgrade)
 
         if (shouldRace && smartRaceJob?.isActive != true) {
             if (playTapElapsedMs == 0L) {

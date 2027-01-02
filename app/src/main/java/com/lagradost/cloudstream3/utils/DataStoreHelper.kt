@@ -736,10 +736,20 @@ object DataStoreHelper {
             when (val newMeta = currentEpisode) {
                 is ResultEpisode -> {
                     removeLastWatched(newMeta.parentId)
+                    com.lagradost.cloudstream3.ui.player.ContinueWatchingCache.forget(
+                        com.lagradost.cloudstream3.CloudStreamApp.context,
+                        newMeta.parentId,
+                        newMeta.id,
+                    )
                 }
 
                 is ExtractorUri -> {
                     removeLastWatched(newMeta.parentId)
+                    com.lagradost.cloudstream3.ui.player.ContinueWatchingCache.forget(
+                        com.lagradost.cloudstream3.CloudStreamApp.context,
+                        newMeta.parentId,
+                        newMeta.id,
+                    )
                 }
             }
         } else {

@@ -1502,11 +1502,11 @@ class CS3IPlayer : IPlayer {
             }
         }
 
-        fun evictCacheForUrl(url: String?) {
+        fun evictCacheForUrl(url: String?, context: Context? = null) {
             if (url.isNullOrBlank()) return
             synchronized(cacheLock) {
                 try {
-                    val cache = simpleCache ?: return
+                    val cache = simpleCache ?: context?.let { getCache(it, 0L) } ?: return
                     val matching = cache.keys.filter { key ->
                         key == url || key.startsWith(url) || url.startsWith(key)
                     }
