@@ -252,23 +252,14 @@ class PluginsViewModel : ViewModel() {
             this.sortedBy { it.pluginWrapper.plugin.name }
         } else {
             this.mapNotNull {
-                // Try matching name
-                val score = Levenshtein.partialRatio(
-                    it.pluginWrapper.plugin.name.lowercase(),
-                    query.lowercase()
-                ).takeIf { score -> score > 80 } ?:
-                // Fallback to description, but limit characters to reduce lag
-                it.pluginWrapper.plugin.description?.lowercase()?.take(64)
-                    ?.let { description ->
-                        Levenshtein.partialRatio(
-                            description,
-                            query.lowercase()
-                        )
-                    }?.takeIf { score -> score > 80 } ?: return@mapNotNull null
+                val score = com.lagradost.cloudstream4.search.FuzzySearch.bestScore(
+                    query,
+                    it.pluginWrapper.plugin.name,
+                    it.pluginWrapper.plugin.description?.take(80),
+                )
+                if (score < 55) return@mapNotNull null
                 it to score
-            }.sortedBy {
-                -it.second
-            }.map { it.first }
+            }.sortedByDescending { it.second }.map { it.first }
         }
     }
 

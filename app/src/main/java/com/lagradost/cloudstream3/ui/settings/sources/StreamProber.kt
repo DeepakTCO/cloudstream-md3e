@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  * ExoPlayer spends seconds connecting and retrying.
  */
 object StreamProber {
-    private const val PROBE_CONCURRENCY = 5
+    private const val PROBE_CONCURRENCY = 8
     private const val CONNECT_TIMEOUT_MS = 1_100L
     private const val READ_TIMEOUT_MS = 1_200L
     private const val CALL_TIMEOUT_MS = 1_600L

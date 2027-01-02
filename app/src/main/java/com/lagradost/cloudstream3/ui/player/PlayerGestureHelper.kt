@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -134,6 +136,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     var hasTriggeredSpeedUp = false
     val holdRunnable = Runnable {
         playerView.player.setPlaybackSpeed(2.0f)
+        playerView.performAppHaptic(HapticEvent.LONG_PRESS)
         showOrHideSpeedUp(true)
         playerView.callbacks?.onHoldSpeedUp(true)
         hasTriggeredSpeedUp = true

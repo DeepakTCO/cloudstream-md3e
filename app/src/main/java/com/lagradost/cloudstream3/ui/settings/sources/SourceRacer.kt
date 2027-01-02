@@ -18,11 +18,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * concurrently and logs why the winner was picked.
  */
 object SourceRacer {
-    private const val WAVE_SIZE = 5
-    private const val MAX_WAVES = 2
+    private const val WAVE_SIZE = 8
+    private const val MAX_WAVES = 3
     private const val PATIENT_MAX_WAVES = 4
     private const val BALANCED_WINDOW_MS = 350L
-    private const val BEST_QUALITY_WINDOW_MS = 650L
+    private const val BEST_QUALITY_WINDOW_MS = 900L
     private const val OVERALL_RACE_TIMEOUT_MS = 2_000L
     private const val PATIENT_RACE_TIMEOUT_MS = 9_000L
     private const val PROBED_4K_RECOMMENDED_MBPS = 10.0

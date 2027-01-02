@@ -125,46 +125,26 @@ data class PluginSortBy(
     }
 
     fun score(plugin: Plugin): Int {
-        val score1 = Levenshtein.partialRatio(
-            plugin.info.name.lowercase(),
-            query
+        return com.lagradost.cloudstream4.search.FuzzySearch.bestScore(
+            query,
+            plugin.info.name,
+            plugin.info.description?.take(80),
         )
-        if (score1 > 80) {
-            return score1
-        }
-        val score2 = plugin.info.description?.take(64)?.lowercase()
-            ?.let { description ->
-                Levenshtein.partialRatio(
-                    description,
-                    query
-                )
-            } ?: 0
-        return maxOf(score1, score2)
     }
 }
 
 @Immutable
 data class PluginFilterByQuery(
     val query: String,
-    private val ratio: Int = 80,
+    private val ratio: Int = 55,
 ) : Function1<Plugin, Boolean> {
     override fun invoke(value: Plugin): Boolean {
-        if (query.isEmpty()) return true
-        val score1 = Levenshtein.partialRatio(
-            value.info.name.lowercase(),
-            query
-        )
-
-        if (score1 > ratio) return true
-        val score2 = value.info.description?.take(64)?.lowercase()
-            ?.let { description ->
-                Levenshtein.partialRatio(
-                    description,
-                    query
-                )
-            }
-
-        return score2 != null && score2 > ratio
+        if (query.isBlank()) return true
+        return com.lagradost.cloudstream4.search.FuzzySearch.bestScore(
+            query,
+            value.info.name,
+            value.info.description?.take(80),
+        ) >= ratio
     }
 
     override fun equals(other: Any?): Boolean {

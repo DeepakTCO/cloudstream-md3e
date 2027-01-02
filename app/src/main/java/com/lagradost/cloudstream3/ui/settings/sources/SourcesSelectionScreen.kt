@@ -505,10 +505,14 @@ object SourcesSelectionScreen : Screen {
             if (trimmedQuery.isEmpty()) {
                 localExtensions
             } else {
-                localExtensions.filter { item ->
-                    item.apiName.contains(trimmedQuery, ignoreCase = true) ||
-                        item.sources.any { it.name.contains(trimmedQuery, ignoreCase = true) }
-                }
+                localExtensions.mapNotNull { item ->
+                    val apiScore = com.lagradost.cloudstream4.search.FuzzySearch.score(trimmedQuery, item.apiName)
+                    val srcScore = item.sources.maxOfOrNull {
+                        com.lagradost.cloudstream4.search.FuzzySearch.score(trimmedQuery, it.name)
+                    } ?: 0
+                    val best = maxOf(apiScore, srcScore)
+                    if (best >= 55) best to item else null
+                }.sortedByDescending { it.first }.map { it.second }
             }
         }
 
@@ -1478,9 +1482,10 @@ object SourcesSelectionScreen : Screen {
             if (trimmedQuery.isEmpty()) {
                 indexed
             } else {
-                indexed.filter { (_, entry) ->
-                    entry.name.contains(trimmedQuery, ignoreCase = true)
-                }
+                indexed.mapNotNull { pair ->
+                    val score = com.lagradost.cloudstream4.search.FuzzySearch.score(trimmedQuery, pair.second.name)
+                    if (score >= 55) score to pair else null
+                }.sortedByDescending { it.first }.map { it.second }
             }
         }
 

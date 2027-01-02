@@ -105,15 +105,16 @@ fun <T> SettingSearchResults(
                     }
                     // Don't show info preference
                     .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                    // Filter by search query
-                    .filter { (_, p) ->
-                        val inTitle = p.title.contains(searchKey, true)
-                        val inSummary = p.subtitle?.contains(searchKey, true) ?: false
-                        inTitle || inSummary // TODO filter out %s ? This is a bug-ish in mihon
-                    }
-                    // Map result data
-                    .map { (categoryTitle, p) ->
-                        SearchResultItem(
+                    // Filter and rank by fuzzy search score
+                    .mapNotNull { (categoryTitle, p) ->
+                        val score = com.lagradost.cloudstream4.search.FuzzySearch.bestScore(
+                            searchKey,
+                            p.title,
+                            p.subtitle,
+                            categoryTitle,
+                        )
+                        if (score < 55) return@mapNotNull null
+                        val item = SearchResultItem(
                             navigation = settingsData.navigation,
                             title = p.title,
                             breadcrumbs = getLocalizedBreadcrumb(
@@ -123,9 +124,12 @@ fun <T> SettingSearchResults(
                             ),
                             highlightKey = p.title,
                         )
+                        score to item
                     }
             }
-            .take(10) // Just take top 10 result for quicker result
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .take(12)
             .toPersistentList()
     }
 

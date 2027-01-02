@@ -136,11 +136,9 @@ abstract class SyncAPI : AuthAPI() {
         fun sort(method: ListSorting?, query: String? = null) {
             items = when (method) {
                 ListSorting.Query ->
-                    if (query != null) {
-                        items.sortedBy {
-                            -Levenshtein.partialRatio(
-                                query.lowercase(), it.name.lowercase()
-                            )
+                    if (!query.isNullOrBlank()) {
+                        items.sortedByDescending {
+                            com.lagradost.cloudstream4.search.FuzzySearch.score(query, it.name)
                         }
                     } else items
 

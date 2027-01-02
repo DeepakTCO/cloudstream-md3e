@@ -36,10 +36,10 @@ data class FilterByQuery<Value>(
         if (query.isEmpty()) return onEmpty
         val transformed = transform(value)
         val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
-        return Levenshtein.partialRatio(
+        return com.lagradost.cloudstream4.search.FuzzySearch.score(
             query,
-            matchAgainst
-        ) > ratio
+            matchAgainst,
+        ) >= ratio
     }
 
     override fun equals(other: Any?): Boolean {
@@ -86,9 +86,9 @@ data class SortByMatching<Value>(
     fun score(p0: Value) : Int {
         val transformed = transform(p0)
         val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
-        return Levenshtein.partialRatio(
+        return com.lagradost.cloudstream4.search.FuzzySearch.score(
             query,
-            matchAgainst
+            matchAgainst,
         )
     }
 }

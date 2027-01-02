@@ -143,7 +143,14 @@ class SourceSearchFragment : BaseComposeFragment() {
         val response by searchViewModel.searchResponse.observeAsState()
         val history by searchViewModel.currentHistory.observeAsState()
         val historyItems = history.orEmpty()
+        val suggestionsState by searchViewModel.searchSuggestions.observeAsState()
+        val suggestionItems = suggestionsState.orEmpty()
+        val isSearchSuggestionsEnabled = remember(context) {
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean("search_suggestions_enabled", true)
+        }
         var query by rememberSaveable { mutableStateOf("") }
+        var showSuggestionsOverlay by remember { mutableStateOf(false) }
 
         LaunchedEffect(Unit) {
             searchViewModel.updateHistory()
@@ -158,6 +165,8 @@ class SourceSearchFragment : BaseComposeFragment() {
         fun runSearch(rawQuery: String = query) {
             val text = rawQuery.trim()
             if (text.isEmpty()) return
+            showSuggestionsOverlay = false
+            searchViewModel.clearSuggestions()
             focusManager.clearFocus()
             searchViewModel.searchAndCancel(
                 query = text,
@@ -240,8 +249,13 @@ class SourceSearchFragment : BaseComposeFragment() {
                             onValueChange = {
                                 query = it
                                 if (it.isBlank()) {
+                                    showSuggestionsOverlay = false
+                                    searchViewModel.clearSuggestions()
                                     searchViewModel.clearSearch()
                                     searchViewModel.updateHistory()
+                                } else if (isSearchSuggestionsEnabled) {
+                                    showSuggestionsOverlay = true
+                                    searchViewModel.fetchSuggestions(it)
                                 }
                             },
                             singleLine = true,
@@ -262,6 +276,8 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 .clickable {
                                     haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
                                     query = ""
+                                    showSuggestionsOverlay = false
+                                    searchViewModel.clearSuggestions()
                                     searchViewModel.clearSearch()
                                     searchViewModel.updateHistory()
                                 },
@@ -272,6 +288,108 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 contentDescription = stringResource(R.string.cancel),
                                 tint = textColor,
                                 modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showSuggestionsOverlay && isSearchSuggestionsEnabled && suggestionItems.isNotEmpty() && !showHistory) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(historyItemBg),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                    ) {
+                        lazyItemsIndexed(
+                            items = suggestionItems,
+                            key = { idx, s -> "$s#$idx" },
+                        ) { _, suggestion ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
+                                        query = suggestion
+                                        runSearch(suggestion)
+                                    }
+                                    .padding(start = 16.dp, end = 8.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.search_icon),
+                                    contentDescription = null,
+                                    tint = textColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Text(
+                                    text = suggestion,
+                                    color = textColor,
+                                    fontSize = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
+                                            query = suggestion
+                                            if (isSearchSuggestionsEnabled) {
+                                                searchViewModel.fetchSuggestions(suggestion)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_baseline_north_west_24),
+                                        contentDescription = stringResource(R.string.search_hint),
+                                        tint = textColor,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                haptics.perform(com.lagradost.cloudstream4.haptics.HapticEvent.PRESS)
+                                showSuggestionsOverlay = false
+                                searchViewModel.clearSuggestions()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            shape = RoundedCornerShape(100.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = pillBg,
+                                contentColor = textColor,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(
+                                defaultElevation = 0.dp,
+                                pressedElevation = 0.dp,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.clear_suggestions),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }

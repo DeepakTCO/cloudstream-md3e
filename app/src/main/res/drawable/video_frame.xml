@@ -2,9 +2,11 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
 
+    <corners android:radius="14dp" />
+
     <stroke
         android:width="@dimen/video_frame_width"
-        android:color="@android:color/white" />
+        android:color="#66FFFFFF" />
 
     <solid android:color="@android:color/black" />
 </shape>

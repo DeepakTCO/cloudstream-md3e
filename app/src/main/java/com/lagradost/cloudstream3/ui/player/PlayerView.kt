@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -299,12 +301,27 @@ class PlayerView @JvmOverloads constructor(
             }
 
             if (progressBar != null && previewImageView != null && previewFrameLayout != null && !isLayout(TV)) {
+                val cornerPx = 14f * context.resources.displayMetrics.density
+                val innerCornerPx = (cornerPx - context.resources.getDimension(R.dimen.video_frame_width)).coerceAtLeast(0f)
+                previewFrameLayout.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                    }
+                }
+                previewFrameLayout.clipToOutline = true
+                previewImageView.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, innerCornerPx)
+                    }
+                }
+                previewImageView.clipToOutline = true
+
                 var resume = false
                 progressBar.addOnScrubListener(object : PreviewBar.OnScrubListener {
                     override fun onScrubStart(previewBar: PreviewBar?) {
                         val cs3 = player as? CS3IPlayer ?: return
                         val hasPreview = cs3.hasPreview()
-                        progressBar.isPreviewEnabled = hasPreview
+                        progressBar.isPreviewEnabled = true
                         resume = cs3.getIsPlaying()
                         if (resume) cs3.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
                         // No clashing UI
@@ -328,9 +345,15 @@ class PlayerView @JvmOverloads constructor(
                 progressBar.attachPreviewView(previewFrameLayout)
                 progressBar.setPreviewLoader { currentPosition, max ->
                     val cs3 = player as? CS3IPlayer ?: return@setPreviewLoader
-                    val bitmap = cs3.getPreview(currentPosition.toFloat().div(max.toFloat()))
-                    previewImageView.isGone = bitmap == null
-                    previewImageView.setImageBitmap(bitmap)
+                    if (max <= 0) return@setPreviewLoader
+                    val bitmap = cs3.getPreview(currentPosition.toFloat() / max.toFloat())
+                    val hasBitmap = bitmap != null
+                    previewImageView.isGone = !hasBitmap
+                    previewFrameLayout.visibility = if (hasBitmap) View.VISIBLE else View.INVISIBLE
+                    if (hasBitmap) {
+                        previewImageView.setImageBitmap(bitmap)
+                        subView?.isVisible = false
+                    }
                 }
             }
 
@@ -385,6 +408,7 @@ class PlayerView @JvmOverloads constructor(
             exoFfwdText?.text = context.getString(R.string.ffw_text_regular_format).format(seekSecs)
 
             playerPausePlay?.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 callbacks?.onPlayerInteraction()
                 scheduleAutoHide()
                 if (currentPlayerStatus == CSPlayerLoading.IsEnded && isLayout(PHONE)) {
@@ -394,11 +418,13 @@ class PlayerView @JvmOverloads constructor(
                 }
             }
             playerRew?.setOnClickListener  {
+                it.performAppHaptic(HapticEvent.PRESS)
                 callbacks?.onPlayerInteraction()
                 scheduleAutoHide()
                 gestureHelper.rewind()
             }
             playerFfwd?.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 callbacks?.onPlayerInteraction()
                 scheduleAutoHide()
                 gestureHelper.fastForward()

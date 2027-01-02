@@ -866,20 +866,28 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private var checkedResolutionForUrl: String? = null
+    private var checkedResolutionWidth: Int = 0
+    private var checkedResolutionHeight: Int = 0
+    private var resolutionUpgradeJob: Job? = null
 
     private fun handleDetectedVideoResolution(link: VideoLink, width: Int, height: Int) {
         val ctx = context ?: return
         if (!isAdded || !isPlayerActive.get() || !::viewModel.isInitialized) return
         if (currentSelectedLink != link) return
         val linkUrl = link.first?.url ?: return
-        if (checkedResolutionForUrl == linkUrl) return
         val store = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore
         if (!store.isResolutionCheck1080pActive(ctx)) return
-        if (store.isReal1080pResolution(ctx, width, height)) {
-            checkedResolutionForUrl = linkUrl
+        // Always re-check if the reported resolution changed (catches HLS ABR dropping from 1080p to ~800p/720p).
+        if (checkedResolutionForUrl == linkUrl && checkedResolutionWidth == width && checkedResolutionHeight == height) {
             return
         }
         checkedResolutionForUrl = linkUrl
+        checkedResolutionWidth = width
+        checkedResolutionHeight = height
+        if (store.isReal1080pResolution(ctx, width, height)) {
+            resolutionUpgradeJob?.cancel()
+            return
+        }
         // Best Quality + Allow 1080p skips streams below 1080p; Balanced + Strict 1080p does the same.
         val apiName = viewModel.currentApiName()
         excludeLinkForSession(link)
@@ -897,14 +905,37 @@ class GeneratorPlayer : FullScreenPlayer() {
         awaitingCachedPlayback = false
         val next = getNextLink()?.link?.takeUnless { it == link || isSessionExcluded(it) }
         if (next != null) {
+            resolutionUpgradeJob?.cancel()
             val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
             showToast("Stream is ${width}×${height} (below 1080p) — trying another source", Toast.LENGTH_SHORT)
             loadLink(next, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
-        } else if (viewModel.state.loading is Resource.Loading) {
-            viewModel.releasePriorityGate()
-            showToast("Stream is ${width}×${height} (below 1080p) — searching for 1080p", Toast.LENGTH_SHORT)
         } else {
-            showToast("Stream is ${width}×${height} (below 1080p) — no higher source found", Toast.LENGTH_SHORT)
+            viewModel.resumeBackgroundLinkLoading()
+            if (viewModel.state.loading is Resource.Loading) {
+                viewModel.releasePriorityGate()
+                showToast("Stream is ${width}×${height} (below 1080p) — searching for 1080p", Toast.LENGTH_SHORT)
+                // Keep checking as new links arrive so we swap immediately once a real 1080p stream appears.
+                resolutionUpgradeJob?.cancel()
+                resolutionUpgradeJob = lifecycleScope.launch {
+                    repeat(20) {
+                        kotlinx.coroutines.delay(1_000L)
+                        if (!isAdded || !isPlayerActive.get() || currentSelectedLink != link) return@launch
+                        val candidate = getNextLink()?.link?.takeUnless {
+                            it == link || isSessionExcluded(it) ||
+                                store.isBelowStrict1080p(ctx, it.first?.quality)
+                        }
+                        if (candidate != null) {
+                            val resumePos = (player.getPosition() ?: lastRecordedPosition).takeIf { it > 0L }
+                            showToast("Found 1080p source — switching", Toast.LENGTH_SHORT)
+                            loadLink(candidate, sameEpisode = true, explicitStartPosition = resumePos, explicitAutoPlay = true)
+                            return@launch
+                        }
+                        if (viewModel.state.loading !is Resource.Loading) return@launch
+                    }
+                }
+            } else {
+                showToast("Stream is ${width}×${height} (below 1080p) — no higher source found", Toast.LENGTH_SHORT)
+            }
         }
     }
 
@@ -4431,6 +4462,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         playTapElapsedMs = 0L
         attemptedPatientStallRetry = false
         checkedResolutionForUrl = null
+        checkedResolutionWidth = 0
+        checkedResolutionHeight = 0
+        resolutionUpgradeJob?.cancel()
         notifiedStillSearching = false
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false

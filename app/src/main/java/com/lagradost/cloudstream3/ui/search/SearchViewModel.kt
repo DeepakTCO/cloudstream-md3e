@@ -98,16 +98,31 @@ class SearchViewModel : ViewModel() {
      */
     fun fetchSuggestions(query: String) {
         suggestionJob?.cancel()
-        
-        if (query.isBlank() || query.length < 2) {
+
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
             _searchSuggestions.postValue(emptyList())
             return
         }
-        
+
         suggestionJob = ioSafe {
-            delay(300) // Debounce
-            val suggestions = SearchSuggestionApi.getSuggestions(query)
-            _searchSuggestions.postValue(suggestions)
+            delay(250) // Debounce
+            val localHistory = getKeys("$currentAccount/$SEARCH_HISTORY_KEY")?.mapNotNull {
+                getKey<SearchHistoryItem>(it)?.searchText
+            }?.filter {
+                com.lagradost.cloudstream4.search.FuzzySearch.score(trimmed, it) >= 60
+            }?.sortedByDescending {
+                com.lagradost.cloudstream4.search.FuzzySearch.score(trimmed, it)
+            }?.take(3).orEmpty()
+
+            val remoteSuggestions = SearchSuggestionApi.getSuggestions(trimmed)
+            val merged = (remoteSuggestions + localHistory)
+                .distinctBy { it.lowercase() }
+                .sortedByDescending {
+                    com.lagradost.cloudstream4.search.FuzzySearch.score(trimmed, it)
+                }
+                .take(10)
+            _searchSuggestions.postValue(merged)
         }
     }
 
@@ -235,24 +250,68 @@ class SearchViewModel : ViewModel() {
                     )
                 }
 
+                // Resolve a typo-corrected title in parallel (e.g. "infinyty war" -> "Avengers: Infinity War")
+                // so providers that miss the raw typo immediately retry with the best matching title.
+                val correctionDeferred = kotlinx.coroutines.async {
+                    SearchSuggestionApi.findBestTitleCorrection(query)
+                }
+
                 // Bound concurrent provider searches so MegaRepo doesn't saturate CPU/GC/OkHttp.
                 val searchLimiter = kotlinx.coroutines.sync.Semaphore(6)
-                repos.filter { a ->
+                val targetRepos = repos.filter { a ->
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
-                }.amap { a -> // Parallel (bounded)
+                }
+                val emptyRepos = java.util.Collections.synchronizedList(mutableListOf<APIRepository>())
+
+                targetRepos.amap { a -> // Parallel (bounded)
                     searchLimiter.acquire()
                     try {
                         if (currentSearchIndex != currentIndex) return@amap
                         val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
                         if (currentSearchIndex != currentIndex) return@amap
-                        if (search is Resource.Success) {
-                            val searchValue = search.value
+                        val items = (search as? Resource.Success)?.value?.items.orEmpty()
+                        if (items.isNotEmpty()) {
+                            val ranked = items.sortedByDescending {
+                                com.lagradost.cloudstream4.search.FuzzySearch.score(query, it.name)
+                            }
                             expandableSearches[a.name] =
-                                ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                                ExpandableSearchList(ranked, 1, (search as Resource.Success).value.hasNext)
                             _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                        } else {
+                            emptyRepos.add(a)
                         }
                     } finally {
                         searchLimiter.release()
+                    }
+                }
+
+                if (currentSearchIndex != currentIndex) return@withContext
+
+                // Retry any provider that returned 0 hits with the fuzzy-corrected title.
+                val bestCorrection = correctionDeferred.await()
+                if (bestCorrection != null && emptyRepos.isNotEmpty()) {
+                    // Also handle queries that returned only irrelevant weak hits.
+                    emptyRepos.toList().amap { a ->
+                        searchLimiter.acquire()
+                        try {
+                            if (currentSearchIndex != currentIndex) return@amap
+                            val retry = if (isQuickSearch) a.quickSearch(bestCorrection) else a.search(bestCorrection, 1)
+                            if (currentSearchIndex != currentIndex) return@amap
+                            val items = (retry as? Resource.Success)?.value?.items.orEmpty()
+                            if (items.isNotEmpty()) {
+                                val ranked = items.sortedByDescending {
+                                    maxOf(
+                                        com.lagradost.cloudstream4.search.FuzzySearch.score(query, it.name),
+                                        com.lagradost.cloudstream4.search.FuzzySearch.score(bestCorrection, it.name),
+                                    )
+                                }
+                                expandableSearches[a.name] =
+                                    ExpandableSearchList(ranked, 1, (retry as Resource.Success).value.hasNext)
+                                _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                            }
+                        } finally {
+                            searchLimiter.release()
+                        }
                     }
                 }
 

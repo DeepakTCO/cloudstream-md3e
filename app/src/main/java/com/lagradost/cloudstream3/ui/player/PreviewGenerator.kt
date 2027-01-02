@@ -263,43 +263,31 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
     private var totalImages: Int = 0
 
     override fun hasPreview(): Boolean {
-        return totalImages > 0 && loadedImages >= minOf(totalImages, 4)
+        return totalImages > 0 && loadedImages >= 1
     }
 
     override fun getPreviewImage(fraction: Float): Bitmap? {
         var bestIdx = -1
         var bestDiff = Double.MAX_VALUE
         synchronized(images) {
-            // just find the best one in a for loop, we don't care about bin searching rn
+            val target = fraction.toDouble().coerceIn(0.0, 1.0)
             for (i in images.indices) {
-                val diff = prefixSum[i].minus(fraction).absoluteValue
-                if (diff > bestDiff) {
-                    break
-                }
-                if (images[i] != null) {
-                    bestIdx = i
+                val img = images[i] ?: continue
+                if (img.isRecycled) continue
+                val p = prefixSum.getOrNull(i) ?: continue
+                val diff = (p - target).absoluteValue
+                if (diff < bestDiff) {
                     bestDiff = diff
+                    bestIdx = i
                 }
             }
             return images.getOrNull(bestIdx)
         }
-        /*
-        val targetIndex = prefixSum.binarySearch(target)
-        var ret = images[targetIndex]
-        if (ret != null) {
-            return ret
-        }
-        for (i in 0..images.size) {
-            ret = images.getOrNull(i+targetIndex) ?:
-        }*/
     }
 
     private fun clear() {
         synchronized(images) {
             currentJob?.cancel()
-            // for (i in images.indices) {
-            //     images[i]?.recycle()
-            // }
             images = arrayOf()
             prefixSum = arrayOf()
             loadedImages = 0
@@ -321,11 +309,6 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
         currentJob = ioSafe {
             withContext(Dispatchers.IO) {
                 Log.i(TAG, "Loading with url = $url headers = $headers")
-                //tmpFile =
-                //    File.createTempFile("video", ".ts", context.cacheDir).apply {
-                //        deleteOnExit()
-                //    }
-                val retriever = MediaMetadataRetriever()
                 val hsl = M3u8Helper2.hslLazy(
                     M3u8Helper.M3u8Stream(
                         streamUrl = url,
@@ -342,65 +325,81 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                     return@withContext
                 }
 
-                // total duration of the entire m3u8 in seconds
-                val duration = hsl.allTsLinks.sumOf { it.time ?: 0.0 }
-                durationMs = (duration * 1000.0).toLong()
-                val durationInv = 1.0 / duration
-
-                // if the total duration is less then 10s then something is very wrong or
-                // too short playback to matter
-                if (duration <= 10.0) {
+                val tsLinks = hsl.allTsLinks
+                if (tsLinks.isEmpty()) {
                     totalImages = 0
                     return@withContext
                 }
 
-                totalImages = hsl.allTsLinks.size
+                // total duration of the entire m3u8 in seconds
+                val duration = tsLinks.sumOf { it.time ?: 0.0 }
+                durationMs = (duration * 1000.0).toLong()
+                if (duration <= 10.0) {
+                    totalImages = 0
+                    return@withContext
+                }
+                val durationInv = 1.0 / duration
 
-                // we cant init directly as it is no guarantee of in order
-                prefixSum = Array(hsl.allTsLinks.size + 1) { 0.0 }
+                totalImages = tsLinks.size
+
+                prefixSum = Array(tsLinks.size + 1) { 0.0 }
                 var runningSum = 0.0
-                for (i in hsl.allTsLinks.indices) {
-                    runningSum += (hsl.allTsLinks[i].time ?: 0.0)
+                for (i in tsLinks.indices) {
+                    runningSum += (tsLinks[i].time ?: 0.0)
                     prefixSum[i + 1] = runningSum * durationInv
                 }
                 synchronized(images) {
-                    images = Array(hsl.size) { null }
+                    images = Array(tsLinks.size) { null }
                     loadedImages = 0
                 }
 
                 val maxLod = ceil(log2(duration)).toInt().coerceIn(MIN_LOD, MAX_LOD)
-                val count = hsl.allTsLinks.size
+                val count = tsLinks.size
+                val orderedIndices = ArrayList<Int>(1 shl maxLod)
+                val seen = HashSet<Int>(1 shl maxLod)
                 for (l in 1..maxLod) {
                     val items = (1 shl (l - 1))
                     for (i in 0 until items) {
-                        val index = (count.div(1 shl l) + (i * count) / items).coerceIn(0, hsl.size)
-                        if (synchronized(images) { images[index] } != null) {
-                            continue
-                        }
-                        Log.i(TAG, "Generating preview for $index")
-
-                        val ts = hsl.allTsLinks[index]
-                        try {
-                            retriever.setDataSource(ts.url, hsl.headers)
-                            if (!isActive) {
-                                return@withContext
-                            }
-                            val img = retriever.image(0, params)
-                            if (!isActive) {
-                                return@withContext
-                            }
-                            if (img == null || img.width <= 1 || img.height <= 1) continue
-                            synchronized(images) {
-                                images[index] = img
-                                loadedImages += 1
-                            }
-                        } catch (t: Throwable) {
-                            logError(t)
-                            continue
-                        }
+                        val index = (count.div(1 shl l) + (i * count) / items).coerceIn(0, tsLinks.lastIndex)
+                        if (seen.add(index)) orderedIndices.add(index)
                     }
                 }
 
+                // Fetch frames with up to 3 parallel workers so the first previews pop in almost immediately.
+                val semaphore = kotlinx.coroutines.sync.Semaphore(3)
+                kotlinx.coroutines.coroutineScope {
+                    for (index in orderedIndices) {
+                        if (!isActive) break
+                        kotlinx.coroutines.launch(Dispatchers.IO) {
+                            semaphore.acquire()
+                            try {
+                                if (!isActive) return@launch
+                                if (synchronized(images) { images.getOrNull(index) } != null) return@launch
+                                val ts = tsLinks.getOrNull(index) ?: return@launch
+                                val retriever = MediaMetadataRetriever()
+                                try {
+                                    retriever.setDataSource(ts.url, hsl.headers)
+                                    if (!isActive) return@launch
+                                    val img = retriever.image(0, params)
+                                    if (!isActive) return@launch
+                                    if (img == null || img.width <= 1 || img.height <= 1) return@launch
+                                    synchronized(images) {
+                                        if (index in images.indices && images[index] == null) {
+                                            images[index] = img
+                                            loadedImages += 1
+                                        }
+                                    }
+                                } catch (t: Throwable) {
+                                    logError(t)
+                                } finally {
+                                    runCatching { retriever.release() }
+                                }
+                            } finally {
+                                semaphore.release()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -421,43 +420,37 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
 
     override fun hasPreview(): Boolean {
         synchronized(images) {
-            return loadedLod >= MIN_LOD
+            return loadedImages >= 1
         }
     }
 
     override fun getPreviewImage(fraction: Float): Bitmap? {
         synchronized(images) {
-            if (loadedLod < MIN_LOD) {
-                Log.i(TAG, "Requesting preview for $fraction but $loadedLod < $MIN_LOD")
+            if (loadedImages < 1) {
                 return null
             }
-            Log.i(TAG, "Requesting preview for $fraction")
 
-            var bestIdx = 0
-            var bestDiff = 0.5f.minus(fraction).absoluteValue
+            var bestIdx = -1
+            var bestDiff = Float.MAX_VALUE
+            val target = fraction.coerceIn(0f, 1f)
 
-            // this should be done mathematically, but for now we just loop all images
-            for (l in 1..loadedLod + 1) {
+            for (l in 1..MAX_LOD) {
                 val items = (1 shl (l - 1))
                 for (i in 0 until items) {
                     val idx = items - 1 + i
-                    if (idx > loadedImages) {
-                        break
-                    }
-                    if (images[idx] == null) {
-                        continue
-                    }
+                    if (idx >= images.size) break
+                    val img = images[idx] ?: continue
+                    if (img.isRecycled) continue
                     val currentFraction =
-                        (1.0f.div((1 shl l).toFloat()) + i * 1.0f.div(items.toFloat()))
-                    val diff = currentFraction.minus(fraction).absoluteValue
+                        (1.0f / (1 shl l).toFloat() + i * 1.0f / items.toFloat())
+                    val diff = (currentFraction - target).absoluteValue
                     if (diff < bestDiff) {
                         bestDiff = diff
                         bestIdx = idx
                     }
                 }
             }
-            Log.i(TAG, "Best diff found at ${bestDiff * 100}% diff (${bestIdx})")
-            return images[bestIdx]
+            return images.getOrNull(bestIdx)
         }
     }
 
@@ -544,7 +537,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 if (img == null || img.width <= 1 || img.height <= 1) continue
                 synchronized(images) {
                     images[idx] = img
-                    loadedImages = maxOf(loadedImages, idx)
+                    loadedImages += 1
                 }
             }
 

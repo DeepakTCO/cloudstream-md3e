@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.player
 
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.performAppHaptic
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import com.lagradost.cloudstream3.utils.applySheetNavigationBarInsets
 import com.lagradost.cloudstream3.utils.expandTall
@@ -1564,6 +1566,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             skipChapterButton.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 // Switch focus for a better UX, as otherwise it is reset to a random button like "back button"
                 if(skipChapterButton.hasFocus()) {
                     playerPausePlay.requestFocus()
@@ -1572,6 +1575,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             playerRotateBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 toggleRotate()
@@ -1579,70 +1583,82 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             // init clicks
             playerResizeBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 nextResize()
             }
 
             playerSpeedBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 showSpeedDialog()
             }
 
             playerCompressorBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 showCompressorDialog()
             }
 
             playerSkipOp.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 skipOp()
             }
 
             playerSkipEpisode.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 player.handleEvent(CSPlayerEvent.NextEpisode)
             }
 
             playerGoForward.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 player.handleEvent(CSPlayerEvent.NextEpisode)
             }
 
             playerRestart.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 player.handleEvent(CSPlayerEvent.Restart)
             }
 
             playerSkipLinkBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 skipLinkForSession()
             }
 
             playerLock.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 autoHide()
                 toggleLock()
             }
 
             playerSubtitleOffsetBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 showSubtitleOffsetDialog()
             }
 
             playerSmartSubtitleBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 rerunSmartSubtitles()
             }
 
             playerGoBack.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 minimizeToMiniPlayer()
                 onUserExitPlayer()
@@ -1650,11 +1666,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             playerSourcesBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 showMirrorsDialogue()
             }
 
             playerTracksBtt.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 showTracksDialogue()
             }
@@ -1684,6 +1702,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 return@setOnTouchListener false
             }
             playerEpisodesButton.setOnClickListener {
+                it.performAppHaptic(HapticEvent.PRESS)
                 onPlayerInteraction()
                 toggleEpisodesOverlay(show = true)
             }

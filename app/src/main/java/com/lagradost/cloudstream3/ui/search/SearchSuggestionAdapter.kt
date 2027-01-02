@@ -71,8 +71,8 @@ class SearchSuggestionAdapter(
     
     override fun onBindFooter(holder: ViewHolderState<Any>) {
         val binding = holder.view as? SearchSuggestionFooterBinding ?: return
+        binding.root.isGone = immutableCurrentList.isEmpty()
         binding.clearSuggestionsButton.apply {
-            isGone = immutableCurrentList.isEmpty()
             if (isLayout(TV or EMULATOR)) {
                 isFocusable = true
                 isFocusableInTouchMode = true
