@@ -268,7 +268,7 @@ object SourceHealthStore {
             val caps = cm.getNetworkCapabilities(net) ?: return NetworkKind.OTHER
             when {
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkKind.WIFI
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkCapabilities.CELLULAR
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkKind.CELLULAR
                 else -> NetworkKind.OTHER
             }
         } catch (_: Throwable) {

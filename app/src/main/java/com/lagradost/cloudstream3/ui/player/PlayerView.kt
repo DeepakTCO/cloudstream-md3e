@@ -355,7 +355,7 @@ class PlayerView @JvmOverloads constructor(
                     }
                 }
 
-                (player.imageGenerator as? PreviewGenerator)?.onFrameLoaded = {
+                ((player as? CS3IPlayer)?.imageGenerator as? PreviewGenerator)?.onFrameLoaded = {
                     if (isScrubbingBar) {
                         previewFrameLayout.post {
                             if (isScrubbingBar) {
