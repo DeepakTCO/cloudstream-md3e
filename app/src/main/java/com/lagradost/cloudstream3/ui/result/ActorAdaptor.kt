@@ -119,6 +119,34 @@ class ActorAdaptor(
                 }
 
                 binding.apply {
+                    val useExpressiveShape = !isLayout(TV) &&
+                        com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs.isEnabled(
+                            itemView.context,
+                            com.lagradost.cloudstream3.ui.home.HorizontalCarouselPrefs.KEY_RESULT_CAST,
+                        )
+                    val primarySeed = if (!isInverted || item.voiceActor?.image.isNullOrBlank()) {
+                        item.actor.name
+                    } else {
+                        item.voiceActor?.name ?: item.actor.name
+                    }
+                    val secondarySeed = if (!isInverted || item.voiceActor?.image.isNullOrBlank()) {
+                        item.voiceActor?.name
+                    } else {
+                        item.actor.name
+                    }
+                    voiceActorImageHolder2.bindShape(primarySeed, useExpressiveShape)
+                    voiceActorImageHolder.bindShape(secondarySeed, useExpressiveShape)
+                    val circleRing = if (useExpressiveShape) {
+                        null
+                    } else {
+                        androidx.core.content.ContextCompat.getDrawable(
+                            itemView.context,
+                            R.drawable.outline_big_35_gray,
+                        )
+                    }
+                    actorImage.foreground = circleRing
+                    voiceActorImage.foreground = circleRing
+
                     actorImage.loadImage(mainImg)
 
                     actorName.text = item.actor.name

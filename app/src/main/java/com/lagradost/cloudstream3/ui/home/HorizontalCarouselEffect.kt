@@ -288,11 +288,39 @@ object HorizontalCarouselEffect {
                 }
             } else {
                 castPrimaryHolder?.let { primary ->
+                    val shapesEnabled = HorizontalCarouselPrefs.isEnabled(
+                        primary.context,
+                        HorizontalCarouselPrefs.KEY_RESULT_CAST,
+                    )
+                    (primary as? com.lagradost.cloudstream3.ui.result.CastShapeFrameLayout)
+                        ?.setExpressiveShapeEnabled(shapesEnabled)
+                    primary.findViewById<View>(R.id.actor_image)?.foreground = if (shapesEnabled) {
+                        null
+                    } else {
+                        androidx.core.content.ContextCompat.getDrawable(
+                            primary.context,
+                            R.drawable.outline_big_35_gray,
+                        )
+                    }
                     primary.outlineProvider = originalMaskOutline ?: ViewOutlineProvider.BACKGROUND
                     primary.clipToOutline = originalMaskClip
                     primary.invalidateOutline()
                 }
                 castSecondaryHolder?.let { secondary ->
+                    val shapesEnabled = HorizontalCarouselPrefs.isEnabled(
+                        secondary.context,
+                        HorizontalCarouselPrefs.KEY_RESULT_CAST,
+                    )
+                    (secondary as? com.lagradost.cloudstream3.ui.result.CastShapeFrameLayout)
+                        ?.setExpressiveShapeEnabled(shapesEnabled)
+                    secondary.findViewById<View>(R.id.voice_actor_image)?.foreground = if (shapesEnabled) {
+                        null
+                    } else {
+                        androidx.core.content.ContextCompat.getDrawable(
+                            secondary.context,
+                            R.drawable.outline_big_35_gray,
+                        )
+                    }
                     secondary.outlineProvider = originalSecondaryOutline ?: ViewOutlineProvider.BACKGROUND
                     secondary.clipToOutline = originalSecondaryClip
                     secondary.invalidateOutline()
