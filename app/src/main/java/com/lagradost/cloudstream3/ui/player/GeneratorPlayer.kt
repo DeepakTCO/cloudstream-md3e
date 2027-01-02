@@ -229,6 +229,12 @@ class GeneratorPlayer : FullScreenPlayer() {
     private val ONLINE_SUB_MAX_WAIT_MS = 20_000L
     private var onlineWaitJob: Job? = null
 
+    /** Subtitles skipped with the Smart subs button, per episode, until the player is closed. */
+    private val skippedSubKeys = mutableMapOf<String, MutableSet<String>>()
+
+    private fun isSkippedSubtitle(sub: SubtitleData): Boolean =
+        skippedSubKeys[subtitleEpisodeKey()]?.contains(SmartSubtitleStore.subtitleKey(sub)) == true
+
     /** Set by the player button, which runs smart subtitles even if they are off in settings. */
     private var forceSmartSubtitles: Boolean = false
     private var subtitleVerifyJob: Job? = null
@@ -276,6 +282,13 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun rerunSmartSubtitles() {
         val ctx = context ?: return
         if (!isPlayerActive.get() || !::viewModel.isInitialized) return
+        // Asking again while a subtitle is on means that one is no good.
+        val rejected = currentSelectedSubtitles ?: player.getCurrentPreferredSubtitle()
+        val episodeKey = subtitleEpisodeKey()
+        if (rejected != null && episodeKey != null) {
+            skippedSubKeys.getOrPut(episodeKey) { mutableSetOf() }
+                .add(SmartSubtitleStore.subtitleKey(rejected))
+        }
         resetSmartSubtitleSession()
         forceSmartSubtitles = true
         // The reset unhooks the sync listeners, so hook them up again.
@@ -3112,7 +3125,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             !includeDownloads -> subtitles.filter { it.origin != SubtitleOrigin.DOWNLOADED_FILE }
             else -> subtitles
         }
-        val alive = filtered.filterNot { SmartSubtitleStore.subtitleKey(it) in deadAutoSubKeys }
+        val alive = filtered.filterNot {
+            SmartSubtitleStore.subtitleKey(it) in deadAutoSubKeys || isSkippedSubtitle(it)
+        }
         val pool = if (alive.isNotEmpty()) alive else emptyList()
         val videoTitle = getPlayerVideoTitle()
         val videoUrl = currentSelectedLink?.first?.url
@@ -3289,6 +3304,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
             val selected = if (active == null || !SmartSubtitleStore.isEnglishSubtitle(active) ||
                 SmartSubtitleStore.subtitleKey(active) in deadAutoSubKeys ||
+                isSkippedSubtitle(active) ||
                 (isLikelyNonEnglishAudio() && SmartSubtitleStore.isSignsOrForced(active) &&
                     ranked.any { !SmartSubtitleStore.isSignsOrForced(it) })
             ) {
@@ -3461,7 +3477,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     private fun runOnlineEnglishSubtitleFallbackIfNeeded() {
         if (onlineSubFallbackDone || onlineWaitJob?.isActive == true) return
         onlineWaitJob = lifecycleScope.launch {
-            kotlinx.coroutines.delay(ONLINE_SUB_WAIT_MS)
+            // No wait when the button asked: the local ones have already been tried.
+            if (!forceSmartSubtitles) kotlinx.coroutines.delay(ONLINE_SUB_WAIT_MS)
             var waitedMs = 0L
             while (viewModel.state.loading is Resource.Loading && waitedMs < ONLINE_SUB_MAX_WAIT_MS) {
                 kotlinx.coroutines.delay(1_000L)
@@ -3549,7 +3566,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
             val ranked = SmartSubtitleStore.rankEnglishSubtitles(
                 context = ctx,
-                subtitles = collected,
+                subtitles = collected.filterNot { isSkippedSubtitle(it) },
                 videoTitle = getPlayerVideoTitle(),
                 videoUrl = currentSelectedLink?.first?.url,
                 isNonEnglishAudio = isLikelyNonEnglishAudio(),
