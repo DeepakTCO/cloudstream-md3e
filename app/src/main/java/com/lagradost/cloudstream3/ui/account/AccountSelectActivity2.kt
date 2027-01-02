@@ -5,8 +5,11 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -139,7 +142,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
                  * */
                 DataStoreHelper.setAccount(
                     currentAccount,
-                    showToast = initialState.accounts.data.size > 1
+                    showToast = false
                 )
                 /**
                  * We avoid using the viewmodel Login as we
@@ -171,6 +174,14 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
             }
         }
 
+        val showStartupSplashBeforeSwitcher = !isFromMainActivity &&
+            !isEditingFromMainActivity &&
+            !SplashPreferences.hasPlayedColdSplash &&
+            !isLayout(com.lagradost.cloudstream3.ui.settings.Globals.TV)
+        if (showStartupSplashBeforeSwitcher) {
+            SplashPreferences.hasPlayedColdSplash = true
+        }
+
         setContent {
             val viewModel = viewModel<AccountViewModel2> {
                 AccountViewModel2(
@@ -182,20 +193,53 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
             if (state.loggedInWith != null) {
                 navigateToMainActivity()
             }
+            var showSplash by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(showStartupSplashBeforeSwitcher)
+            }
+            var switcherVisible by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(!showStartupSplashBeforeSwitcher)
+            }
+            val switcherAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (switcherVisible) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 360,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+                label = "profileSwitcherFadeIn",
+            )
             CloudStreamThemeAppSettings {
-                AccountScreen.Content(
-                    state = state,
-                    onAction = viewModel::onAction,
-                    onProfileSelectedForReveal = { payload ->
-                        val account = payload.account
-                        DataStoreHelper.setAccount(
-                            account,
-                            showToast = state.accounts.data.size > 1,
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize()
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = switcherAlpha }
+                    ) {
+                        AccountScreen.Content(
+                            state = state,
+                            onAction = viewModel::onAction,
+                            onProfileSelectedForReveal = { payload ->
+                                val account = payload.account
+                                DataStoreHelper.setAccount(
+                                    account,
+                                    showToast = false,
+                                )
+                                com.lagradost.cloudstream3.MainActivity.reloadAccountEvent(true)
+                                navigateToMainActivity(revealPayload = payload)
+                            },
                         )
-                        com.lagradost.cloudstream3.MainActivity.reloadAccountEvent(true)
-                        navigateToMainActivity(revealPayload = payload)
-                    },
-                )
+                    }
+                    if (showSplash) {
+                        com.lagradost.cloudstream3.ui.splash.AnimatedSplashOverlay(
+                            palette = splashPalette,
+                            isContentReady = { true },
+                            onRevealStarted = { switcherVisible = true },
+                            onFinished = { showSplash = false },
+                            skipCircularReveal = true,
+                        )
+                    }
+                }
             }
         }
     }

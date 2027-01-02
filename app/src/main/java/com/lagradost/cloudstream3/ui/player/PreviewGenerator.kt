@@ -42,15 +42,25 @@ data class ImageParams(
             if (width < 100) {
                 return DEFAULT
             }
-            return ImageParams(
-                width / 4,
-                (width * 9) / (4 * 16)
-            )
+            val targetW = (width / 4).coerceIn(160, 320)
+            val targetH = ((targetW * 9) / 16).coerceAtLeast(90)
+            return ImageParams(targetW, targetH)
         }
     }
 
     init {
         assert(width > 0 && height > 0)
+    }
+}
+
+private const val DEFAULT_PREVIEW_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+private fun ensurePreviewHeaders(raw: Map<String, String>): Map<String, String> {
+    if (raw.keys.any { it.equals("User-Agent", ignoreCase = true) }) return raw
+    return HashMap<String, String>(raw.size + 1).apply {
+        putAll(raw)
+        put("User-Agent", DEFAULT_PREVIEW_USER_AGENT)
     }
 }
 
@@ -122,6 +132,10 @@ private fun MediaMetadataRetriever.image(timeUs: Long, params: ImageParams): Bit
 
 /** PreviewGenerator that hides the implementation details of the sub generators that is used, used for source switch cache */
 class PreviewGenerator : IPreviewGenerator {
+
+    /** Invoked on a background thread whenever a new preview bitmap becomes ready. */
+    @Volatile
+    var onFrameLoaded: (() -> Unit)? = null
 
     /** the most up to date generator, will always mirror the actual source in the player */
     private var currentGenerator: IPreviewGenerator = NoPreviewGenerator()
@@ -204,17 +218,19 @@ class PreviewGenerator : IPreviewGenerator {
 
     fun load(link: ExtractorLink, keepCache: Boolean) {
         clear(keepCache)
+        val safeHeaders = ensurePreviewHeaders(link.getAllHeaders())
+        val callback = { onFrameLoaded?.invoke() ?: Unit }
 
         when (link.type) {
             ExtractorLinkType.M3U8 -> {
-                currentGenerator = M3u8PreviewGenerator(params).apply {
-                    load(url = link.url, headers = link.getAllHeaders())
+                currentGenerator = M3u8PreviewGenerator(params, callback).apply {
+                    load(url = link.url, headers = safeHeaders)
                 }
             }
 
             ExtractorLinkType.VIDEO -> {
-                currentGenerator = Mp4PreviewGenerator(params).apply {
-                    load(url = link.url, headers = link.getAllHeaders())
+                currentGenerator = Mp4PreviewGenerator(params, callback).apply {
+                    load(url = link.url, headers = safeHeaders)
                 }
             }
 
@@ -226,7 +242,8 @@ class PreviewGenerator : IPreviewGenerator {
 
     fun load(context: Context, link: ExtractorUri, keepCache: Boolean) {
         clear(keepCache)
-        currentGenerator = Mp4PreviewGenerator(params).apply {
+        val callback = { onFrameLoaded?.invoke() ?: Unit }
+        currentGenerator = Mp4PreviewGenerator(params, callback).apply {
             load(keepCache = keepCache, context = context, uri = link.uri)
         }
     }
@@ -244,7 +261,10 @@ private class NoPreviewGenerator : IPreviewGenerator {
     override var loadedImages: Int = 0
 }
 
-private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewGenerator {
+private class M3u8PreviewGenerator(
+    override var params: ImageParams,
+    private val onFrameLoaded: () -> Unit = {},
+) : IPreviewGenerator {
     // generated images 1:1 to idx of hsl
     private var images: Array<Bitmap?> = arrayOf()
 
@@ -310,14 +330,20 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
         currentJob = ioSafe {
             withContext(Dispatchers.IO) {
                 Log.i(TAG, "Loading with url = $url headers = $headers")
-                val hsl = M3u8Helper2.hslLazy(
-                    M3u8Helper.M3u8Stream(
-                        streamUrl = url,
-                        headers = headers
-                    ),
-                    selectBest = false,
-                    requireAudio = false,
-                )
+                val hsl = try {
+                    M3u8Helper2.hslLazy(
+                        M3u8Helper.M3u8Stream(
+                            streamUrl = url,
+                            headers = headers
+                        ),
+                        selectBest = false,
+                        requireAudio = false,
+                    )
+                } catch (t: Throwable) {
+                    logError(t)
+                    totalImages = 0
+                    return@withContext
+                }
 
                 // no support for encryption atm
                 if (hsl.isEncrypted) {
@@ -367,6 +393,7 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                 }
 
                 // Fetch frames with up to 3 parallel workers so the first previews pop in almost immediately.
+                val safeHeaders = ensurePreviewHeaders(hsl.headers)
                 val semaphore = kotlinx.coroutines.sync.Semaphore(3)
                 kotlinx.coroutines.coroutineScope {
                     for (index in orderedIndices) {
@@ -379,7 +406,7 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                                 val ts = tsLinks.getOrNull(index) ?: return@launch
                                 val retriever = MediaMetadataRetriever()
                                 try {
-                                    retriever.setDataSource(ts.url, hsl.headers)
+                                    retriever.setDataSource(ts.url, safeHeaders)
                                     if (!isActive) return@launch
                                     val img = retriever.image(0, params)
                                     if (!isActive) return@launch
@@ -390,6 +417,7 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                                             loadedImages += 1
                                         }
                                     }
+                                    onFrameLoaded()
                                 } catch (t: Throwable) {
                                     logError(t)
                                 } finally {
@@ -406,7 +434,10 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
     }
 }
 
-private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGenerator {
+private class Mp4PreviewGenerator(
+    override var params: ImageParams,
+    private val onFrameLoaded: () -> Unit = {},
+) : IPreviewGenerator {
     // lod = level of detail where the number indicates how many ones there is
     // 2^(lod-1) = images
     private var loadedLod = 0
@@ -540,6 +571,7 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                     images[idx] = img
                     loadedImages += 1
                 }
+                onFrameLoaded()
             }
 
             synchronized(images) {

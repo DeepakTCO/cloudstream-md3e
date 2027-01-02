@@ -127,8 +127,7 @@ class AccountViewModel2(
             is AccountAction.LoginWithAccount -> {
                 val accounts = state.value.accounts
                 val loginAccount = accounts.data[action.accountKeyIndex] ?: return
-                // Show toast if we have many accounts, as it is unnecessary for 1 account
-                DataStoreHelper.setAccount(loginAccount, showToast = accounts.data.size > 1)
+                DataStoreHelper.setAccount(loginAccount, showToast = false)
                 MainActivity.reloadAccountEvent(true)
                 updateState { copy(loggedInWith = loginAccount.keyIndex, lastLoginKeyIndex = loginAccount.keyIndex) }
             }

@@ -287,7 +287,8 @@ class CustomDecoder(
         return subtitleParser
     }
 
-    val currentSubtitleCues = mutableListOf<SubtitleCue>()
+    val currentSubtitleCues: MutableList<SubtitleCue> =
+        java.util.Collections.synchronizedList(mutableListOf())
 
 
     override fun parse(
@@ -416,9 +417,30 @@ class CustomSubtitleDecoderFactory(
     }
 
     private var latestDecoder: WeakReference<CustomDecoder>? = null
+    private val createdDecoders = java.util.Collections.synchronizedList(
+        mutableListOf<WeakReference<CustomDecoder>>()
+    )
 
     fun getSubtitleCues(): List<SubtitleCue>? {
-        return latestDecoder?.get()?.currentSubtitleCues
+        val latest = latestDecoder?.get()
+        if (latest != null) {
+            val snap = synchronized(latest.currentSubtitleCues) {
+                latest.currentSubtitleCues.toList()
+            }
+            if (snap.isNotEmpty()) return snap
+        }
+        // Fallback: if ExoPlayer spun up a secondary empty decoder, check most recent decoder with cues.
+        synchronized(createdDecoders) {
+            createdDecoders.removeAll { it.get() == null }
+            for (i in createdDecoders.lastIndex downTo 0) {
+                val dec = createdDecoders[i].get() ?: continue
+                val snap = synchronized(dec.currentSubtitleCues) {
+                    dec.currentSubtitleCues.toList()
+                }
+                if (snap.isNotEmpty()) return snap
+            }
+        }
+        return emptyList()
     }
 
     /**
@@ -428,7 +450,12 @@ class CustomSubtitleDecoderFactory(
     override fun createDecoder(format: Format): SubtitleDecoder {
         val parser = CustomDecoder(format, assSupport)
         // Allow garbage collection if player releases the decoder
-        latestDecoder = WeakReference(parser)
+        val ref = WeakReference(parser)
+        latestDecoder = ref
+        synchronized(createdDecoders) {
+            createdDecoders.removeAll { it.get() == null }
+            createdDecoders.add(ref)
+        }
 
         return DelegatingSubtitleDecoder(
             parser::class.simpleName + "Decoder", parser

@@ -316,27 +316,98 @@ class PlayerView @JvmOverloads constructor(
                 }
                 previewImageView.clipToOutline = true
 
+                var isScrubbingBar = false
+                var lastScrubFraction = 0f
+                var isPreviewShown = false
                 var resume = false
+
+                fun renderPreviewForFraction(fraction: Float) {
+                    val cs3 = player as? CS3IPlayer ?: return
+                    val bitmap = cs3.getPreview(fraction)
+                    if (bitmap != null && !bitmap.isRecycled) {
+                        previewImageView.setImageBitmap(bitmap)
+                        previewImageView.isVisible = true
+                        subView?.isVisible = false
+                        if (!isPreviewShown) {
+                            isPreviewShown = true
+                            previewFrameLayout.animate().cancel()
+                            previewFrameLayout.alpha = 0f
+                            previewFrameLayout.scaleX = 0.90f
+                            previewFrameLayout.scaleY = 0.90f
+                            previewFrameLayout.visibility = View.VISIBLE
+                            previewFrameLayout.animate()
+                                .alpha(1f)
+                                .scaleX(1f)
+                                .scaleY(1f)
+                                .setDuration(170L)
+                                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                                .start()
+                        } else if (previewFrameLayout.visibility != View.VISIBLE) {
+                            previewFrameLayout.visibility = View.VISIBLE
+                            previewFrameLayout.alpha = 1f
+                            previewFrameLayout.scaleX = 1f
+                            previewFrameLayout.scaleY = 1f
+                        }
+                    } else if (!isScrubbingBar) {
+                        isPreviewShown = false
+                        previewFrameLayout.animate().cancel()
+                        previewFrameLayout.visibility = View.INVISIBLE
+                    }
+                }
+
+                (player.imageGenerator as? PreviewGenerator)?.onFrameLoaded = {
+                    if (isScrubbingBar) {
+                        previewFrameLayout.post {
+                            if (isScrubbingBar) {
+                                renderPreviewForFraction(lastScrubFraction)
+                            }
+                        }
+                    }
+                }
+
                 progressBar.addOnScrubListener(object : PreviewBar.OnScrubListener {
                     override fun onScrubStart(previewBar: PreviewBar?) {
                         val cs3 = player as? CS3IPlayer ?: return
-                        val hasPreview = cs3.hasPreview()
+                        isScrubbingBar = true
                         progressBar.isPreviewEnabled = true
                         resume = cs3.getIsPlaying()
                         if (resume) cs3.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
-                        // No clashing UI
-                        if (hasPreview) subView?.isVisible = false
+                        if (cs3.hasPreview()) subView?.isVisible = false
                     }
 
-                    override fun onScrubMove(previewBar: PreviewBar?, progress: Int, fromUser: Boolean) {}
+                    override fun onScrubMove(previewBar: PreviewBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser && !isPreviewShown) {
+                            renderPreviewForFraction(lastScrubFraction)
+                        }
+                    }
 
                     override fun onScrubStop(previewBar: PreviewBar?) {
+                        isScrubbingBar = false
                         val cs3 = player as? CS3IPlayer ?: return
+                        if (isPreviewShown) {
+                            isPreviewShown = false
+                            previewFrameLayout.animate().cancel()
+                            previewFrameLayout.animate()
+                                .alpha(0f)
+                                .scaleX(0.92f)
+                                .scaleY(0.92f)
+                                .setDuration(140L)
+                                .withEndAction {
+                                    if (!isScrubbingBar) {
+                                        previewFrameLayout.visibility = View.INVISIBLE
+                                        previewFrameLayout.alpha = 1f
+                                        previewFrameLayout.scaleX = 1f
+                                        previewFrameLayout.scaleY = 1f
+                                    }
+                                }
+                                .start()
+                        } else {
+                            previewFrameLayout.visibility = View.INVISIBLE
+                        }
                         if (resume) cs3.handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
                         // Delay to prevent the small flicker of subtitle before seeking.
                         subView?.postDelayed({
-                            // If we are not scrubbing then show subtitles again.
-                            if (previewBar == null || !previewBar.isPreviewEnabled || !previewBar.isShowingPreview) {
+                            if (!isScrubbingBar) {
                                 subView?.isVisible = true
                             }
                         }, 200)
@@ -344,16 +415,9 @@ class PlayerView @JvmOverloads constructor(
                 })
                 progressBar.attachPreviewView(previewFrameLayout)
                 progressBar.setPreviewLoader { currentPosition, max ->
-                    val cs3 = player as? CS3IPlayer ?: return@setPreviewLoader
                     if (max <= 0) return@setPreviewLoader
-                    val bitmap = cs3.getPreview(currentPosition.toFloat() / max.toFloat())
-                    val hasBitmap = bitmap != null
-                    previewImageView.isGone = !hasBitmap
-                    previewFrameLayout.visibility = if (hasBitmap) View.VISIBLE else View.INVISIBLE
-                    if (hasBitmap) {
-                        previewImageView.setImageBitmap(bitmap)
-                        subView?.isVisible = false
-                    }
+                    lastScrubFraction = (currentPosition.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+                    renderPreviewForFraction(lastScrubFraction)
                 }
             }
 

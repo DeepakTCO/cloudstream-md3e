@@ -150,7 +150,10 @@
         android:layout_marginTop="68dp"
         android:background="@drawable/library_tray_bg"
         android:clipToOutline="true"
+        android:clipToPadding="false"
         android:elevation="4dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="4dp"
         android:visibility="gone"
         tools:listitem="@layout/search_suggestion_item" />
 

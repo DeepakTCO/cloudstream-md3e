@@ -74,6 +74,7 @@ fun AnimatedSplashOverlay(
     isContentReady: () -> Boolean,
     onRevealStarted: () -> Unit,
     onFinished: () -> Unit,
+    skipCircularReveal: Boolean = false,
 ) {
     val elapsedMs = remember { mutableFloatStateOf(0f) }
     val exitStartMs = remember { mutableFloatStateOf(-1f) }
@@ -153,10 +154,10 @@ fun AnimatedSplashOverlay(
             val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
             val revealEase = easeInOutCubic(revealP)
 
-            // Base splash surface (slightly softens as iris expands)
+            // Base splash surface: smooth alpha fade into profile switcher, or soft backdrop under iris reveal.
             drawRect(
                 color = palette.background,
-                alpha = 1f - revealEase * 0.25f,
+                alpha = if (skipCircularReveal) 1f - revealEase else 1f - revealEase * 0.25f,
             )
 
             // Soft radial ambient glow behind the cloud
@@ -183,8 +184,8 @@ fun AnimatedSplashOverlay(
                 )
             }
 
-            // Expanding circular iris hole revealing Home cleanly underneath
-            if (revealP > 0f) {
+            // Expanding circular iris hole revealing Home cleanly underneath (skipped for multi-profile switcher fade).
+            if (!skipCircularReveal && revealP > 0f) {
                 val maxRadius = hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.72f
                 drawCircle(
                     color = Color.Transparent,

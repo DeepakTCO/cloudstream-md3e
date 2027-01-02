@@ -387,27 +387,39 @@ object AccountScreen {
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.88f else 1f,
+            targetValue = if (pressed) 0.90f else 1f,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium,
             ),
             label = "iconBounce",
         )
+        val cornerRadius by androidx.compose.animation.core.animateDpAsState(
+            targetValue = when {
+                pressed -> 12.dp
+                selected -> 24.dp
+                else -> 16.dp
+            },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "md3eIconCorner",
+        )
         FilledTonalIconButton(
             onClick = onClick,
             interactionSource = interaction,
-            shape = CircleShape,
+            shape = RoundedCornerShape(cornerRadius),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = if (selected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    MaterialTheme.colorScheme.secondaryContainer
                 },
                 contentColor = if (selected) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
-                    MaterialTheme.colorScheme.onSurface
+                    MaterialTheme.colorScheme.onSecondaryContainer
                 },
             ),
             modifier = modifier
@@ -834,10 +846,9 @@ object AccountScreen {
             )
         }
 
-        val isTv = isLayout(TV)
         SheetAlertDialog(
             onDismissRequest = {
-                if (isTv) onAction(AccountAction.EditAccount(null))
+                onAction(AccountAction.EditAccount(null))
             },
             title = {
                 Text(

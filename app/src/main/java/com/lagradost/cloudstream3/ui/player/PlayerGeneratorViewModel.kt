@@ -250,7 +250,7 @@ class PlayerGeneratorViewModel : ViewModel() {
         synchronized(linkFlushLock) {
             if (!pendingLinkFlush) {
                 pendingLinkFlush = true
-                val delayMs = (200L - (now - lastLinkPostMs)).coerceIn(30L, 200L)
+                val delayMs = (350L - (now - lastLinkPostMs)).coerceIn(40L, 350L)
                 linkPostHandler.postDelayed(linkFlushRunnable, delayMs)
             }
         }
@@ -260,7 +260,7 @@ class PlayerGeneratorViewModel : ViewModel() {
         val now = android.os.SystemClock.elapsedRealtime()
         val shouldPostNow: Boolean
         synchronized(linkFlushLock) {
-            if (force || links.size <= 12 || (now - lastLinkPostMs) >= 200L) {
+            if (force || links.size <= 6 || (now - lastLinkPostMs) >= 350L) {
                 if (pendingLinkFlush) {
                     linkPostHandler.removeCallbacks(linkFlushRunnable)
                     pendingLinkFlush = false
@@ -270,7 +270,7 @@ class PlayerGeneratorViewModel : ViewModel() {
             } else {
                 if (!pendingLinkFlush) {
                     pendingLinkFlush = true
-                    val delayMs = (200L - (now - lastLinkPostMs)).coerceIn(20L, 200L)
+                    val delayMs = (350L - (now - lastLinkPostMs)).coerceIn(30L, 350L)
                     linkPostHandler.postDelayed(linkFlushRunnable, delayMs)
                 }
                 shouldPostNow = false

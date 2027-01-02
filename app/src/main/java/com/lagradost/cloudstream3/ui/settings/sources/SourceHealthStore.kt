@@ -250,21 +250,33 @@ object SourceHealthStore {
         }
     }
 
+    @Volatile
+    private var cachedNetworkKind: NetworkKind = NetworkKind.OTHER
+    @Volatile
+    private var cachedNetworkKindAtMs: Long = 0L
+
     fun detectNetworkKind(context: Context?): NetworkKind {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (cachedNetworkKindAtMs > 0L && (now - cachedNetworkKindAtMs) < 4_000L) {
+            return cachedNetworkKind
+        }
         val ctx = resolveContext(context) ?: return NetworkKind.OTHER
-        return try {
+        val kind = try {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return NetworkKind.OTHER
             val net = cm.activeNetwork ?: return NetworkKind.OTHER
             val caps = cm.getNetworkCapabilities(net) ?: return NetworkKind.OTHER
             when {
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkKind.WIFI
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkKind.CELLULAR
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkCapabilities.CELLULAR
                 else -> NetworkKind.OTHER
             }
         } catch (_: Throwable) {
             NetworkKind.OTHER
         }
+        cachedNetworkKind = kind
+        cachedNetworkKindAtMs = now
+        return kind
     }
 
     fun isMeteredConnection(context: Context?): Boolean {

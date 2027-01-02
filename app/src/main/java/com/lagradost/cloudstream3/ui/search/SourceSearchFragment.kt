@@ -364,7 +364,7 @@ class SourceSearchFragment : BaseComposeFragment() {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Button(
                             onClick = {
@@ -377,12 +377,14 @@ class SourceSearchFragment : BaseComposeFragment() {
                                 .height(44.dp),
                             shape = RoundedCornerShape(100.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = pillBg,
-                                contentColor = textColor,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             ),
                             elevation = ButtonDefaults.buttonElevation(
                                 defaultElevation = 0.dp,
                                 pressedElevation = 0.dp,
+                                focusedElevation = 0.dp,
+                                hoveredElevation = 0.dp,
                             ),
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                         ) {

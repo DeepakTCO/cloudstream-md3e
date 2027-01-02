@@ -3459,14 +3459,36 @@ class GeneratorPlayer : FullScreenPlayer() {
                     SmartSubtitleStore.subtitleKey(it) !in deadAutoSubKeys
             }
             val activeIsWorking = if (isEmbedded) {
-                // Only treat an embedded track as working automatically when we either have usable cues
-                // or there are no external/syncable candidates and the user didn't ask to re-run smart selection.
                 if (SubtitleSyncEngine.isUsableDialogueTrack(anchorSnapshot)) {
                     true
-                } else if (!forceSmartSubtitles && !hasExternalCandidates) {
-                    true
                 } else {
-                    false
+                    // Poll live decoded cues briefly so working embedded tracks finish loading,
+                    // while empty/broken embedded tracks are reliably rejected and failed over.
+                    var liveCues: List<SubtitleCue> = emptyList()
+                    var stillSameSub = true
+                    for (attempt in 0..3) {
+                        if (attempt > 0) kotlinx.coroutines.delay(1_500L)
+                        if (!isActive || manualSubtitleOverrideThisSession) return@launch
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (!isAdded || !isPlayerActive.get()) {
+                                stillSameSub = false
+                                return@withContext
+                            }
+                            if (currentSelectedSubtitles != null &&
+                                SmartSubtitleStore.subtitleKey(currentSelectedSubtitles) != activeKey
+                            ) {
+                                stillSameSub = false
+                                return@withContext
+                            }
+                            liveCues = player.getSubtitleCues()
+                        }
+                        if (!stillSameSub) return@launch
+                        if (liveCues.size >= 3) break
+                    }
+                    if (liveCues.size >= 12 && cachedAnchorCues.isEmpty()) {
+                        cachedAnchorCues = SubtitleSyncEngine.fromPlayerCues(liveCues)
+                    }
+                    liveCues.size >= 3
                 }
             } else {
                 val cues = getParsedCuesForSub(active)
@@ -3475,7 +3497,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     SmartSubtitleStore.isStrictEnglishText(sample)
                 } else {
                     // Double-check ExoPlayer in case its HTTP interceptor loaded cues OkHttp didn't
-                    kotlinx.coroutines.delay(8_000L)
+                    kotlinx.coroutines.delay(5_000L)
                     if (!isActive || manualSubtitleOverrideThisSession) return@launch
                     var playerCuesCount = 0
                     var stillSameSub = true
@@ -3507,20 +3529,19 @@ class GeneratorPlayer : FullScreenPlayer() {
             Log.i(TAG, "SmartSubtitle: '${active.originalName}' had no usable cues; failing over")
 
             // Find the next ranked English subtitle that actually contains usable English cues.
-            // Try loadable external/downloaded tracks before falling back to an unverified embedded track.
+            // Try loadable external/downloaded tracks before falling back to any other candidate.
             val orderedCandidates = rankedSnapshot.sortedBy {
                 if (it.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) 1 else 0
             }
             var chosen: SubtitleData? = null
             var chosenOffsetMs: Long? = null
             var driftingFallback: SubtitleData? = null
-            var embeddedFallback: SubtitleData? = null
             for (cand in orderedCandidates) {
                 if (!isActive || manualSubtitleOverrideThisSession) return@launch
                 val ck = SmartSubtitleStore.subtitleKey(cand)
                 if (ck == activeKey || ck in deadAutoSubKeys || ck in triedAutoSubKeys) continue
                 if (cand.origin == SubtitleOrigin.EMBEDDED_IN_VIDEO) {
-                    if (embeddedFallback == null) embeddedFallback = cand
+                    // Never blindly select another unverified embedded track without loadable cues.
                     continue
                 }
                 val cues = getParsedCuesForSub(cand)
@@ -3551,7 +3572,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                 break
             }
 
-            val winner = chosen ?: driftingFallback ?: if (!forceSmartSubtitles) embeddedFallback else null
+            // Never fall back blindly to an unverified embedded track that leaves Sync Subs empty.
+            val winner = chosen ?: driftingFallback
             if (winner != null) {
                 val winnerKey = SmartSubtitleStore.subtitleKey(winner)
                 if (winner.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO) {
