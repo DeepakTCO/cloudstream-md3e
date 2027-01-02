@@ -83,6 +83,7 @@ object SourceSelectionStore {
         val bestQualityBehavior: String = BestQualityBehavior.FALLBACK_1080P.id,
         val strict4kPatientTimers: Boolean = true,
         val balancedBehavior: String = BalancedBehavior.ALLOW_720P.id,
+        val patientBuffering: Boolean = true,
         val audioLanguageMode: String = AudioLanguageMode.ENGLISH_PRIORITY.id,
     )
 
@@ -883,6 +884,27 @@ object SourceSelectionStore {
     /** True when Strict 1080p rules this quality out of auto-selection. Unknown counts as out. */
     fun isBelowStrict1080p(context: Context?, quality: Int?): Boolean =
         isStrict1080pEnabled(context) && (quality ?: 0) < com.lagradost.cloudstream3.utils.Qualities.P1080.value
+
+    fun getPatientBuffering(context: Context?): Boolean = ensureLoaded(context).patientBuffering
+
+    fun setPatientBuffering(context: Context?, enabled: Boolean) {
+        val ctx = resolveContext(context) ?: return
+        ensureLoaded(ctx)
+        val snapshot = synchronized(lock) {
+            val current = _configFlow.value
+            if (current.patientBuffering == enabled) return
+            current.copy(patientBuffering = enabled).also {
+                _configFlow.value = it
+                configVersion++
+            }
+        }
+        persistAsync(ctx, snapshot)
+    }
+
+    /** Patient buffering only applies to the Instant and Balanced modes. */
+    fun isPatientBufferingActive(context: Context?): Boolean =
+        getSmartMode(context).let { it == SmartSourceMode.INSTANT || it == SmartSourceMode.BALANCED } &&
+            getPatientBuffering(context)
 
     fun isStrict4kEnabled(context: Context?): Boolean =
         getSmartMode(context) == SmartSourceMode.BEST_QUALITY &&

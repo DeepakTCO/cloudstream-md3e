@@ -122,6 +122,7 @@ object SourcesSelectionScreen : Screen {
             BestQualityBehavior.fromId(config.bestQualityBehavior)
         }
         val strict4kPatientTimers = config.strict4kPatientTimers
+        val patientBuffering = config.patientBuffering
         val balancedBehavior = BalancedBehavior.fromId(config.balancedBehavior)
         val audioLanguageMode = remember(config.audioLanguageMode) {
             AudioLanguageMode.fromId(config.audioLanguageMode)
@@ -253,6 +254,11 @@ object SourcesSelectionScreen : Screen {
                             onBestQualityBehaviorChange = { newBehavior ->
                                 haptics.perform(HapticEvent.SEGMENT_TICK)
                                 SourceSelectionStore.setBestQualityBehavior(context, newBehavior)
+                            },
+                            patientBuffering = patientBuffering,
+                            onPatientBufferingChange = { enabled ->
+                                haptics.perform(HapticEvent.SEGMENT_TICK)
+                                SourceSelectionStore.setPatientBuffering(context, enabled)
                             },
                             strict4kPatientTimers = strict4kPatientTimers,
                             onStrict4kPatientTimersChange = { enabled ->
@@ -439,6 +445,8 @@ object SourcesSelectionScreen : Screen {
         onBalancedBehaviorChange: (BalancedBehavior) -> Unit,
         bestQualityBehavior: BestQualityBehavior,
         onBestQualityBehaviorChange: (BestQualityBehavior) -> Unit,
+        patientBuffering: Boolean,
+        onPatientBufferingChange: (Boolean) -> Unit,
         strict4kPatientTimers: Boolean,
         onStrict4kPatientTimersChange: (Boolean) -> Unit,
         audioLanguageMode: AudioLanguageMode,
@@ -773,6 +781,47 @@ object SourcesSelectionScreen : Screen {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = smartMode == SmartSourceMode.INSTANT || smartMode == SmartSourceMode.BALANCED,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { onPatientBufferingChange(!patientBuffering) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "Patient Buffering",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = if (patientBuffering) {
+                                            "Waits longer before switching servers, and longer still while data is arriving"
+                                        } else {
+                                            "Uses the fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = patientBuffering,
+                                    onCheckedChange = onPatientBufferingChange,
+                                )
                             }
                         }
                         AnimatedVisibility(

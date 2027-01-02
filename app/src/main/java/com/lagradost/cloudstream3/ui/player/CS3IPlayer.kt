@@ -199,11 +199,16 @@ class CS3IPlayer : IPlayer {
             com.lagradost.cloudstream3.CloudStreamApp.context
         )
 
+    private fun isPatientBuffering(): Boolean =
+        com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isPatientBufferingActive(
+            com.lagradost.cloudstream3.CloudStreamApp.context
+        )
+
     private fun tryExtendForActiveBuffering(runnable: Runnable, extendMs: Long): Boolean {
         val strict4k = isStrict4kActive()
         if (strict4k && !isStrict4kPatientTimersEnabled()) return false
         val is4kOrReload = isCurrentLink4k() || strict4k || reloadingForSameLink
-        if (!is4kOrReload || stallProgressExtensions >= 2) return false
+        if (!(is4kOrReload || isPatientBuffering()) || stallProgressExtensions >= 2) return false
         val buffered = exoPlayer?.bufferedPosition ?: 0L
         if (buffered > lastBufferedPosAtArmMs + 256L) {
             stallProgressExtensions++
@@ -258,6 +263,7 @@ class CS3IPlayer : IPlayer {
                 legacyStrict4kTimers -> STARTUP_WATCHDOG_MS
                 strict4k -> STARTUP_WATCHDOG_STRICT_4K_MS
                 is4k -> STARTUP_WATCHDOG_4K_MS
+                isPatientBuffering() -> STARTUP_WATCHDOG_PATIENT_MS
                 else -> STARTUP_WATCHDOG_MS
             }
             stallHandler.postDelayed(startupWatchdogRunnable, delayMs)
@@ -267,6 +273,7 @@ class CS3IPlayer : IPlayer {
                 strict4k -> SUSTAINED_STALL_STRICT_4K_MS
                 is4k -> SUSTAINED_STALL_4K_MS
                 useReloadGrace -> RELOAD_STALL_MS
+                isPatientBuffering() -> SUSTAINED_STALL_PATIENT_MS
                 else -> SUSTAINED_STALL_MS
             }
             stallHandler.postDelayed(stallRunnable, delayMs)
@@ -966,6 +973,8 @@ class CS3IPlayer : IPlayer {
         private const val SUSTAINED_STALL_4K_MS = 16_000L
         private const val SUSTAINED_STALL_STRICT_4K_MS = 22_000L
         private const val RELOAD_STALL_MS = 12_000L
+        private const val STARTUP_WATCHDOG_PATIENT_MS = 5_000L
+        private const val SUSTAINED_STALL_PATIENT_MS = 12_000L
         private const val CRONET_TIMEOUT_MS = 4_000
         private const val SKIP_CHAPTER_END_MARGIN_MS = 500L
         private val TRACK_PREFIX_REGEX = Regex("""^\d+:""")

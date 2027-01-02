@@ -673,22 +673,23 @@ class GeneratorPlayer : FullScreenPlayer() {
         val patientStrict4k = strict4k &&
             com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isStrict4kPatientTimersEnabled(context)
         val legacyStrict4kTimers = strict4k && !patientStrict4k
+        val patient = com.lagradost.cloudstream3.ui.settings.sources.SourceSelectionStore.isPatientBufferingActive(context)
         val initialDelayMs = when {
             legacyStrict4kTimers -> 1_800L
             patientStrict4k -> 6_500L
-            is4k -> 4_500L
+            is4k || patient -> 4_500L
             else -> 1_800L
         }
         val retryDelayMs = when {
             legacyStrict4kTimers -> 400L
             patientStrict4k -> 1_000L
-            is4k -> 800L
+            is4k || patient -> 800L
             else -> 400L
         }
         val runnerUpWaitMs = when {
             legacyStrict4kTimers -> 2_400L
             patientStrict4k -> 8_000L
-            is4k -> 5_500L
+            is4k || patient -> 5_500L
             else -> 2_400L
         }
         val delayMs = if (retryAttempt == 0) initialDelayMs else retryDelayMs
