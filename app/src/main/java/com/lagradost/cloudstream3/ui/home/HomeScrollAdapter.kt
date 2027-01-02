@@ -18,7 +18,8 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 
 class HomeScrollAdapter(
-    val callback: ((View, Int, LoadResponse) -> Unit)
+    val callback: ((View, Int, LoadResponse) -> Unit),
+    val longClickCallback: ((View, Int, LoadResponse) -> Boolean)? = null,
 ) : NoStateAdapter<LoadResponse>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
     a.uniqueUrl == b.uniqueUrl && a.name == b.name
 })) {
@@ -65,6 +66,9 @@ class HomeScrollAdapter(
                 binding.homeScrollPreview.contentDescription = item.name
                 binding.homeScrollPreview.setOnClickListener { view ->
                     callback.invoke(view, position, item)
+                }
+                binding.homeScrollPreview.setOnLongClickListener { view ->
+                    longClickCallback?.invoke(view, position, item) ?: false
                 }
                 binding.homeScrollPreviewTags.apply {
                     text = item.tags?.joinToString(" • ") ?: ""

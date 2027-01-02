@@ -3,7 +3,9 @@ package com.lagradost.cloudstream3.ui.settings.sources
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -669,13 +671,30 @@ object SourcesSelectionScreen : Screen {
                 }
 
                 item(key = "smart_mode_card") {
+                    val revealEnter = remember {
+                        expandVertically(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                            expandFrom = Alignment.Top,
+                            clip = true,
+                        ) + fadeIn(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        )
+                    }
+                    val revealExit = remember {
+                        shrinkVertically(
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            shrinkTowards = Alignment.Top,
+                            clip = true,
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -699,6 +718,7 @@ object SourcesSelectionScreen : Screen {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(top = 12.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .padding(4.dp),
@@ -731,17 +751,16 @@ object SourcesSelectionScreen : Screen {
                         }
                         AnimatedVisibility(
                             visible = smartMode == SmartSourceMode.BALANCED,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = revealEnter,
+                            exit = revealExit,
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp)
+                                    .padding(top = 12.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainer)
                                     .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
@@ -759,6 +778,7 @@ object SourcesSelectionScreen : Screen {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(top = 10.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                         .padding(4.dp),
@@ -791,70 +811,73 @@ object SourcesSelectionScreen : Screen {
                                 }
                                 AnimatedVisibility(
                                     visible = balancedBehavior == BalancedBehavior.STRICT_1080P,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut(),
+                                    enter = revealEnter,
+                                    exit = revealExit,
                                 ) {
-                                    AllowCropped1080pToggle(
-                                        checked = allowCropped1080p,
-                                        onCheckedChange = onAllowCropped1080pChange,
-                                    )
+                                    Box(modifier = Modifier.padding(top = 10.dp)) {
+                                        AllowCropped1080pToggle(
+                                            checked = allowCropped1080p,
+                                            onCheckedChange = onAllowCropped1080pChange,
+                                        )
+                                    }
                                 }
                             }
                         }
                         AnimatedVisibility(
                             visible = smartMode == SmartSourceMode.INSTANT || smartMode == SmartSourceMode.BALANCED,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = revealEnter,
+                            exit = revealExit,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .clickable { onPatientBufferingChange(!patientBuffering) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                            Box(modifier = Modifier.padding(top = 12.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .clickable { onPatientBufferingChange(!patientBuffering) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text(
-                                        text = "Patient Buffering",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = if (patientBuffering) {
-                                            "Waits longer before switching servers, and longer still while data is arriving"
-                                        } else {
-                                            "Uses the fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "Patient Buffering",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = if (patientBuffering) {
+                                                "Waits longer before switching servers, and longer still while data is arriving"
+                                            } else {
+                                                "Uses the fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = patientBuffering,
+                                        onCheckedChange = onPatientBufferingChange,
                                     )
                                 }
-                                Switch(
-                                    checked = patientBuffering,
-                                    onCheckedChange = onPatientBufferingChange,
-                                )
                             }
                         }
                         AnimatedVisibility(
                             visible = smartMode == SmartSourceMode.BEST_QUALITY,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = revealEnter,
+                            exit = revealExit,
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp)
+                                    .padding(top = 12.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(MaterialTheme.colorScheme.surfaceContainer)
                                     .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
@@ -872,6 +895,7 @@ object SourcesSelectionScreen : Screen {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(top = 10.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                         .padding(4.dp),
@@ -904,53 +928,57 @@ object SourcesSelectionScreen : Screen {
                                 }
                                 AnimatedVisibility(
                                     visible = bestQualityBehavior == BestQualityBehavior.FALLBACK_1080P,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut(),
+                                    enter = revealEnter,
+                                    exit = revealExit,
                                 ) {
-                                    AllowCropped1080pToggle(
-                                        checked = allowCropped1080p,
-                                        onCheckedChange = onAllowCropped1080pChange,
-                                    )
+                                    Box(modifier = Modifier.padding(top = 10.dp)) {
+                                        AllowCropped1080pToggle(
+                                            checked = allowCropped1080p,
+                                            onCheckedChange = onAllowCropped1080pChange,
+                                        )
+                                    }
                                 }
                                 AnimatedVisibility(
                                     visible = bestQualityBehavior == BestQualityBehavior.STRICT_4K,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut(),
+                                    enter = revealEnter,
+                                    exit = revealExit,
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .clickable { onStrict4kPatientTimersChange(!strict4kPatientTimers) }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    Box(modifier = Modifier.padding(top = 10.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                .clickable { onStrict4kPatientTimersChange(!strict4kPatientTimers) }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            Text(
-                                                text = "Patient 4K Buffering",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = if (strict4kPatientTimers) {
-                                                    "Longer stall/swap timers, subtitle-reload grace, and active-buffer extensions"
-                                                } else {
-                                                    "Uses the original fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Patient 4K Buffering",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Text(
+                                                    text = if (strict4kPatientTimers) {
+                                                        "Longer stall/swap timers, subtitle-reload grace, and active-buffer extensions"
+                                                    } else {
+                                                        "Uses the original fast timers (1.8s swap, 2.8s startup, 7.5s stall)"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Switch(
+                                                checked = strict4kPatientTimers,
+                                                onCheckedChange = onStrict4kPatientTimersChange,
                                             )
                                         }
-                                        Switch(
-                                            checked = strict4kPatientTimers,
-                                            onCheckedChange = onStrict4kPatientTimersChange,
-                                        )
                                     }
                                 }
                             }

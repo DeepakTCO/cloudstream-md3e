@@ -19,19 +19,24 @@ import com.lagradost.cloudstream3.utils.UIHelper.getStatusBarHeight
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.navigation.NavigationBarItemView
+import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadBinding
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadTvBinding
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -43,6 +48,7 @@ import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountEditDialog
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
+import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.selectHomepage
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
@@ -161,11 +167,73 @@ class HomeParentItemAdapterPreview(
             }
         }
 
-        val previewAdapter = HomeScrollAdapter { view, position, item ->
-            viewModel.click(
-                LoadClickCallback(0, view, position, item)
-            )
+        @Suppress("DEPRECATION_ERROR")
+        private fun LoadResponse.toPreviewSearchResponse(): SearchResponse {
+            return when (type) {
+                TvType.Anime, TvType.AnimeMovie, TvType.OVA -> AnimeSearchResponse(
+                    name = name,
+                    url = url,
+                    apiName = apiName,
+                    type = type,
+                    posterUrl = posterUrl,
+                    year = year,
+                    id = getId(),
+                    posterHeaders = posterHeaders,
+                    score = score,
+                )
+
+                TvType.TvSeries, TvType.Cartoon, TvType.AsianDrama -> TvSeriesSearchResponse(
+                    name = name,
+                    url = url,
+                    apiName = apiName,
+                    type = type,
+                    posterUrl = posterUrl,
+                    year = year,
+                    id = getId(),
+                    posterHeaders = posterHeaders,
+                    score = score,
+                )
+
+                else -> MovieSearchResponse(
+                    name = name,
+                    url = url,
+                    apiName = apiName,
+                    type = type,
+                    posterUrl = posterUrl,
+                    year = year,
+                    id = getId(),
+                    posterHeaders = posterHeaders,
+                    score = score,
+                )
+            }
         }
+
+        val previewAdapter = HomeScrollAdapter(
+            callback = { view, position, item ->
+                viewModel.click(
+                    LoadClickCallback(0, view, position, item)
+                )
+            },
+            longClickCallback = { view, _, item ->
+                if (isLayout(TV or EMULATOR)) {
+                    false
+                } else {
+                    val showHomeFab = PreferenceManager.getDefaultSharedPreferences(view.context)
+                        .getBoolean(HomeFragment.KEY_HOME_SOURCE_FAB_ENABLED, true)
+                    if (!showHomeFab) {
+                        view.context.selectHomepage(viewModel.apiName.value) { api ->
+                            viewModel.loadAndCancel(api, forceReload = true, fromUI = true)
+                        }
+                    } else {
+                        (view.context?.getActivity() as? MainActivity)?.loadPopup(
+                            item.toPreviewSearchResponse(),
+                            load = true
+                        )
+                    }
+                    true
+                }
+            },
+        )
 
         private val resumeAdapter = ResumeItemAdapter(
             nextFocusUp = itemView.nextFocusUpId,

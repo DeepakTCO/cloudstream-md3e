@@ -137,6 +137,10 @@ class UIPreferences(preferences: PreferenceStore) {
         "random_button_key", false
     )
 
+    val homeSourceFabEnabled = preferences.getBoolean(
+        "home_source_fab_enabled_key", true
+    )
+
     val hapticFeedback = preferences.getBoolean(
         "enable_haptic_feedback", true
     )

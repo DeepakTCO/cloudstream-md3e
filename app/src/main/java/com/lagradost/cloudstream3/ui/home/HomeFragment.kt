@@ -103,6 +103,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Used for configuration changed events to fix any popups that are not attached to a fragment
         val configEvent = EmptyEvent()
         var currentSpan = 1
+        const val KEY_HOME_SOURCE_FAB_ENABLED = "home_source_fab_enabled_key"
 
         private val errorProfilePics = listOf(
             R.drawable.monke_benene,
@@ -1014,6 +1015,19 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     private var currentApiName: String? = null
     private var toggleRandomButton = false
+    private var showHomeSourceFab = true
+
+    private fun applyHomeSourceFabVisibility() {
+        val ctx = context ?: return
+        showHomeSourceFab = PreferenceManager.getDefaultSharedPreferences(ctx)
+            .getBoolean(KEY_HOME_SOURCE_FAB_ENABLED, true)
+        binding?.homeApiFab?.isVisible = isLayout(PHONE) && showHomeSourceFab
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyHomeSourceFabVisibility()
+    }
 
     private var bottomSheetDialog: BottomSheetDialog? = null
 
@@ -1079,7 +1093,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterRecycler.setItemViewCacheSize(8)
             homeMasterRecycler.adapter = homeMasterAdapter
 
-            homeApiFab.isVisible = isLayout(PHONE)
+            applyHomeSourceFabVisibility()
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.loadAndCancel(
@@ -1132,11 +1146,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     if (isLayout(PHONE)) {
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
-                            homeApiFab.shrink() // hide
+                            if (showHomeSourceFab) homeApiFab.shrink() // hide
                             homeRandom.shrink()
                         } else if (dy < -5) {
                             if (isLayout(PHONE)) {
-                                homeApiFab.extend() // show
+                                if (showHomeSourceFab) homeApiFab.extend() // show
                                 homeRandom.extend()
                             }
                         }

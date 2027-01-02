@@ -4,15 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Outline
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import androidx.core.content.ContextCompat
-import com.lagradost.cloudstream3.R
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -27,37 +24,84 @@ import kotlin.math.sin
  * Compose/graphics-shapes binary coupling.
  */
 object CastExpressiveShapes {
+    private enum class WaveType {
+        /** Plump convex scalloped lobes with crisp rounded notches (Cookie / Clover / Trefoil). */
+        SCALLOP,
+
+        /** Soft radial sunburst peaks with balanced rounded valleys (Sunny). */
+        SUNBURST,
+
+        /** Smooth wavy sinusoidal medallion (Cookie9Sided / wavy disc). */
+        WAVE,
+
+        /** Rounded puffy squircle/pillow with gently pinched corners (Cookie4Sided). */
+        SQUIRCLE_SCALLOP,
+    }
+
     private data class ShapeSpec(
         val lobes: Int,
         val amplitude: Float,
-        val sharpness: Float,
-        val squircleFactor: Float = 0f,
+        val exponent: Float,
+        val waveType: WaveType,
         val aspectX: Float = 1f,
         val aspectY: Float = 1f,
+        val squircleFactor: Float = 0f,
     )
 
-    // Matches the 9 polygons in Metrolist's ShapeUtils.kt artistArtworkPolygons.
+    // 9 unmistakably distinct silhouettes modeled after Metrolist's Material 3 Expressive shapes.
     private val specs = arrayOf(
-        ShapeSpec(lobes = 8, amplitude = 0.135f, sharpness = 1.0f),                                   // Sunny
-        ShapeSpec(lobes = 4, amplitude = 0.115f, sharpness = 0.85f, squircleFactor = 0.35f),          // Cookie4Sided
-        ShapeSpec(lobes = 6, amplitude = 0.115f, sharpness = 0.90f),                                  // Cookie6Sided
-        ShapeSpec(lobes = 7, amplitude = 0.105f, sharpness = 0.90f),                                  // Cookie7Sided
-        ShapeSpec(lobes = 9, amplitude = 0.090f, sharpness = 0.95f),                                  // Cookie9Sided
-        ShapeSpec(lobes = 12, amplitude = 0.072f, sharpness = 1.0f),                                  // Cookie12Sided
-        ShapeSpec(lobes = 8, amplitude = 0.165f, sharpness = 1.35f),                                  // Clover8Leaf
-        ShapeSpec(lobes = 4, amplitude = 0.090f, sharpness = 0.70f, squircleFactor = 0.55f),          // Puffy
-        ShapeSpec(lobes = 2, amplitude = 0.085f, sharpness = 0.85f, squircleFactor = 0.30f, aspectX = 1.0f, aspectY = 0.92f), // Bun
+        // 0: Sunny — crisp 8-pointed soft sunburst
+        ShapeSpec(lobes = 8, amplitude = 0.21f, exponent = 1.15f, waveType = WaveType.SUNBURST),
+        // 1: Clover4Leaf — 4 deep plump petals with pronounced waist
+        ShapeSpec(lobes = 4, amplitude = 0.34f, exponent = 0.56f, waveType = WaveType.SCALLOP),
+        // 2: Cookie4Sided — bold puffy rounded square/diamond cookie
+        ShapeSpec(
+            lobes = 4,
+            amplitude = 0.14f,
+            exponent = 0.65f,
+            waveType = WaveType.SQUIRCLE_SCALLOP,
+            squircleFactor = 0.58f,
+        ),
+        // 3: Cookie6Sided — 6 plump scalloped flower petals
+        ShapeSpec(lobes = 6, amplitude = 0.20f, exponent = 0.54f, waveType = WaveType.SCALLOP),
+        // 4: Trefoil / 3-lobe clover (matches the distinct asymmetric 3-bump silhouette)
+        ShapeSpec(lobes = 3, amplitude = 0.31f, exponent = 0.56f, waveType = WaveType.SCALLOP),
+        // 5: Cookie9Sided — smooth 9-wave medallion
+        ShapeSpec(lobes = 9, amplitude = 0.125f, exponent = 1.0f, waveType = WaveType.WAVE),
+        // 6: Clover8Leaf — 8 deep cloud-like scalloped petals
+        ShapeSpec(lobes = 8, amplitude = 0.19f, exponent = 0.52f, waveType = WaveType.SCALLOP),
+        // 7: Bun / Peanut — elongated 2-lobe plump cloud with pinched waist
+        ShapeSpec(
+            lobes = 2,
+            amplitude = 0.24f,
+            exponent = 0.62f,
+            waveType = WaveType.SCALLOP,
+            aspectX = 1.0f,
+            aspectY = 0.76f,
+        ),
+        // 8: Puffy 7-lobe — organic odd-symmetric scalloped cloud
+        ShapeSpec(lobes = 7, amplitude = 0.175f, exponent = 0.60f, waveType = WaveType.SCALLOP),
     )
 
     private const val ROTATION_STEPS = 8
-    private const val SAMPLE_POINTS = 96
+    private const val SAMPLE_POINTS = 120
 
     // Normalized unit-square paths cached per (shapeIndex * 8 + rotationStep).
     private val unitPathCache = arrayOfNulls<Path>(specs.size * ROTATION_STEPS)
     private val cacheLock = Any()
 
+    private fun mixHash(h0: Int): Int {
+        var h = h0
+        h = h xor (h ushr 16)
+        h *= -0x7a143595
+        h = h xor (h ushr 13)
+        h *= -0x3d4d51cb
+        h = h xor (h ushr 16)
+        return h and Int.MAX_VALUE
+    }
+
     fun shapeKeyFor(seed: String): Int {
-        val hash = seed.hashCode() and Int.MAX_VALUE
+        val hash = mixHash(seed.hashCode())
         val polygonIndex = hash % specs.size
         val rotationStep = (hash / specs.size) % ROTATION_STEPS
         return polygonIndex * ROTATION_STEPS + rotationStep
@@ -76,15 +120,22 @@ object CastExpressiveShapes {
 
         for (i in 0 until SAMPLE_POINTS) {
             val theta = (2.0 * PI * i) / SAMPLE_POINTS
-            val rawWave = (cos(spec.lobes * theta) * 0.5 + 0.5).toFloat()
-            val lobe = rawWave.pow(spec.sharpness)
+            val lobe = when (spec.waveType) {
+                WaveType.SCALLOP, WaveType.SQUIRCLE_SCALLOP -> {
+                    kotlin.math.abs(cos(spec.lobes * theta * 0.5)).toFloat().pow(spec.exponent)
+                }
+
+                WaveType.SUNBURST, WaveType.WAVE -> {
+                    (cos(spec.lobes * theta) * 0.5 + 0.5).toFloat().pow(spec.exponent)
+                }
+            }
             var r = (1f - spec.amplitude) + spec.amplitude * lobe
 
             if (spec.squircleFactor > 0f) {
                 val c = kotlin.math.abs(cos(theta)).toFloat()
                 val s = kotlin.math.abs(sin(theta)).toFloat()
-                val squircleR = (c.pow(3.2f) + s.pow(3.2f)).pow(-1f / 3.2f)
-                r = r * (1f - spec.squircleFactor) + (r * squircleR * 0.92f) * spec.squircleFactor
+                val squircleR = (c.pow(3.8f) + s.pow(3.8f)).pow(-1f / 3.8f)
+                r = r * (1f - spec.squircleFactor) + (r * squircleR * 0.90f) * spec.squircleFactor
             }
 
             val px = (cos(theta).toFloat() * r) * spec.aspectX
@@ -158,12 +209,6 @@ class CastShapeFrameLayout @JvmOverloads constructor(
     private var lastH = 0
     private var lastShapeIndex = -1
 
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * context.resources.displayMetrics.density
-        color = ContextCompat.getColor(context, R.color.white_attr_20)
-    }
-
     private val circleOutline = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
             val w = view.width
@@ -192,7 +237,9 @@ class CastShapeFrameLayout @JvmOverloads constructor(
         shapeIndex = nextIndex
         if (changed) {
             lastShapeIndex = -1
-            if (!expressiveShapeEnabled) {
+            if (expressiveShapeEnabled) {
+                clipToOutline = false
+            } else {
                 outlineProvider = circleOutline
                 clipToOutline = true
             }
@@ -211,6 +258,7 @@ class CastShapeFrameLayout @JvmOverloads constructor(
         } else if (shapeIndex >= 0) {
             expressiveShapeEnabled = true
             lastShapeIndex = -1
+            clipToOutline = false
             invalidate()
         }
     }
@@ -243,8 +291,6 @@ class CastShapeFrameLayout @JvmOverloads constructor(
         val save = canvas.save()
         canvas.clipPath(fittedPath)
         super.dispatchDraw(canvas)
-        // Draw stroke inside the clipped path so edges stay crisp even on hardware anti-aliasing.
-        canvas.drawPath(fittedPath, strokePaint)
         canvas.restoreToCount(save)
     }
 }

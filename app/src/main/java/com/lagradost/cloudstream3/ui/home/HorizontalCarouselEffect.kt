@@ -97,6 +97,7 @@ object HorizontalCarouselEffect {
         var isModified = false
         var lastShiftX = Float.NaN
         var lastAlpha = 1f
+        var lastScale = 1f
         var lastInset = -1
         var lastRight = -1
         var lastRadius = -1f
@@ -140,6 +141,8 @@ object HorizontalCarouselEffect {
             if (mode == CardMode.CAST) itemView.findViewById(R.id.voice_actor_image_holder2) else null
         val castSecondaryHolder: View? =
             if (mode == CardMode.CAST) itemView.findViewById(R.id.voice_actor_image_holder) else null
+        val castAvatarContainer: View? =
+            if (mode == CardMode.CAST) castPrimaryHolder?.parent as? View else null
 
         val originalMaskOutline: ViewOutlineProvider? = when (mode) {
             CardMode.POSTER -> backgroundCard?.outlineProvider
@@ -211,51 +214,16 @@ object HorizontalCarouselEffect {
                     }
                 }
             } else {
-                // CAST mode: morph circular avatar smoothly into a vertical rounded pill.
-                val primary = castPrimaryHolder
-                if (primary != null && primary.width > 0 && primary.height > 0) {
-                    val pw = primary.width
-                    val ph = primary.height
-                    val pVis = (pw * safeRatio).roundToInt().coerceIn(0, pw)
-                    val pInset = ((pw - pVis) / 2).coerceIn(0, pw)
-                    val pRight = (pInset + pVis).coerceIn(pInset, pw)
-                    val pRadius = ph * 0.5f
-
-                    if (!isModified || primary.outlineProvider !== maskOutline) {
-                        primary.outlineProvider = maskOutline
-                        primary.clipToOutline = true
-                    }
-                    if (pInset != lastInset || pRight != lastRight || pRadius != lastRadius) {
-                        maskOutline.left = pInset
-                        maskOutline.right = pRight
-                        maskOutline.height = ph
-                        maskOutline.cornerRadius = pRadius
-                        primary.invalidateOutline()
-                        lastInset = pInset
-                        lastRight = pRight
-                        lastRadius = pRadius
-                    }
-                }
-
-                val secondary = castSecondaryHolder
-                if (secondary != null && secondary.visibility == View.VISIBLE && secondary.width > 0 && secondary.height > 0) {
-                    val sw = secondary.width
-                    val sh = secondary.height
-                    val sVis = (sw * safeRatio).roundToInt().coerceIn(0, sw)
-                    val sInset = ((sw - sVis) / 2).coerceIn(0, sw)
-                    val sRight = (sInset + sVis).coerceIn(sInset, sw)
-                    if (!isModified || secondary.outlineProvider !== secondaryMaskOutline) {
-                        secondary.outlineProvider = secondaryMaskOutline
-                        secondary.clipToOutline = true
-                    }
-                    if (sInset != lastSecInset || sRight != lastSecRight) {
-                        secondaryMaskOutline.left = sInset
-                        secondaryMaskOutline.right = sRight
-                        secondaryMaskOutline.height = sh
-                        secondaryMaskOutline.cornerRadius = sh * 0.5f
-                        secondary.invalidateOutline()
-                        lastSecInset = sInset
-                        lastSecRight = sRight
+                // CAST mode: shrink uniformly like Metrolist's artist carousel (no horizontal squeeze).
+                val container = castAvatarContainer
+                if (container != null && container.width > 0 && container.height > 0) {
+                    val scale = safeRatio.coerceIn(0f, 1f)
+                    container.pivotX = container.width * 0.5f
+                    container.pivotY = container.height * 0.5f
+                    if (abs(scale - lastScale) > 0.002f || (!isModified && scale < 1f)) {
+                        container.scaleX = scale
+                        container.scaleY = scale
+                        lastScale = scale
                     }
                 }
             }
@@ -287,6 +255,10 @@ object HorizontalCarouselEffect {
                     card.invalidateOutline()
                 }
             } else {
+                castAvatarContainer?.let { container ->
+                    if (container.scaleX != 1f) container.scaleX = 1f
+                    if (container.scaleY != 1f) container.scaleY = 1f
+                }
                 castPrimaryHolder?.let { primary ->
                     val shapesEnabled = HorizontalCarouselPrefs.isEnabled(
                         primary.context,
@@ -302,9 +274,6 @@ object HorizontalCarouselEffect {
                             R.drawable.outline_big_35_gray,
                         )
                     }
-                    primary.outlineProvider = originalMaskOutline ?: ViewOutlineProvider.BACKGROUND
-                    primary.clipToOutline = originalMaskClip
-                    primary.invalidateOutline()
                 }
                 castSecondaryHolder?.let { secondary ->
                     val shapesEnabled = HorizontalCarouselPrefs.isEnabled(
@@ -321,9 +290,6 @@ object HorizontalCarouselEffect {
                             R.drawable.outline_big_35_gray,
                         )
                     }
-                    secondary.outlineProvider = originalSecondaryOutline ?: ViewOutlineProvider.BACKGROUND
-                    secondary.clipToOutline = originalSecondaryClip
-                    secondary.invalidateOutline()
                 }
             }
 
@@ -335,6 +301,7 @@ object HorizontalCarouselEffect {
 
             lastShiftX = Float.NaN
             lastAlpha = 1f
+            lastScale = 1f
             lastInset = -1
             lastRight = -1
             lastRadius = -1f

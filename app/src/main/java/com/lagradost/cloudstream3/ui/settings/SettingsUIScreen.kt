@@ -459,6 +459,12 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.shuffle_24px)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = settings.ui.homeSourceFabEnabled,
+                        title = "Home source button",
+                        subtitle = "Show the floating source button on Home. When off, hold a hero banner to switch sources.",
+                        icon = painterResource(R.drawable.ic_baseline_filter_list_24)
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.hapticFeedback,
                         title = "Haptic feedback",
                         subtitle = "Vibrate subtly on taps, switches, and navigation",
