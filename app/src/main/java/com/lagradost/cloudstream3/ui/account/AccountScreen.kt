@@ -1,24 +1,31 @@
 package com.lagradost.cloudstream3.ui.account
 
-import com.lagradost.cloudstream4.compose.SheetAlertDialog
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,67 +35,107 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.component2
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.result.CastExpressiveShapes
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.Account
-import com.lagradost.cloudstream4.compose.ActionDialog
-import com.lagradost.cloudstream4.compose.BlackButton
-import com.lagradost.cloudstream4.compose.BlackTextField
-import com.lagradost.cloudstream4.compose.EMULATOR
-import com.lagradost.cloudstream4.compose.PHONE
-import com.lagradost.cloudstream4.compose.RoundedShape
+import com.lagradost.cloudstream4.compose.SheetAlertDialog
 import com.lagradost.cloudstream4.compose.TV
-import com.lagradost.cloudstream4.compose.WhiteButton
-import com.lagradost.cloudstream4.compose.circle
-import com.lagradost.cloudstream4.compose.circleBorder
-import com.lagradost.cloudstream4.compose.focusOutline
 import com.lagradost.cloudstream4.compose.isLayout
-import com.lagradost.cloudstream4.compose.rounded
-import com.lagradost.cloudstream4.compose.whiteOutline
+import com.lagradost.cloudstream4.haptics.HapticEvent
+import com.lagradost.cloudstream4.haptics.rememberAppHaptics
 import com.lagradost.cloudstream4.state.SearchableData
 import com.lagradost.cloudstream4.state.sortByInt
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
-import com.mihon.material.padding
-import com.mihon.presentation.settings.widget.SwitchPreferenceWidget
-import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Wraps [CastExpressiveShapes]'s cached Metrolist organic paths into a Compose [Shape]
+ * so profile avatars reuse the exact same crisp 9-shape library with zero duplicated math.
+ */
+class ExpressiveAccountShape(private val shapeKey: Int) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val androidPath = android.graphics.Path(CastExpressiveShapes.getUnitPath(shapeKey))
+        val composePath = androidPath.asComposePath()
+        val dim = minOf(size.width, size.height).coerceAtLeast(1f)
+        val dx = (size.width - dim) * 0.5f
+        val dy = (size.height - dim) * 0.5f
+        composePath.transform(Matrix().apply { scale(dim, dim) })
+        composePath.translate(Offset(dx, dy))
+        return Outline.Generic(composePath)
+    }
+}
+
+data class ProfileRevealPayload(
+    val account: Account,
+    val shapeKey: Int,
+)
 
 @PreviewLightDark
 @Composable
@@ -97,29 +144,20 @@ fun Preview() {
         AccountScreen.Content(
             state = AccountState(
                 canEditAccount = false,
-                editAccount = Account(
-                    keyIndex = 1,
-                    name = "Hello world",
-                    defaultImageIndex = 2,
-                    lockPin = "1234"
-                ),
                 accounts = SearchableData.from(
-                    data =
-                        (0..7).associateWith { index ->
-                            Account(
-                                keyIndex = index,
-                                name = "hello $index",
-                                defaultImageIndex = index,
-                                lockPin = if (index % 2 == 1) {
-                                    "1234"
-                                } else {
-                                    null
-                                }
-                            )
-                        }.toPersistentMap(),
+                    data = (0..5).associateWith { index ->
+                        Account(
+                            keyIndex = index,
+                            name = "Profile ${index + 1}",
+                            defaultImageIndex = index,
+                            lockPin = if (index % 2 == 1) "1234" else null,
+                        )
+                    }.toPersistentMap(),
                     sortedBy = sortByInt { it.keyIndex },
                 ),
-            ), onAction = {})
+            ),
+            onAction = {},
+        )
     }
 }
 
@@ -127,70 +165,516 @@ object AccountScreen {
     @Composable
     fun Content(
         state: AccountState,
-        onAction: (AccountAction) -> Unit
+        onAction: (AccountAction) -> Unit,
+        onProfileSelectedForReveal: ((ProfileRevealPayload) -> Unit)? = null,
     ) {
+        val haptics = rememberAppHaptics()
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
+
+        var rootSize by remember { mutableStateOf(IntSize.Zero) }
+        val itemCenters = remember { mutableStateMapOf<Int, Offset>() }
+
+        // Selected profile center-glide transition before handing off to the circular iris reveal.
+        var revealingPayload by remember { mutableStateOf<ProfileRevealPayload?>(null) }
+        var revealStartCenter by remember { mutableStateOf<Offset?>(null) }
+        val revealProgress = remember { Animatable(0f) }
+
+        val uiFade by animateFloatAsState(
+            targetValue = if (revealingPayload != null) 0f else 1f,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "profileUiFade",
+        )
+
+        LaunchedEffect(revealingPayload) {
+            val payload = revealingPayload ?: return@LaunchedEffect
+            revealProgress.snapTo(0f)
+            revealProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            delay(80L)
+            if (onProfileSelectedForReveal != null) {
+                onProfileSelectedForReveal(payload)
+            } else {
+                onAction(AccountAction.LoginWithAccount(payload.account.keyIndex))
+            }
+        }
+
         if (state.editAccount != null) {
+            val slotIndex = state.accounts.sorted.indexOf(state.editAccount.keyIndex)
+                .takeIf { it >= 0 } ?: state.accounts.sorted.size
             EditAccountDialog(
                 exists = state.accounts.data.containsKey(state.editAccount.keyIndex),
                 account = state.editAccount,
-                onAction = onAction
+                shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(slotIndex),
+                onAction = onAction,
             )
         }
 
-        Scaffold { contentPadding ->
-            Column(
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) { contentPadding ->
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(contentPadding),
-                horizontalAlignment = Alignment.End
+                    .onGloballyPositioned { rootSize = it.size },
             ) {
-                val (edit, accounts) = remember { FocusRequester.createRefs() }
-
-                IconButton(
-                    onClick = {
-                        onAction(AccountAction.SetEditMode(!state.canEditAccount))
-                    }, modifier = Modifier
-                        .focusRequester(edit)
-                        .focusProperties {
-                            down = accounts
-                        }
-                        .focusOutline(shape = CircleShape)
-                ) {
-                    Icon(
-                        painter = if (state.canEditAccount) {
-                            painterResource(R.drawable.close_24px)
-                        } else {
-                            painterResource(R.drawable.edit_24px)
-                        },
-                        contentDescription = stringResource(R.string.manage_accounts)
-                    )
-                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .padding(contentPadding)
+                        .graphicsLayer { alpha = uiFade },
                 ) {
-                    Text(
-                        text = if (state.canEditAccount) stringResource(R.string.manage_accounts) else stringResource(
-                            R.string.select_an_account
-                        ),
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(MaterialTheme.padding.large)
-                    )
+                    val (editFocus, accountsFocus) = remember { FocusRequester.createRefs() }
 
-                    AccountsRow(
-                        state = state, onAction = onAction,
+                    // Top bar: symbolic + (add profile) on the left, symbolic pencil/close on the right.
+                    Row(
                         modifier = Modifier
-                            .focusRequester(accounts)
-                            .focusProperties {
-                                up = edit
-                            })
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BouncyIconButton(
+                            onClick = {
+                                haptics.perform(HapticEvent.PRESS)
+                                onAction(AccountAction.NewAccount)
+                            },
+                            iconRes = R.drawable.add_24px,
+                            contentDescription = stringResource(R.string.add_account),
+                        )
 
-                    Spacer(modifier = Modifier.height(100.dp))
+                        BouncyIconButton(
+                            onClick = {
+                                haptics.perform(HapticEvent.PRESS)
+                                onAction(AccountAction.SetEditMode(!state.canEditAccount))
+                            },
+                            iconRes = if (state.canEditAccount) R.drawable.close_24px else R.drawable.edit_24px,
+                            contentDescription = stringResource(R.string.manage_accounts),
+                            selected = state.canEditAccount,
+                            modifier = Modifier.focusRequester(editFocus),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = if (state.canEditAccount) {
+                                stringResource(R.string.manage_accounts)
+                            } else {
+                                stringResource(R.string.select_an_account)
+                            },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (state.canEditAccount) {
+                                "Tap a profile to customize its name, photo, or PIN"
+                            } else {
+                                "Hold any profile to edit"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(32.dp))
+
+                        AccountsGrid(
+                            state = state,
+                            onAction = onAction,
+                            modifier = Modifier.focusRequester(accountsFocus),
+                            onPositionMeasured = { keyIndex, center ->
+                                itemCenters[keyIndex] = center
+                            },
+                            onSelectForLogin = { account, shapeKey ->
+                                if (revealingPayload != null) return@AccountsGrid
+                                revealStartCenter = itemCenters[account.keyIndex]
+                                revealingPayload = ProfileRevealPayload(account, shapeKey)
+                                scope.launch {
+                                    // Ensure UI smoothly commits before heavy activity transition.
+                                    delay(16L)
+                                }
+                            },
+                        )
+
+                        Spacer(modifier = Modifier.height(72.dp))
+                    }
                 }
+
+                // Selected profile floating overlay: glides cleanly to exact screen center & scales up.
+                val payload = revealingPayload
+                if (payload != null && rootSize.width > 0 && rootSize.height > 0) {
+                    val startCenter = revealStartCenter
+                        ?: Offset(rootSize.width * 0.5f, rootSize.height * 0.5f)
+                    val endCenter = Offset(rootSize.width * 0.5f, rootSize.height * 0.5f)
+                    val p = revealProgress.value.coerceIn(0f, 1.15f)
+                    val cx = startCenter.x + (endCenter.x - startCenter.x) * p
+                    val cy = startCenter.y + (endCenter.y - startCenter.y) * p
+                    val avatarSizeDp = 136.dp
+                    val baseSizeDp = 108.dp
+                    val scaleStart = baseSizeDp.value / avatarSizeDp.value
+                    val currentScale = scaleStart + (1f - scaleStart) * p
+                    val avatarSizePx = with(density) { avatarSizeDp.toPx() }
+                    val shape = remember(payload.shapeKey) { ExpressiveAccountShape(payload.shapeKey) }
+                    val model = payload.account.customImage
+                        ?: DataStoreHelper.profileImages[
+                            payload.account.defaultImageIndex % DataStoreHelper.profileImages.size
+                        ]
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = (1f - uiFade).coerceIn(0f, 1f))),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.graphicsLayer {
+                                translationX = cx - avatarSizePx * 0.5f
+                                translationY = cy - avatarSizePx * 0.5f
+                                scaleX = currentScale
+                                scaleY = currentScale
+                            },
+                        ) {
+                            AsyncImage(
+                                model = model,
+                                contentDescription = payload.account.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(avatarSizeDp)
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = payload.account.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = revealProgress.value.coerceIn(0f, 1f)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun BouncyIconButton(
+        onClick: () -> Unit,
+        iconRes: Int,
+        contentDescription: String,
+        modifier: Modifier = Modifier,
+        selected: Boolean = false,
+    ) {
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.88f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "iconBounce",
+        )
+        FilledTonalIconButton(
+            onClick = onClick,
+            interactionSource = interaction,
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                contentColor = if (selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            ),
+            modifier = modifier
+                .size(48.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    fun AccountsGrid(
+        state: AccountState,
+        onAction: (AccountAction) -> Unit,
+        onPositionMeasured: (Int, Offset) -> Unit,
+        onSelectForLogin: (Account, Int) -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        FlowRow(
+            modifier = modifier
+                .fillMaxWidth()
+                .focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp, alignment = Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(24.dp, alignment = Alignment.Top),
+        ) {
+            state.accounts.sorted.forEachIndexed { slotIndex, key ->
+                val account = state.accounts.data[key] ?: return@forEachIndexed
+                val shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(slotIndex)
+                AccountTile(
+                    slotIndex = slotIndex,
+                    shapeKey = shapeKey,
+                    edit = state.canEditAccount,
+                    selected = state.lastLoginKeyIndex == account.keyIndex,
+                    account = account,
+                    onAction = onAction,
+                    onPositionMeasured = { center -> onPositionMeasured(account.keyIndex, center) },
+                    onSelectForLogin = { onSelectForLogin(account, shapeKey) },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun AccountTile(
+        slotIndex: Int,
+        shapeKey: Int,
+        edit: Boolean,
+        selected: Boolean,
+        account: Account,
+        onAction: (AccountAction) -> Unit,
+        onPositionMeasured: (Offset) -> Unit,
+        onSelectForLogin: () -> Unit,
+    ) {
+        var waitForLock by remember { mutableStateOf(false) }
+        if (waitForLock && account.lockPin != null) {
+            EnterPinDialog(
+                expected = account.lockPin,
+                onDismissRequest = { waitForLock = false },
+                onCorrect = { onSelectForLogin() },
+            )
+        }
+
+        // Crisp staggered spring pop-in on first display.
+        val entryScale = remember { Animatable(0.65f) }
+        val entryAlpha = remember { Animatable(0f) }
+        LaunchedEffect(account.keyIndex) {
+            delay((slotIndex * 45L).coerceAtMost(270L))
+            launch {
+                entryAlpha.animateTo(1f, tween(durationMillis = 200, easing = FastOutSlowInEasing))
+            }
+            entryScale.animateTo(
+                1f,
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
+
+        val haptics = rememberAppHaptics()
+        AccountImage(
+            shapeKey = shapeKey,
+            size = 108.dp,
+            edit = edit,
+            selected = selected,
+            account = account,
+            modifier = Modifier.graphicsLayer {
+                scaleX = entryScale.value
+                scaleY = entryScale.value
+                alpha = entryAlpha.value
+            },
+            onAvatarCenterPositioned = onPositionMeasured,
+            onClick = {
+                haptics.perform(HapticEvent.PRESS)
+                if (edit) {
+                    onAction(AccountAction.EditAccount(account))
+                } else if (account.lockPin != null) {
+                    waitForLock = true
+                } else {
+                    onSelectForLogin()
+                }
+            },
+            onLongClick = {
+                haptics.perform(HapticEvent.LONG_PRESS)
+                onAction(AccountAction.EditAccount(account))
+            },
+        )
+    }
+
+    @Composable
+    fun AccountImage(
+        shapeKey: Int,
+        size: Dp = 108.dp,
+        edit: Boolean,
+        selected: Boolean,
+        showName: Boolean = true,
+        account: Account,
+        modifier: Modifier = Modifier,
+        onAvatarCenterPositioned: ((Offset) -> Unit)? = null,
+        onClick: () -> Unit,
+        onLongClick: () -> Unit,
+    ) {
+        val image = account.customImage
+            ?: DataStoreHelper.profileImages[account.defaultImageIndex % DataStoreHelper.profileImages.size]
+        val shape = remember(shapeKey) { ExpressiveAccountShape(shapeKey) }
+
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        var hasFocus by remember { mutableStateOf(false) }
+
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed) 0.90f else if (hasFocus) 1.05f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "accountPressScale",
+        )
+        val editTilt by animateFloatAsState(
+            targetValue = if (edit) (if (account.keyIndex % 2 == 0) -2.2f else 2.2f) else 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
+            label = "editTilt",
+        )
+
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            if (selected) {
+                runCatching { focusRequester.requestFocus() }
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = modifier
+                .width(size + 8.dp)
+                .focusRequester(focusRequester)
+                .onFocusChanged { hasFocus = it.hasFocus },
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        rotationZ = editTilt
+                    }
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        onAvatarCenterPositioned?.invoke(
+                            Offset(pos.x + coords.size.width * 0.5f, pos.y + coords.size.height * 0.5f)
+                        )
+                    }
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = image,
+                    contentDescription = account.name,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (edit) 0.72f else 1.0f,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(
+                            if (selected || hasFocus) {
+                                Modifier.border(
+                                    width = if (hasFocus) 3.dp else 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = shape,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
+                )
+
+                // Lock badge for PIN-protected profiles
+                if (account.lockPin != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.video_locked),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                // Edit overlay badge when in manage mode
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = edit,
+                    enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)),
+                    exit = fadeOut(tween(140)) + scaleOut(tween(140)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.edit_24px),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            if (showName) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = account.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -209,7 +693,7 @@ object AccountScreen {
         type: WaitForDialogType,
         onDismissRequest: () -> Unit,
         account: Account,
-        onAction: (AccountAction) -> Unit
+        onAction: (AccountAction) -> Unit,
     ) {
         when (type) {
             WaitForDialogType.RemoveLock -> {
@@ -219,7 +703,7 @@ object AccountScreen {
                         onDismissRequest = onDismissRequest,
                         onCorrect = {
                             onAction(AccountAction.EditAccount(account.copy(lockPin = null)))
-                        }
+                        },
                     )
                 }
             }
@@ -232,7 +716,7 @@ object AccountScreen {
                         onCorrect = {
                             onAction(AccountAction.SaveAccount(account))
                             onAction(AccountAction.EditAccount(null))
-                        }
+                        },
                     )
                 }
             }
@@ -242,21 +726,46 @@ object AccountScreen {
                     onDismissRequest = onDismissRequest,
                     onSet = { newLockPin ->
                         onAction(AccountAction.EditAccount(account.copy(lockPin = newLockPin)))
-                    })
+                    },
+                )
             }
 
             WaitForDialogType.DeleteAccount -> {
-                ActionDialog(
-                    title = stringResource(R.string.delete),
-                    text = stringResource(R.string.delete_message, account.name),
-                    confirm = {
-                        onAction(AccountAction.DeleteAccount(account.keyIndex))
-                        onAction(AccountAction.EditAccount(null))
-                        onDismissRequest()
+                SheetAlertDialog(
+                    onDismissRequest = onDismissRequest,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.delete),
+                            fontWeight = FontWeight.Bold,
+                        )
                     },
-                    dismiss = onDismissRequest,
-                    confirmText = stringResource(R.string.delete),
-                    dismissText = stringResource(R.string.cancel)
+                    text = {
+                        Text(text = stringResource(R.string.delete_message, account.name))
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                onAction(AccountAction.DeleteAccount(account.keyIndex))
+                                onAction(AccountAction.EditAccount(null))
+                                onDismissRequest()
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                        ) {
+                            Text(text = stringResource(R.string.delete), fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        FilledTonalButton(
+                            onClick = onDismissRequest,
+                            shape = CircleShape,
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                    },
                 )
             }
 
@@ -269,19 +778,23 @@ object AccountScreen {
                             AccountAction.EditAccount(
                                 account.copy(
                                     defaultImageIndex = newImage,
-                                    customImage = null
+                                    customImage = null,
                                 )
                             )
                         )
                         onDismissRequest()
-                    })
+                    },
+                )
             }
 
             WaitForDialogType.NewProfileUrl -> {
-                SetUrlDialog(onDismissRequest = onDismissRequest, onSet = { newImage ->
-                    onAction(AccountAction.EditAccount(account.copy(customImage = newImage)))
-                    onDismissRequest()
-                })
+                SetUrlDialog(
+                    onDismissRequest = onDismissRequest,
+                    onSet = { newImage ->
+                        onAction(AccountAction.EditAccount(account.copy(customImage = newImage)))
+                        onDismissRequest()
+                    },
+                )
             }
         }
     }
@@ -290,22 +803,18 @@ object AccountScreen {
     fun EditAccountDialog(
         exists: Boolean,
         account: Account,
-        onAction: (AccountAction) -> Unit
+        shapeKey: Int,
+        onAction: (AccountAction) -> Unit,
     ) {
-        val selectFileSelector =
-            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                // It lies, it can be null if file manager quits.
-                if (uri == null) return@rememberLauncherForActivityResult
-                val context = CloudStreamApp.context ?: return@rememberLauncherForActivityResult
+        val context = LocalContext.current
+        val haptics = rememberAppHaptics()
 
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                    onAction(AccountAction.EditAccount(account = account.copy(customImage = uri.toString())))
-                } catch (t: Throwable) {
-                    logError(t)
+        val galleryPicker =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                val savedUri = AccountAvatarStorage.copyFromUri(context, uri, account.keyIndex)
+                if (!savedUri.isNullOrBlank()) {
+                    onAction(AccountAction.EditAccount(account.copy(customImage = savedUri)))
                 }
             }
 
@@ -315,259 +824,219 @@ object AccountScreen {
                 type = waitType,
                 onDismissRequest = { pendingDialog = null },
                 account = account,
-                onAction = onAction
+                onAction = onAction,
             )
-        }
-
-        val focusRequester = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            focusRequester.requestFocus()
         }
 
         val isTv = isLayout(TV)
         SheetAlertDialog(
+            onDismissRequest = {
+                if (isTv) onAction(AccountAction.EditAccount(null))
+            },
+            title = {
+                Text(
+                    text = if (exists) stringResource(R.string.edit_account) else stringResource(R.string.add_account),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             confirmButton = {
-                if (exists) {
-                    WhiteButton(text = stringResource(R.string.delete)) {
-                        pendingDialog = WaitForDialogType.DeleteAccount
+                if (exists && account.keyIndex != 0) {
+                    TextButton(
+                        onClick = {
+                            haptics.perform(HapticEvent.PRESS)
+                            pendingDialog = WaitForDialogType.DeleteAccount
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text(text = stringResource(R.string.delete), fontWeight = FontWeight.Bold)
                     }
                 }
-                WhiteButton(text = stringResource(R.string.sort_apply)) {
-                    if (account.lockPin == null) {
-                        onAction(AccountAction.SaveAccount(account))
-                        onAction(AccountAction.EditAccount(null))
-                    } else {
-                        pendingDialog = WaitForDialogType.Login
-                    }
+                Button(
+                    onClick = {
+                        haptics.perform(HapticEvent.CONFIRM)
+                        if (account.lockPin == null) {
+                            onAction(AccountAction.SaveAccount(account))
+                            onAction(AccountAction.EditAccount(null))
+                        } else {
+                            pendingDialog = WaitForDialogType.Login
+                        }
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text(text = stringResource(R.string.sort_apply), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                BlackButton(
-                    text = stringResource(R.string.cancel),
-                    modifier = Modifier.focusRequester(focusRequester)
+                FilledTonalButton(
+                    onClick = {
+                        haptics.perform(HapticEvent.PRESS)
+                        onAction(AccountAction.EditAccount(null))
+                    },
+                    shape = CircleShape,
                 ) {
-                    onAction(AccountAction.EditAccount(null))
-                }
-            },
-            onDismissRequest = {
-                /**
-                 * For UX reasons we can only dismiss it with the cancel button,
-                 * but does not have those issues
-                 * */
-                if (isTv) {
-                    onAction(AccountAction.EditAccount(null))
+                    Text(text = stringResource(R.string.cancel))
                 }
             },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.verticalScroll(rememberScrollState())
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     AccountImage(
+                        shapeKey = shapeKey,
+                        size = 96.dp,
                         selected = false,
                         edit = false,
+                        showName = false,
                         account = account,
                         onClick = {
+                            haptics.perform(HapticEvent.PRESS)
                             onAction(
                                 AccountAction.EditAccount(
                                     account.copy(
                                         customImage = null,
-                                        defaultImageIndex = (account.defaultImageIndex + 1) % DataStoreHelper.profileImages.size
+                                        defaultImageIndex = (account.defaultImageIndex + 1) % DataStoreHelper.profileImages.size,
                                     )
                                 )
                             )
                         },
-                        onLongClick = {})
-                    Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
+                        onLongClick = {},
+                    )
 
-                    BlackTextField(
+                    // Direct MD3E pill photo picker actions: Gallery (local storage), URL, Default avatars
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.CenterHorizontally),
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.perform(HapticEvent.PRESS)
+                                galleryPicker.launchSafe(arrayOf("image/*"))
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.add_photo_alternate_24px),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = "Gallery", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.perform(HapticEvent.PRESS)
+                                pendingDialog = WaitForDialogType.NewProfileUrl
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(text = "URL", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.perform(HapticEvent.PRESS)
+                                pendingDialog = WaitForDialogType.NewProfilePicture
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(text = "Avatars", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    OutlinedTextField(
                         value = account.name,
                         onValueChange = { newText ->
-                            val newName = if (newText.length <= 100) {
-                                newText
-                            } else {
-                                newText.substring(0, 100)
-                            }
-                            onAction(
-                                AccountAction.EditAccount(
-                                    account.copy(
-                                        name = newName
-                                    )
-                                )
-                            )
+                            val newName = if (newText.length <= 100) newText else newText.substring(0, 100)
+                            onAction(AccountAction.EditAccount(account.copy(name = newName)))
                         },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.name)) },
+                        shape = RoundedCornerShape(18.dp),
                         keyboardOptions = KeyboardOptions.Default.copy(
                             imeAction = ImeAction.Done,
                             keyboardType = KeyboardType.PersonName,
                         ),
-                        placeHolder = stringResource(R.string.name)
-                    )
-
-                    var selectProfileImage by remember { mutableStateOf(false) }
-
-
-                    TextPreferenceWidget(
-                        modifier = Modifier
-                            .rounded()
-                            .focusOutline(),
-                        title = stringResource(R.string.edit_profile_image_title),
-                        widget = {
-                            Icon(
-                                painter = painterResource(R.drawable.add_photo_alternate_24px),
-                                contentDescription = null
-                            )
-                            com.lagradost.cloudstream4.compose.ExpressiveDropdownMenu(
-                                expanded = selectProfileImage,
-                                onDismissRequest = { selectProfileImage = false },
-                                items = listOf(
-                                    stringResource(R.string.edit_profile_image_url) to {
-                                        pendingDialog = WaitForDialogType.NewProfileUrl
-                                        selectProfileImage = false
-                                    },
-                                    stringResource(R.string.edit_profile_image_picker) to {
-                                        selectFileSelector.launchSafe(arrayOf("image/*"))
-                                        selectProfileImage = false
-                                    },
-                                    stringResource(R.string.edit_profile_image_default) to {
-                                        pendingDialog = WaitForDialogType.NewProfilePicture
-                                        selectProfileImage = false
-                                    },
-                                ),
-                            )
-                        },
-                        onPreferenceClick = {
-                            selectProfileImage = true
-                        }
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
 
                     if (account.keyIndex != 0) {
-                        SwitchPreferenceWidget(
-                            modifier = Modifier
-                                .rounded()
-                                .focusOutline(),
-                            title = stringResource(R.string.lock_profile),
-                            checked = account.lockPin != null,
-                            onCheckedChanged = {
-                                pendingDialog = if (account.lockPin == null) {
-                                    WaitForDialogType.NewPassword
-                                } else {
-                                    WaitForDialogType.RemoveLock
-                                }
-                            })
-                    }
-
-                }
-            }
-        )
-    }
-
-
-    @Composable
-    fun AccountsRow(
-        state: AccountState,
-        onAction: (AccountAction) -> Unit,
-        modifier: Modifier = Modifier,
-    ) {
-        FlowRow(
-            modifier = modifier.focusGroup(),
-            horizontalArrangement = Arrangement.spacedBy(
-                MaterialTheme.padding.medium,
-                alignment = Alignment.Start
-            ),
-            verticalArrangement = Arrangement.spacedBy(
-                MaterialTheme.padding.medium,
-                alignment = Alignment.CenterVertically
-            ),
-        ) {
-            state.accounts.sorted.forEach { key ->
-                val account = state.accounts.data[key]!!
-                Account(
-                    edit = state.canEditAccount,
-                    account = account,
-                    onAction = onAction,
-                    selected = state.lastLoginKeyIndex == account.keyIndex
-                )
-            }
-
-            var hasFocus by remember { mutableStateOf(false) }
-            val size = 100.dp
-            val innerPadding by animateDpAsState(
-                targetValue = if (hasFocus || isLayout(PHONE or EMULATOR)) 0.dp else MaterialTheme.padding.extraSmall,
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .width(size)
-                    .onFocusChanged { newFocus ->
-                        hasFocus = newFocus.hasFocus
-                    }
-            ) {
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .clickable(interactionSource = interactionSource, indication = null) {
-                            onAction(AccountAction.NewAccount)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.lock_profile),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Switch(
+                                    checked = account.lockPin != null,
+                                    onCheckedChange = {
+                                        haptics.perform(HapticEvent.PRESS)
+                                        pendingDialog = if (account.lockPin == null) {
+                                            WaitForDialogType.NewPassword
+                                        } else {
+                                            WaitForDialogType.RemoveLock
+                                        }
+                                    },
+                                )
+                            }
                         }
-                        .size(size)
-                        .padding(innerPadding)
-                        .border(
-                            2.dp,
-                            MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
-                            CircleShape
-                        )
-                        .circle()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .whiteOutline(hasFocus = hasFocus, shape = CircleShape)
-                        .indication(
-                            interactionSource = interactionSource,
-                            indication = ripple()
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.add_24px),
-                        contentDescription = stringResource(R.string.add_account),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(36.dp)
-                    )
+                    }
                 }
-                Spacer(Modifier.height(MaterialTheme.padding.small))
-                Text(
-                    text = stringResource(R.string.add_account),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-    }
-
-    @Composable
-    fun PinTextField(value: String, onValueChange: (String) -> Unit) {
-        BlackTextField(
-            value = value, keyboardOptions = KeyboardOptions.Default.copy(
-                imeAction = ImeAction.Done,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.NumberPassword,
-            ), placeHolder = stringResource(R.string.pin), onValueChange = onValueChange
+            },
         )
     }
 
     @Composable
-    fun EnterPinDialog(expected: String, onDismissRequest: (() -> Unit), onCorrect: (() -> Unit)) {
+    fun EnterPinDialog(
+        expected: String,
+        onDismissRequest: () -> Unit,
+        onCorrect: () -> Unit,
+    ) {
+        var inputText by remember { mutableStateOf("") }
+        var hasError by remember { mutableStateOf(false) }
+
         SheetAlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = {},
             dismissButton = {
-                BlackButton(text = stringResource(R.string.cancel), onClick = onDismissRequest)
+                FilledTonalButton(onClick = onDismissRequest, shape = CircleShape) {
+                    Text(text = stringResource(R.string.cancel))
+                }
+            },
+            title = {
+                Text(text = stringResource(R.string.enter_pin), fontWeight = FontWeight.Bold)
             },
             text = {
-                var inputText by remember { mutableStateOf("") }
-                var hasError by remember { mutableStateOf(false) }
-                Column {
-                    PinTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
                         value = inputText,
                         onValueChange = { newText ->
+                            hasError = false
                             if (newText.length == expected.length) {
                                 if (newText == expected) {
                                     onCorrect()
@@ -580,282 +1049,160 @@ object AccountScreen {
                                 inputText = newText
                             }
                         },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.pin)) },
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions.Default.copy(
+                            imeAction = ImeAction.Done,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.NumberPassword,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
                     if (hasError) {
-                        Text(text = stringResource(R.string.pin_error_incorrect))
+                        Text(
+                            text = stringResource(R.string.pin_error_incorrect),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             },
-            title = {
-                Text(text = stringResource(R.string.enter_pin))
-            })
+        )
     }
 
     @Composable
-    fun SetPinDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
+    fun SetPinDialog(onDismissRequest: () -> Unit, onSet: (String) -> Unit) {
         var inputText by remember { mutableStateOf("") }
         SheetAlertDialog(
             onDismissRequest = onDismissRequest,
+            title = {
+                Text(text = stringResource(R.string.enter_pin), fontWeight = FontWeight.Bold)
+            },
             confirmButton = {
                 if (inputText.length == 4) {
-                    WhiteButton(
-                        text = stringResource(R.string.sort_apply),
+                    Button(
                         onClick = {
                             onSet(inputText)
                             onDismissRequest()
-                        })
+                        },
+                        shape = CircleShape,
+                    ) {
+                        Text(text = stringResource(R.string.sort_apply), fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             dismissButton = {
-                BlackButton(text = stringResource(R.string.cancel), onClick = onDismissRequest)
+                FilledTonalButton(onClick = onDismissRequest, shape = CircleShape) {
+                    Text(text = stringResource(R.string.cancel))
+                }
             },
             text = {
-                PinTextField(
+                OutlinedTextField(
                     value = inputText,
                     onValueChange = { newText ->
-                        /**
-                         * We require isDigit for SetPin,
-                         * but do not for the EnterPin to avoid inaccessable accounts
-                         * */
-                        val newTextFilter = if (newText.all(Char::isDigit)) {
-                            newText
-                        } else {
-                            newText.filter(Char::isDigit)
-                        }
-
-                        inputText = if (newTextFilter.length <= 4) {
-                            newTextFilter
-                        } else {
-                            newTextFilter.substring(0, 4)
-                        }
+                        val digits = newText.filter(Char::isDigit)
+                        inputText = if (digits.length <= 4) digits else digits.substring(0, 4)
                     },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.pin)) },
+                    shape = RoundedCornerShape(18.dp),
+                    keyboardOptions = KeyboardOptions.Default.copy(
+                        imeAction = ImeAction.Done,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.NumberPassword,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            title = {
-                Text(text = stringResource(R.string.enter_pin))
-            })
+        )
     }
 
     @Composable
-    fun SetUrlDialog(onDismissRequest: (() -> Unit), onSet: ((String) -> Unit)) {
+    fun SetUrlDialog(onDismissRequest: () -> Unit, onSet: (String) -> Unit) {
         var inputText by remember { mutableStateOf("") }
         SheetAlertDialog(
             onDismissRequest = onDismissRequest,
+            title = {
+                Text(text = stringResource(R.string.edit_profile_image_title), fontWeight = FontWeight.Bold)
+            },
             confirmButton = {
-                WhiteButton(
-                    text = stringResource(R.string.sort_apply),
+                Button(
                     onClick = {
-                        onSet(inputText)
-                        onDismissRequest()
-                    })
+                        if (inputText.isNotBlank()) {
+                            onSet(inputText.trim())
+                            onDismissRequest()
+                        }
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text(text = stringResource(R.string.sort_apply), fontWeight = FontWeight.Bold)
+                }
             },
             dismissButton = {
-                BlackButton(text = stringResource(R.string.cancel), onClick = onDismissRequest)
+                FilledTonalButton(onClick = onDismissRequest, shape = CircleShape) {
+                    Text(text = stringResource(R.string.cancel))
+                }
             },
             text = {
-                BlackTextField(
+                OutlinedTextField(
                     value = inputText,
-                    onValueChange = { newText ->
-                        inputText = newText
-                    },
-                    placeHolder = stringResource(R.string.edit_profile_image_hint)
+                    onValueChange = { inputText = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.edit_profile_image_hint)) },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            title = {
-                Text(text = stringResource(R.string.edit_profile_image_title))
-            })
+        )
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     fun SetPictureDialog(
         account: Account,
-        onDismissRequest: (() -> Unit),
-        onSet: ((Int) -> Unit)
+        onDismissRequest: () -> Unit,
+        onSet: (Int) -> Unit,
     ) {
         SheetAlertDialog(
             properties = DialogProperties(usePlatformDefaultWidth = false),
             onDismissRequest = onDismissRequest,
-            confirmButton = { },
+            confirmButton = {},
             dismissButton = {
-                BlackButton(text = stringResource(R.string.cancel), onClick = onDismissRequest)
-            },
-            text = {
-                FlowRow(
-                    modifier = Modifier.focusGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        MaterialTheme.padding.medium,
-                        alignment = Alignment.Start
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(
-                        MaterialTheme.padding.medium,
-                        alignment = Alignment.CenterVertically
-                    ),
-                ) {
-                    for (i in DataStoreHelper.profileImages.indices) {
-                        AccountImage(
-                            edit = false,
-                            showName = false,
-                            selected = account.defaultImageIndex == i,
-                            account = account.copy(
-                                customImage = null,
-                                defaultImageIndex = i,
-                                lockPin = null
-                            ),
-                            onClick = {
-                                onSet(i)
-                            },
-                            onLongClick = {})
-                    }
+                FilledTonalButton(onClick = onDismissRequest, shape = CircleShape) {
+                    Text(text = stringResource(R.string.cancel))
                 }
             },
             title = {
-                Text(text = stringResource(R.string.edit_profile_image_title))
-            })
-    }
-
-    @Composable
-    fun AccountImage(
-        /** If we should show the edit pen */
-        edit: Boolean,
-        /** If this element should have focus */
-        selected: Boolean,
-        /** If we should show the name under the picture */
-        showName: Boolean = true,
-        account: Account,
-        onClick: () -> Unit,
-        onLongClick: () -> Unit
-    ) {
-        val image = account.customImage
-            ?: DataStoreHelper.profileImages[account.defaultImageIndex % DataStoreHelper.profileImages.size]
-
-        val interactionSource = remember { MutableInteractionSource() }
-        var hasFocus by remember { mutableStateOf(false) }
-        val size = 100.dp
-        val innerPadding by animateDpAsState(
-            targetValue = if (hasFocus || isLayout(PHONE or EMULATOR)) 0.dp else MaterialTheme.padding.extraSmall,
-        )
-        val focusRequester = remember { FocusRequester() }
-        LaunchedEffect(Unit) {
-            if (selected) {
-                focusRequester.requestFocus()
-            }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .width(size)
-                .focusRequester(focusRequester)
-                .onFocusChanged { newFocus ->
-                    hasFocus = newFocus.hasFocus
-                }
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(size)
-                    .combinedClickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                AsyncImage(
-                    model = image,
+                Text(text = stringResource(R.string.edit_profile_image_title), fontWeight = FontWeight.Bold)
+            },
+            text = {
+                FlowRow(
                     modifier = Modifier
-                        .circleBorder(size)
-                        .whiteOutline(hasFocus = hasFocus, shape = CircleShape)
-                        .indication(interactionSource = interactionSource, indication = ripple()),
-                    contentDescription = account.name,
-                    contentScale = ContentScale.Crop,
-                    alpha = if (edit) {
-                        0.6f
-                    } else {
-                        1.0f
-                    }
-                )
-
-                if (account.lockPin != null) {
-                    Box(
-                        contentAlignment = Alignment.TopEnd, modifier = Modifier
-                            .fillMaxSize()
-                            .padding(
-                                MaterialTheme.padding.extraSmall
-                            )
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.video_locked),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier
-                                .size(22.dp + MaterialTheme.padding.extraSmall * 2)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = CircleShape
-                                )
-                                .padding(MaterialTheme.padding.extraSmall)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .focusGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, alignment = Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, alignment = Alignment.CenterVertically),
+                ) {
+                    for (i in DataStoreHelper.profileImages.indices) {
+                        AccountImage(
+                            shapeKey = CastExpressiveShapes.distinctShapeKeyForIndex(i),
+                            size = 76.dp,
+                            edit = false,
+                            showName = false,
+                            selected = account.customImage == null && account.defaultImageIndex == i,
+                            account = account.copy(
+                                customImage = null,
+                                defaultImageIndex = i,
+                                lockPin = null,
+                            ),
+                            onClick = { onSet(i) },
+                            onLongClick = {},
                         )
                     }
                 }
-
-                this@Column.AnimatedVisibility(
-                    visible = edit,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.edit_24px),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-            }
-            if (showName) {
-                Spacer(Modifier.height(MaterialTheme.padding.small))
-                Text(
-                    text = account.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-        }
-    }
-
-    @Composable
-    fun Account(
-        edit: Boolean,
-        selected: Boolean,
-        account: Account,
-        onAction: (AccountAction) -> Unit
-    ) {
-        var waitForLock by remember { mutableStateOf(false) }
-        if (waitForLock && account.lockPin != null) {
-            EnterPinDialog(
-                expected = account.lockPin,
-                onDismissRequest = {
-                    waitForLock = false
-                }, onCorrect = {
-                    onAction(AccountAction.LoginWithAccount(account.keyIndex))
-                })
-        }
-
-        AccountImage(selected = selected, edit = edit, account = account, onClick = {
-            if (edit) {
-                onAction(AccountAction.EditAccount(account))
-            } else if (account.lockPin != null) {
-                waitForLock = true
-            } else {
-                onAction(AccountAction.LoginWithAccount(account.keyIndex))
-            }
-        }, onLongClick = {
-            /** Long click -> edit without having to press the edit button for better UX */
-            onAction(AccountAction.EditAccount(account))
-        })
+            },
+        )
     }
 }

@@ -39,6 +39,11 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         var hasLoggedIn: Boolean = false
         const val IS_FROM_MAIN_ACTIVITY = "isFromMainActivity"
         const val IS_EDITING_FROM_MAIN_ACTIVITY = "isEditingFromMainActivity"
+        const val EXTRA_REVEAL_FROM_PROFILE = "extra_reveal_from_profile"
+        const val EXTRA_REVEAL_PROFILE_NAME = "extra_reveal_profile_name"
+        const val EXTRA_REVEAL_CUSTOM_IMAGE = "extra_reveal_custom_image"
+        const val EXTRA_REVEAL_DEFAULT_IMAGE_IDX = "extra_reveal_default_image_idx"
+        const val EXTRA_REVEAL_SHAPE_KEY = "extra_reveal_shape_key"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,17 +183,40 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
                 navigateToMainActivity()
             }
             CloudStreamThemeAppSettings {
-                AccountScreen.Content(state, viewModel::onAction)
+                AccountScreen.Content(
+                    state = state,
+                    onAction = viewModel::onAction,
+                    onProfileSelectedForReveal = { payload ->
+                        val account = payload.account
+                        DataStoreHelper.setAccount(
+                            account,
+                            showToast = state.accounts.data.size > 1,
+                        )
+                        com.lagradost.cloudstream3.MainActivity.reloadAccountEvent(true)
+                        navigateToMainActivity(revealPayload = payload)
+                    },
+                )
             }
         }
     }
 
     @SuppressLint("UnsafeIntentLaunch")
     @Suppress("DEPRECATION")
-    private fun navigateToMainActivity() {
+    private fun navigateToMainActivity(revealPayload: ProfileRevealPayload? = null) {
         hasLoggedIn = true
-        // We want to propagate any intent we get here to MainActivity since this is just an intermediary
-        openActivity(MainActivity::class.java, baseIntent = intent)
+        val launchIntent = android.content.Intent(this, MainActivity::class.java).apply {
+            action = intent?.action
+            data = intent?.data
+            intent?.extras?.let { putExtras(it) }
+            if (revealPayload != null) {
+                putExtra(EXTRA_REVEAL_FROM_PROFILE, true)
+                putExtra(EXTRA_REVEAL_PROFILE_NAME, revealPayload.account.name)
+                putExtra(EXTRA_REVEAL_CUSTOM_IMAGE, revealPayload.account.customImage)
+                putExtra(EXTRA_REVEAL_DEFAULT_IMAGE_IDX, revealPayload.account.defaultImageIndex)
+                putExtra(EXTRA_REVEAL_SHAPE_KEY, revealPayload.shapeKey)
+            }
+        }
+        startActivity(launchIntent)
         overridePendingTransition(0, 0)
         finish() // Finish the account selection activity
         overridePendingTransition(0, 0)

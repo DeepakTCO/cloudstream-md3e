@@ -508,6 +508,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
         updateUIEvent += ::updateUI
+        activity?.let { act ->
+            ViewModelProvider(act)[com.lagradost.cloudstream3.ui.home.HomeViewModel::class.java]
+                .refreshHomeCacheInBackground(delayMs = 2_500L)
+        }
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations

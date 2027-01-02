@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clip
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
 import com.lagradost.cloudstream3.utils.DockClearance
 import com.lagradost.cloudstream4.compose.DockInsets
@@ -1546,23 +1548,34 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         updateLocale()
         super.onCreate(savedInstanceState)
         enableEdgeToEdgeCompat()
+        val revealFromProfile = savedInstanceState == null &&
+            !isLayout(TV) &&
+            intent?.getBooleanExtra(
+                com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_FROM_PROFILE,
+                false,
+            ) == true
         val showAnimatedSplash = savedInstanceState == null &&
+            !revealFromProfile &&
             !com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash &&
             !isLayout(TV)
-        val splashPalette = if (showAnimatedSplash) {
+        val splashPalette = if (showAnimatedSplash || revealFromProfile) {
             com.lagradost.cloudstream3.ui.splash.SplashPreferences.resolvePalette(this).also {
                 val bg = android.graphics.drawable.ColorDrawable(it.backgroundInt)
-                val cloud = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.splash_cloud_static)
-                    ?.mutate()?.apply { setTint(it.primaryInt) }
-                if (cloud != null) {
-                    val layer = android.graphics.drawable.LayerDrawable(arrayOf(bg, cloud)).apply {
-                        val sizePx = 288.toPx
-                        setLayerSize(1, sizePx, sizePx)
-                        setLayerGravity(1, android.view.Gravity.CENTER)
-                    }
-                    window.setBackgroundDrawable(layer)
-                } else {
+                if (revealFromProfile) {
                     window.setBackgroundDrawable(bg)
+                } else {
+                    val cloud = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.splash_cloud_static)
+                        ?.mutate()?.apply { setTint(it.primaryInt) }
+                    if (cloud != null) {
+                        val layer = android.graphics.drawable.LayerDrawable(arrayOf(bg, cloud)).apply {
+                            val sizePx = 288.toPx
+                            setLayerSize(1, sizePx, sizePx)
+                            setLayerGravity(1, android.view.Gravity.CENTER)
+                        }
+                        window.setBackgroundDrawable(layer)
+                    } else {
+                        window.setBackgroundDrawable(bg)
+                    }
                 }
             }
         } else null
@@ -1704,6 +1717,75 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     }
                 }
                 root.addView(splashOverlay)
+            } else if (revealFromProfile && splashPalette != null) {
+                com.lagradost.cloudstream3.ui.splash.SplashPreferences.hasPlayedColdSplash = true
+                val profileName = intent?.getStringExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_PROFILE_NAME
+                ).orEmpty()
+                val customImg = intent?.getStringExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_CUSTOM_IMAGE
+                )
+                val defaultImgIdx = intent?.getIntExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_DEFAULT_IMAGE_IDX,
+                    0,
+                ) ?: 0
+                val shapeKey = intent?.getIntExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_SHAPE_KEY,
+                    0,
+                ) ?: 0
+                val avatarModel: Any = customImg
+                    ?: DataStoreHelper.profileImages[defaultImgIdx.coerceAtLeast(0) % DataStoreHelper.profileImages.size]
+                intent?.removeExtra(
+                    com.lagradost.cloudstream3.ui.account.AccountSelectActivity2.EXTRA_REVEAL_FROM_PROFILE
+                )
+
+                val root = homeRoot
+                var homePreDrawn = false
+                navHostFragment.viewTreeObserver.addOnPreDrawListener(
+                    object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            if (navHostFragment.viewTreeObserver.isAlive) {
+                                navHostFragment.viewTreeObserver.removeOnPreDrawListener(this)
+                            }
+                            homePreDrawn = true
+                            return true
+                        }
+                    }
+                )
+                androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !splashPalette.isDark
+                    isAppearanceLightNavigationBars = !splashPalette.isDark
+                }
+                val revealOverlay = androidx.compose.ui.platform.ComposeView(this@MainActivity).apply {
+                    elevation = 100f
+                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    setContent {
+                        val shape = androidx.compose.runtime.remember(shapeKey) {
+                            com.lagradost.cloudstream3.ui.account.ExpressiveAccountShape(shapeKey)
+                        }
+                        com.lagradost.cloudstream3.ui.splash.ProfileRevealOverlay(
+                            palette = splashPalette,
+                            profileName = profileName,
+                            avatarContent = {
+                                coil3.compose.AsyncImage(
+                                    model = avatarModel,
+                                    contentDescription = profileName,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = androidx.compose.ui.Modifier
+                                        .fillMaxSize()
+                                        .clip(shape),
+                                )
+                            },
+                            isContentReady = { homePreDrawn },
+                            onRevealStarted = { applyNavigationSystemBarAppearance() },
+                            onFinished = { root.post { root.removeView(this@apply) } },
+                        )
+                    }
+                }
+                root.addView(revealOverlay)
             }
         }
 
@@ -1712,7 +1794,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
-        if (!showAnimatedSplash) {
+        if (!showAnimatedSplash && !revealFromProfile) {
             applyNavigationSystemBarAppearance()
         }
 

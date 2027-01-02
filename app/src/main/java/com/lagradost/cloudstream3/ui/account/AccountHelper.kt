@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.account
 
 import com.lagradost.cloudstream3.utils.SheetDialogBuilder
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
@@ -178,53 +179,105 @@ object AccountHelper {
         canSetPin = true
 
         binding.editProfilePhotoButtonHolder.setOnClickListener {
-            val builder = SheetDialogBuilder(context, R.style.AlertDialogCustom)
-            val sheetBinding = BottomInputDialogBinding.inflate(LayoutInflater.from(context))
-            builder.setView(sheetBinding.root)
-            val dialog = builder.create()
-            dialog.show()
-
-            sheetBinding.apply {
-                text1.text = context.getString(R.string.edit_profile_image_title)
-                nginxTextInput.hint = context.getString(R.string.edit_profile_image_hint)
-
-                applyBtt.setOnClickListener {
-                    val url = sheetBinding.nginxTextInput.text.toString()
-                    if (url.isEmpty()) {
-                        showToast(R.string.edit_profile_image_error_empty, Toast.LENGTH_SHORT)
-                        return@setOnClickListener
-                    }
-                    applyBtt.showProgress()
-                    val imageLoader = ImageLoader(context)
-                    val request = ImageRequest.Builder(context)
-                        .data(url)
-                        .allowHardware(false)
-                        .listener(
-                            onSuccess = { _, _ ->
-                                currentEditAccount = currentEditAccount.copy(customImage = url)
-                                binding.accountImage.loadImage(url)
-                                showToast(
-                                    R.string.edit_profile_image_success,
-                                    Toast.LENGTH_SHORT
-                                )
-                                dialog.dismissSafe()
-                            },
-                            onError = { _, _ ->
-                                showToast(
-                                    R.string.edit_profile_image_error_invalid,
-                                    Toast.LENGTH_SHORT
-                                )
-                                applyBtt.hideProgress()
-                            },
-                            onCancel = {
-                                applyBtt.hideProgress()
+            val act = context.getActivity() as? androidx.activity.ComponentActivity
+            val choices = listOf(
+                context.getString(R.string.edit_profile_image_picker),
+                context.getString(R.string.edit_profile_image_url),
+                context.getString(R.string.edit_profile_image_default),
+            )
+            act?.showBottomDialog(
+                choices,
+                0,
+                context.getString(R.string.edit_profile_image_title),
+                showApply = false,
+                {},
+            ) { idx ->
+                when (idx) {
+                    0 -> {
+                        val key = "profile_avatar_${System.currentTimeMillis()}"
+                        var launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+                        launcher = act.activityResultRegistry.register(
+                            key,
+                            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                        ) { uri ->
+                            launcher?.unregister()
+                            if (uri == null) return@register
+                            val saved = AccountAvatarStorage.copyFromUri(context, uri, currentEditAccount.keyIndex)
+                            if (!saved.isNullOrBlank()) {
+                                currentEditAccount = currentEditAccount.copy(customImage = saved)
+                                binding.accountImage.loadImage(saved)
+                                showToast(R.string.edit_profile_image_success, Toast.LENGTH_SHORT)
+                            } else {
+                                showToast(R.string.edit_profile_image_error_invalid, Toast.LENGTH_SHORT)
                             }
+                        }
+                        try {
+                            launcher.launch(arrayOf("image/*"))
+                        } catch (t: Throwable) {
+                            launcher.unregister()
+                            logError(t)
+                        }
+                    }
+
+                    1 -> {
+                        val urlBuilder = SheetDialogBuilder(context, R.style.AlertDialogCustom)
+                        val sheetBinding = BottomInputDialogBinding.inflate(LayoutInflater.from(context))
+                        urlBuilder.setView(sheetBinding.root)
+                        val urlDialog = urlBuilder.create()
+                        urlDialog.show()
+
+                        sheetBinding.apply {
+                            text1.text = context.getString(R.string.edit_profile_image_title)
+                            nginxTextInput.hint = context.getString(R.string.edit_profile_image_hint)
+
+                            applyBtt.setOnClickListener {
+                                val url = sheetBinding.nginxTextInput.text.toString()
+                                if (url.isEmpty()) {
+                                    showToast(R.string.edit_profile_image_error_empty, Toast.LENGTH_SHORT)
+                                    return@setOnClickListener
+                                }
+                                applyBtt.showProgress()
+                                val imageLoader = ImageLoader(context)
+                                val request = ImageRequest.Builder(context)
+                                    .data(url)
+                                    .allowHardware(false)
+                                    .listener(
+                                        onSuccess = { _, _ ->
+                                            currentEditAccount = currentEditAccount.copy(customImage = url)
+                                            binding.accountImage.loadImage(url)
+                                            showToast(
+                                                R.string.edit_profile_image_success,
+                                                Toast.LENGTH_SHORT
+                                            )
+                                            urlDialog.dismissSafe()
+                                        },
+                                        onError = { _, _ ->
+                                            showToast(
+                                                R.string.edit_profile_image_error_invalid,
+                                                Toast.LENGTH_SHORT
+                                            )
+                                            applyBtt.hideProgress()
+                                        },
+                                        onCancel = {
+                                            applyBtt.hideProgress()
+                                        }
+                                    )
+                                    .build()
+                                imageLoader.enqueue(request)
+                            }
+                            sheetBinding.cancelBtt.setOnClickListener {
+                                urlDialog.dismissSafe()
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        currentEditAccount = currentEditAccount.copy(
+                            customImage = null,
+                            defaultImageIndex = (currentEditAccount.defaultImageIndex + 1) % DataStoreHelper.profileImages.size,
                         )
-                        .build()
-                    imageLoader.enqueue(request)
-                }
-                sheetBinding.cancelBtt.setOnClickListener {
-                    dialog.dismissSafe()
+                        binding.accountImage.loadImage(currentEditAccount.image)
+                    }
                 }
             }
         }

@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -252,7 +253,7 @@ class SearchViewModel : ViewModel() {
 
                 // Resolve a typo-corrected title in parallel (e.g. "infinyty war" -> "Avengers: Infinity War")
                 // so providers that miss the raw typo immediately retry with the best matching title.
-                val correctionDeferred = kotlinx.coroutines.async {
+                val correctionDeferred = async {
                     SearchSuggestionApi.findBestTitleCorrection(query)
                 }
 

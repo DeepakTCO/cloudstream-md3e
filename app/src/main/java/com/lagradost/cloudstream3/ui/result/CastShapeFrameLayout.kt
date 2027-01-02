@@ -86,6 +86,8 @@ object CastExpressiveShapes {
     private const val ROTATION_STEPS = 8
     private const val SAMPLE_POINTS = 120
 
+    val shapeCount: Int get() = specs.size
+
     // Normalized unit-square paths cached per (shapeIndex * 8 + rotationStep).
     private val unitPathCache = arrayOfNulls<Path>(specs.size * ROTATION_STEPS)
     private val cacheLock = Any()
@@ -104,6 +106,14 @@ object CastExpressiveShapes {
         val hash = mixHash(seed.hashCode())
         val polygonIndex = hash % specs.size
         val rotationStep = (hash / specs.size) % ROTATION_STEPS
+        return polygonIndex * ROTATION_STEPS + rotationStep
+    }
+
+    /** Deterministic distinct shape key for an ordered slot (e.g. profiles in the switcher). */
+    fun distinctShapeKeyForIndex(index: Int): Int {
+        val safe = index.coerceAtLeast(0)
+        val polygonIndex = safe % specs.size
+        val rotationStep = (safe * 3) % ROTATION_STEPS
         return polygonIndex * ROTATION_STEPS + rotationStep
     }
 

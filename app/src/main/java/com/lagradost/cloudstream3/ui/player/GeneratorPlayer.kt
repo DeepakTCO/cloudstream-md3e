@@ -1066,6 +1066,12 @@ class GeneratorPlayer : FullScreenPlayer() {
                     getPlayerVideoTitle(),
                     playing,
                 )
+                if (playing) {
+                    activity?.let { act ->
+                        androidx.lifecycle.ViewModelProvider(act)[com.lagradost.cloudstream3.ui.home.HomeViewModel::class.java]
+                            .refreshHomeCacheInBackground(delayMs = 6_000L)
+                    }
+                }
             }
             if (playing && playbackAttemptStartMs > 0L) {
                 val activeLink = currentSelectedLink

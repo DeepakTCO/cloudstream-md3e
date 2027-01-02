@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 import kotlin.math.ceil
@@ -370,7 +371,7 @@ private class M3u8PreviewGenerator(override var params: ImageParams) : IPreviewG
                 kotlinx.coroutines.coroutineScope {
                     for (index in orderedIndices) {
                         if (!isActive) break
-                        kotlinx.coroutines.launch(Dispatchers.IO) {
+                        launch(Dispatchers.IO) {
                             semaphore.acquire()
                             try {
                                 if (!isActive) return@launch

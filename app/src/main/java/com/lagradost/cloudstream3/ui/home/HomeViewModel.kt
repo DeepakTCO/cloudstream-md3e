@@ -566,6 +566,78 @@ class HomeViewModel : ViewModel() {
         isCurrentlyLoadingName = null
     }
 
+    @Volatile
+    private var lastSilentRefreshMs: Long = 0L
+    private var silentRefreshJob: Job? = null
+
+    /**
+     * Silently refreshes the active Home extension's cached rows and hero banners in the
+     * background while the user is on a detail page or watching a video in the player.
+     * Cold starts still read instantly from [HomeDiskCache].
+     */
+    fun refreshHomeCacheInBackground(delayMs: Long = 2_500L) {
+        val apiName = DataStoreHelper.currentHomePage ?: return
+        if (apiName == noneApi.name || apiName == randomApi.name) return
+        val now = System.currentTimeMillis()
+        if (now - lastSilentRefreshMs < HomeDiskCache.STALE_AFTER_MS) return
+        if (silentRefreshJob?.isActive == true) return
+        val api = getApiFromNameNull(apiName) ?: return
+        if (!api.hasMainPage) return
+
+        silentRefreshJob = ioSafe {
+            try {
+                if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+                val cachedHome = APIRepository.getCachedHomePage(apiName)
+                val cachedHero = context?.let { HomeDiskCache.loadHero(it, apiName) }
+                // Refresh if either rows or hero cache is missing or stale.
+                val needsRefresh = cachedHome == null || cachedHome.isStale || cachedHero == null || cachedHero.isStale
+                if (!needsRefresh) return@ioSafe
+                if (DataStoreHelper.currentHomePage != apiName) return@ioSafe
+
+                lastSilentRefreshMs = System.currentTimeMillis()
+                val bgRepo = APIRepository(api)
+                val res = bgRepo.getMainPage(page = 1, nameIndex = null, forceRefresh = true)
+                if (res is Resource.Success) {
+                    val freshRows = res.value.filterNotNull().flatMap { it.items }.filter { it.list.isNotEmpty() }
+                    if (freshRows.isEmpty()) return@ioSafe
+
+                    // Also refresh hero banner cache silently (up to 3 items in parallel).
+                    val candidates = freshRows.flatMap { it.list }.distinctBy { it.url }
+                    val filtered = context?.filterSearchResultByFilmQuality(candidates) ?: candidates
+                    val targets = filtered.take(3)
+                    if (targets.isNotEmpty()) {
+                        val loadedHeroes = CopyOnWriteArrayList<LoadResponse>()
+                        kotlinx.coroutines.coroutineScope {
+                            targets.forEach { card ->
+                                launch {
+                                    val loadRes = runCatching { bgRepo.load(card.url) }.getOrNull()
+                                    val hero = (loadRes as? Resource.Success)?.value ?: return@launch
+                                    loadedHeroes.add(hero)
+                                }
+                            }
+                        }
+                        if (loadedHeroes.isNotEmpty()) {
+                            context?.let { ctx ->
+                                HomeDiskCache.saveHero(ctx, apiName, loadedHeroes.toList())
+                                HomeDiskCache.preloadHeroImage(ctx, loadedHeroes.firstOrNull())
+                            }
+                        }
+                    }
+
+                    // If this HomeViewModel is still on the same extension, update live state silently too.
+                    if (DataStoreHelper.currentHomePage == apiName && (_apiName.value == null || _apiName.value == apiName)) {
+                        val updated = populateExpandable(res.value, replace = true)
+                        if (updated.isNotEmpty()) {
+                            _page.postValue(Resource.Success(snapshotExpandable()))
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                logError(t)
+            }
+        }
+    }
+
     fun click(callback: SearchClickCallback) {
         if (callback.action != SEARCH_ACTION_FOCUSED) {
             SearchHelper.handleSearchClickCallback(callback)

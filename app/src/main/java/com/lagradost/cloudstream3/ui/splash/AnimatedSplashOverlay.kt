@@ -327,3 +327,127 @@ fun AnimatedSplashOverlay(
         }
     }
 }
+
+/**
+ * Circular iris reveal overlay used when launching Home straight from the Profile Switcher.
+ * Reuses the exact same timing, easing, radial glow, and BlendMode.Clear iris punch-out as
+ * [AnimatedSplashOverlay] so the selected profile avatar centered on screen reveals Home
+ * seamlessly with zero flicker.
+ */
+@Composable
+fun ProfileRevealOverlay(
+    palette: SplashPreferences.SplashPalette,
+    avatarContent: @Composable () -> Unit,
+    profileName: String,
+    isContentReady: () -> Boolean,
+    onRevealStarted: () -> Unit,
+    onFinished: () -> Unit,
+) {
+    val elapsedMs = remember { mutableFloatStateOf(0f) }
+    val exitStartMs = remember { mutableFloatStateOf(-1f) }
+    val isExiting = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val nunitoBold = remember { FontFamily(Font(R.font.nunito_bold, FontWeight.Bold)) }
+
+    LaunchedEffect(Unit) {
+        val firstFrameNanos = withFrameNanos { it }
+        while (true) {
+            val nowMs = withFrameNanos { (it - firstFrameNanos) / 1_000_000f }
+            elapsedMs.floatValue = nowMs
+
+            if (exitStartMs.floatValue < 0f) {
+                val ready = isContentReady()
+                if ((nowMs >= 260f && ready) || nowMs >= 1_800f) {
+                    exitStartMs.floatValue = nowMs
+                    if (!isExiting.value) {
+                        isExiting.value = true
+                        onRevealStarted()
+                    }
+                }
+            } else {
+                val exitElapsed = nowMs - exitStartMs.floatValue
+                if (exitElapsed >= EXIT_DURATION_MS) {
+                    onFinished()
+                    break
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+        ) {
+            val t = elapsedMs.floatValue
+            val exitStart = exitStartMs.floatValue
+            val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
+            val revealEase = easeInOutCubic(revealP)
+
+            drawRect(
+                color = palette.background,
+                alpha = 1f - revealEase * 0.25f,
+            )
+
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            val haloFadeOut = 1f - clamp01(revealP * 1.4f)
+            val haloRadius = (150.dp.toPx() * (1f + revealEase * 0.25f)).coerceAtLeast(1f)
+            val haloAlpha = (0.30f * haloFadeOut).coerceIn(0f, 1f)
+            if (haloAlpha > 0.005f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.primary.copy(alpha = haloAlpha), Color.Transparent),
+                        center = center,
+                        radius = haloRadius,
+                    ),
+                    radius = haloRadius,
+                    center = center,
+                )
+            }
+
+            if (revealP > 0f) {
+                val maxRadius = hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.72f
+                drawCircle(
+                    color = Color.Transparent,
+                    radius = max(1f, revealEase * maxRadius),
+                    center = center,
+                    blendMode = BlendMode.Clear,
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                val t = elapsedMs.floatValue
+                val exitStart = exitStartMs.floatValue
+                val revealP = if (exitStart >= 0f) clamp01((t - exitStart) / EXIT_DURATION_MS) else 0f
+                val revealEase = easeInOutCubic(revealP)
+                val exitScale = 1f + revealEase * 0.45f
+                val fadeOut = 1f - clamp01(revealP * 1.85f)
+                scaleX = exitScale
+                scaleY = exitScale
+                alpha = fadeOut
+            },
+        ) {
+            Box(modifier = Modifier.size(136.dp), contentAlignment = Alignment.Center) {
+                avatarContent()
+            }
+            if (profileName.isNotBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = profileName,
+                    color = palette.text,
+                    fontFamily = nunitoBold,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    letterSpacing = (-0.2).sp,
+                )
+            }
+        }
+    }
+}
+
